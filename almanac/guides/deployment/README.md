@@ -1,7 +1,7 @@
 ---
 title: "Deployment Guides"
-summary: "Deployment guides route OtaMaps release work between native EAS builds, EAS Updates, server-side Supabase and Wilma API deployment, and configuration lookup."
-topics: [guides, deployment, configuration, mobile]
+summary: "Deployment guides route OtaMaps release work between native EAS builds, EAS Updates, server-side Supabase and Wilma API deployment, exposed Git history recovery, and configuration lookup."
+topics: [guides, deployment, configuration, mobile, security]
 sources:
   - id: app-config
     type: file
@@ -18,6 +18,12 @@ sources:
   - id: supabase-client
     type: file
     path: lib/supabase.ts
+  - id: history-rewrite-session
+    type: conversation
+    path: /Users/renesaarikko/.codex/sessions/2026/08/24/rollout-2026-08-24T14-55-42-01a033a0-5b86-7fa3-bd3b-30837c957990.jsonl
+  - id: github-sensitive-data-removal
+    type: web
+    url: https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/removing-sensitive-data-from-a-repository
 ---
 
 # Deployment Guides
@@ -31,5 +37,7 @@ Use [EAS production build](eas-production-build) when a release needs a new nati
 Use [EAS production update](eas-production-update) when the change can be delivered as an OTA bundle to installed production-channel binaries with the same runtime version [@app-config] [@eas-config]. Start by inspecting the dirty tree because EAS Update publishes the current bundle state, not only selected files.
 
 Use [server deployment](server-deployment) when the release depends on `https://api.otamaps.fi`, `https://db.otamaps.fi`, Supabase migrations, Wilma GraphQL schema support, Google Auth configuration, Storage, or production data correction [@wilma-client] [@wilma-auth-broker] [@supabase-client]. Local mobile checks do not prove that those provider and server boundaries are live.
+
+Use [exposed Git history recovery](exposed-git-history-recovery) when credentials, dotenv files, or provider secrets have reached pushed history. That incident response is separate from ordinary release work because it needs reachable-ref rewrite verification, provider token rotation, GitHub Support purge for pull-request refs and cached views, and collaborator cleanup [@history-rewrite-session] [@github-sensitive-data-removal].
 
 Use [runtime and build config](../../reference/configuration/runtime-and-build-config) as the lookup reference before changing public environment variables, build profiles, Sentry configuration, native permissions, runtime versioning, or provider hostnames.

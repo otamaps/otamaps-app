@@ -127,6 +127,10 @@ topics:
     title: Deployment
     description: Release and provider-controlled deployment boundaries
     parents: [configuration]
+  - slug: security
+    title: Security
+    description: Credential exposure, provider-secret boundaries, incident recovery, and cleanup procedures
+    parents: [configuration, deployment]
   - slug: development
     title: Development
     description: Local commands, validation workflow, and development caveats
