@@ -51,6 +51,9 @@ sources:
   - id: queue-update-session
     type: conversation
     path: /Users/renesaarikko/.claude/projects/-Users-renesaarikko-projects-otamaps-app/c1468f0d-b2c5-43f9-9c68-4faee4065cb1.jsonl
+  - id: wilma-null-exams-session
+    type: conversation
+    path: /Users/renesaarikko/.codex/sessions/2026/08/23/rollout-2026-08-23T16-16-41-01a02ec4-24b0-7463-9a0b-cda69219bf06.jsonl
 ---
 
 # Server Deployment
@@ -138,6 +141,10 @@ Android `DEVELOPER_ERROR` can happen before Supabase receives a request. The Aug
 Backend schema drift is a first-class release gate for Wilma work. On August 11, 2026, public `/health` and basic GraphQL probes were healthy, but the production API rejected app queries such as `messages(folder: MessageFolder!)` until the full-schema image `otamaps/wilma-api:f2de54a-full-20260812` was deployed [@wilma-schema-session]. The successful deployment kept a rollback image, verified the container was healthy with zero restarts, and then ran credentialed GraphQL login plus every app read endpoint before declaring production Wilma login fixed [@wilma-schema-session].
 
 Use that shape for future Wilma API changes: test the sibling backend build and suite, deploy the image with rollback retained, verify `/health`, run a live authenticated read sweep across the exact app operations, and log out temporary Wilma and Supabase sessions afterward [@wilma-schema-session]. Do not execute message-sending, reply, course-selection, or other Wilma mutations merely to prove schema availability unless the user explicitly approves that operation.
+
+The August 23, 2026 schedule repair added a second schema-drift gotcha: GraphQL HTTP 200 is only transport success, so release checks must inspect the response JSON for `errors` and `extensions`, not just the status code [@wilma-null-exams-session]. That incident restored production by rolling back an incomplete-schema image, rebuilding the schedule fix as an overlay on the known-good full-schema production image, and deploying `otamaps/wilma-api:20260823-full-schema-null-exams-v1`; the final checks showed the full Query field list including `gradebook`, schedule exam resolver defaults for missing `timeStart`, `timeEnd`, and `info`, a healthy zero-restart API container, and no fresh `Cannot return null`, `Cannot query field`, or unexpected GraphQL errors in the recent logs [@wilma-null-exams-session].
+
+Preserve that pattern for future Wilma backend fixes. If a narrow source checkout or image is missing fields that the app already uses, derive the hotfix from the known-good full-schema image or first restore schema parity before applying the narrow fix [@wilma-null-exams-session]. Treat unauthenticated GraphQL responses that reach `UNAUTHENTICATED` as useful schema-routing proof, but not as authenticated user-path proof; browser-level or credentialed schedule verification remains a separate gate when user credentials are unavailable [@wilma-null-exams-session].
 
 ## Supabase Installer TLS Failure
 
