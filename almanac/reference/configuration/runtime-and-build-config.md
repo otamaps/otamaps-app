@@ -36,6 +36,9 @@ sources:
   - id: root-layout
     type: file
     path: app/_layout.tsx
+  - id: fablab-job-detail
+    type: file
+    path: app/(tabs)/fablab/[jobId].tsx
   - id: sentry-runtime
     type: file
     path: lib/sentry.ts
@@ -80,7 +83,7 @@ Wilma and OtaMaps API clients read `EXPO_PUBLIC_OTAMAPS_API_URL`, defaulting to 
 
 Sentry reads `EXPO_PUBLIC_SENTRY_DSN` and `EXPO_PUBLIC_SENTRY_ENVIRONMENT`; EAS development, preview, and production profiles set the Sentry environment label to match the profile, while `.env.example` documents the public DSN and the secret build-only `SENTRY_AUTH_TOKEN` placeholder [@sentry-runtime] [@eas-config] [@env-example]. `SENTRY_AUTH_TOKEN` is required for source-map upload in EAS environments and is not a public runtime key [@env-example] [@sentry-rollout]. See [mobile observability](../../architecture/runtime/mobile-observability) before changing the Sentry DSN, environment labels, source-map configuration, or event sanitization boundary.
 
-Other public env keys include Google web and iOS client ids, MapTiler and Mapbox tokens, SumUp public and secret key placeholders, SumUp merchant code, and the payment return URL [@env-example] [@eas-config]. The root layout reads `EXPO_PUBLIC_SUMUP_API_KEY` for `SumUpProvider` [@root-layout].
+Other public env keys include Google web and iOS client ids, `EXPO_PUBLIC_MAPTILER_KEY`, `EXPO_PUBLIC_SUMUP_API_KEY`, and `EXPO_PUBLIC_BACKEND_URL` [@env-example] [@eas-config]. The map tab reads `EXPO_PUBLIC_MAPTILER_KEY` before it renders the vector-tile style, the root layout reads `EXPO_PUBLIC_SUMUP_API_KEY` for `SumUpProvider`, and the FabLab job-detail route reads `EXPO_PUBLIC_BACKEND_URL` before posting checkout requests [@map-route] [@root-layout] [@fablab-job-detail]. SumUp secret-key, merchant, and checkout-authority values belong on the authenticated backend, not in Expo public runtime env [@env-example].
 
 ## SDK And EAS Profile State
 
