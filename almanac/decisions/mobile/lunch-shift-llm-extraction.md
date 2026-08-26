@@ -33,6 +33,8 @@ sources:
 
 The school sends a "ruokailuvuorot" (lunch-shift) PDF/spreadsheet at the start of each of the 5 school periods per year, mapping weekday × time-slot × shift to the Wilma course codes eating lunch then; Wilma's own timetable only shows a combined lesson-and-lunch block and never says where the break falls within it [@home-route]. OtaMaps does not parse this document in app or backend code. Instead, an admin copies a fixed extraction prompt from the in-app admin screen, pastes it plus the period's PDF into a Claude.ai conversation, and pastes the JSON it returns back into the app for validation and save [@admin-screen].
 
+The Supabase table and RPC contracts behind this decision are listed in [map, social, location, queue, and consent tables](../../reference/supabase/map-social-and-location-tables). The package-wired pure-helper check is listed in [test coverage](../../reference/testing/test-coverage).
+
 ## Status
 
 This decision is active. `app/(app)/me/admin/lunch-shifts.tsx` has no PDF/image parsing code path; it only accepts pasted JSON [@admin-screen].

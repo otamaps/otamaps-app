@@ -1,7 +1,7 @@
 ---
 title: "Map, Social, Location, Queue, And Consent Tables"
-summary: "This reference lists the Supabase tables, views, and RPCs used by OtaMaps map data, social relations, shared weekly schedules, BLE beacon lookup, live locations, queue status, canteen reports, consent-gated tracking, anonymous crowd samples, and older location-history helpers."
-topics: [reference, supabase, map, social, location, queue, privacy]
+summary: "This reference lists the Supabase tables, views, and RPCs used by OtaMaps map data, social relations, shared weekly schedules, lunch shifts, BLE beacon lookup, live locations, queue status, canteen reports, consent-gated tracking, anonymous crowd samples, and older location-history helpers."
+topics: [reference, supabase, map, social, location, queue, lunch-shifts, privacy]
 sources:
   - id: room-service
     type: file
@@ -36,6 +36,12 @@ sources:
   - id: shared-schedule
     type: file
     path: lib/sharedSchedule.ts
+  - id: lunch-shift-service
+    type: file
+    path: lib/lunchShiftService.ts
+  - id: lunch-shift-core
+    type: file
+    path: lib/lunchShiftCore.ts
   - id: onboarding-migration
     type: file
     path: supabase/migrations/20260808105737_onboarding_and_consents.sql
@@ -45,6 +51,9 @@ sources:
   - id: shared-schedule-migration
     type: file
     path: supabase/migrations/20260811232612_share_weekly_schedule_with_friends.sql
+  - id: lunch-shift-migration
+    type: file
+    path: supabase/migrations/20260821120000_lunch_shifts.sql
   - id: queue-service
     type: file
     path: lib/queueService.ts
@@ -88,7 +97,7 @@ sources:
 
 # Map, Social, Location, Queue, And Consent Tables
 
-This reference lists Supabase table, view, and RPC names that appear in the map, social, BLE location, queue status, consent, and shared schedule code. The active campus map reads room and feature data, friend/location overlays read social and live-location rows, weekly schedule sharing writes sanitized Wilma lesson snapshots, BLE upload code can upsert the live `locations` table or insert anonymous crowd samples depending on user preferences, queue status reads aggregate RPC output, canteen reporting writes identified current-slot reports through an RPC, and older history helpers still reference `user_locations` plus `latest_user_locations` [@room-service] [@map-route] [@friends-handler] [@shared-schedule] [@location-service] [@user-preferences] [@queue-service] [@canteen-migration]. Use this page as a lookup companion to [room feature data](../../architecture/map/room-feature-data), [friend relations](../../architecture/social/friend-relations), [schedule sharing](../../architecture/social/schedule-sharing), [BLE beacons and location](../../concepts/location/ble-beacons-and-location), [queue status](../../architecture/map/queue-status), and [onboarding and consent preferences](../../architecture/auth/onboarding-and-consent-preferences).
+This reference lists Supabase table, view, and RPC names that appear in the map, social, BLE location, queue status, consent, shared schedule, and lunch-shift code. The active campus map reads room and feature data, friend/location overlays read social and live-location rows, weekly schedule sharing writes sanitized Wilma lesson snapshots, lunch-shift lookup reads the current period's course-code windows, BLE upload code can upsert the live `locations` table or insert anonymous crowd samples depending on user preferences, queue status reads aggregate RPC output, canteen reporting writes identified current-slot reports through an RPC, and older history helpers still reference `user_locations` plus `latest_user_locations` [@room-service] [@map-route] [@friends-handler] [@shared-schedule] [@lunch-shift-service] [@location-service] [@user-preferences] [@queue-service] [@canteen-migration]. Use this page as a lookup companion to [room feature data](../../architecture/map/room-feature-data), [friend relations](../../architecture/social/friend-relations), [schedule sharing](../../architecture/social/schedule-sharing), [BLE beacons and location](../../concepts/location/ble-beacons-and-location), [queue status](../../architecture/map/queue-status), [lunch-shift extraction via LLM paste, not a parser](../../decisions/mobile/lunch-shift-llm-extraction), and [onboarding and consent preferences](../../architecture/auth/onboarding-and-consent-preferences).
 
 ## Map Data
 
@@ -134,6 +143,15 @@ The location-query optimization migration rewrites the `locations` SELECT policy
 | `user_consent_events` | `lib/userPreferences.ts`, consent migrations | Append-only consent decision history for `friend_location`, `weekly_schedule`, `anonymous_crowd_analytics`, and `background_tracking` by policy version [@user-preferences] [@onboarding-migration] [@shared-schedule-migration]. |
 
 `user_preferences_background_requires_purpose` prevents background tracking from being true unless friend location or anonymous analytics is also true [@consent-migration]. `schedule_sharing_enabled` is independent from that tracking constraint because it controls read access to a sanitized weekly Wilma snapshot, not BLE collection [@shared-schedule-migration]. This matches the client behavior in [onboarding and consent preferences](../../architecture/auth/onboarding-and-consent-preferences): background tracking is a native runtime mode for an enabled tracking purpose, while schedule sharing is a separate social consent.
+
+## Lunch-Shift Data
+
+| Table Or RPC | Owner | Use |
+| --- | --- | --- |
+| `lunch_shifts` | `supabase/migrations/20260821120000_lunch_shifts.sql`, `lib/lunchShiftService.ts` | Current period's weekday lunch windows keyed by start time, end time, optional shift, and Wilma course-code array. Authenticated users can read rows, while direct public, anon, and authenticated writes are revoked [@lunch-shift-migration] [@lunch-shift-service]. |
+| `replace_lunch_shifts(text, jsonb)` | `supabase/migrations/20260821120000_lunch_shifts.sql`, `lib/lunchShiftService.ts` | Admin-only security-definer RPC that requires `private.is_admin()`, rejects empty slot payloads, deletes all existing lunch-shift rows, and inserts the new period's rows in one transaction [@lunch-shift-migration] [@lunch-shift-service]. |
+
+The client maps database rows from `weekday`, `start_time`, `end_time`, `shift`, and `course_codes` into the pure lunch-shift shape used by `matchLunchShift` [@lunch-shift-service] [@lunch-shift-core]. The table is intentionally current-state only: the migration comment says each admin import fully replaces the current period's lookup and retains no history [@lunch-shift-migration]. Use [lunch-shift extraction via LLM paste, not a parser](../../decisions/mobile/lunch-shift-llm-extraction) for the decision behind the admin import flow and [test coverage](../testing/test-coverage) for the package-wired pure-helper test scope.
 
 ## Queue And Admin Data
 
