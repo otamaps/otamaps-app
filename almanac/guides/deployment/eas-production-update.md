@@ -33,6 +33,15 @@ sources:
   - id: required-update-session
     type: conversation
     path: /Users/renesaarikko/.codex/sessions/2026/08/11/rollout-2026-08-11T23-40-23-019ff28e-0e0c-7383-be65-1ff5a35ceaa4.jsonl
+  - id: latest-ui-session
+    type: conversation
+    path: /Users/renesaarikko/.codex/sessions/2026/08/26/rollout-2026-08-26T10-54-28-01a03d10-36f6-76e3-aff4-6bfc6f55c398.jsonl
+  - id: env-example
+    type: file
+    path: .env.example
+  - id: map-route
+    type: file
+    path: app/(tabs)/map.tsx
 ---
 
 # EAS Production Update
@@ -45,7 +54,7 @@ For choosing between native builds, OTA updates, and server-side work, start at 
 
 Start by checking `git status --short` and reading the diff. The August 11, 2026 Wilma login update was published from a dirty tree that included the intended client timeout and Expo-fetch cancellation changes plus earlier uncommitted iOS build-support changes, so future updates must inspect scope deliberately before publishing [@update-session]. Do not include unrelated app-source edits by accident; EAS Update publishes the current JavaScript bundle state, not only the files a maintainer is thinking about.
 
-Confirm the update is runtime-compatible before publishing. The current app config has app version `0.4.4`, Android `versionCode` 18, iOS `buildNumber` 9, runtime `0.4.4`, and Expo Updates URL `https://u.expo.dev/a66a863c-7d69-47e4-ab26-8f79f378847e` [@app-config]. The production EAS profile uses channel and environment `production`, and it embeds the production Supabase, OtaMaps API, Wilma primary-auth, Google, Mapbox, SumUp, and Sentry public values into the build environment [@eas-config].
+Confirm the update is runtime-compatible before publishing. The current app config has app version `0.4.4`, Android `versionCode` 18, iOS `buildNumber` 9, runtime `0.4.4`, and Expo Updates URL `https://u.expo.dev/a66a863c-7d69-47e4-ab26-8f79f378847e` [@app-config]. The production EAS profile uses channel and environment `production`, and it embeds the production Supabase, OtaMaps API, Wilma primary-auth, Google, and Sentry public values into the build environment [@eas-config]. It does not list every public variable the bundle may read: the current map tab reads `EXPO_PUBLIC_MAPTILER_KEY`, while the August 26, 2026 hosted EAS production environment check showed a masked `EXPO_PUBLIC_MAPBOX_TOKEN` instead [@map-route] [@latest-ui-session]. Treat that provider-key name mismatch as a release gate, not as a harmless local export detail.
 
 ## Validate The Bundle
 
@@ -61,6 +70,8 @@ npx expo export --platform ios --output-dir /tmp/otamaps-eas-production/ios
 The Wilma login update session completed Android and iOS exports before publishing [@update-session]. These exports prove the Metro bundle can be produced for both native platforms; they do not prove the update was downloaded by an installed device or that the user-facing Wilma login succeeds [@update-session].
 
 ## Publish
+
+Before uploading, compare the hosted EAS environment against the names the current source reads. Use `npx eas env:list --environment production` and keep values masked; the August 26, 2026 release checked the hosted production environment before publish because local `.env` can make native exports pass even when the OTA bundle will be built with different server-side variables [@latest-ui-session]. At minimum, verify Supabase, OtaMaps API, Wilma primary-auth, Google, Sentry, and the active map-provider key names from [runtime and build config](../../reference/configuration/runtime-and-build-config) [@eas-config] [@env-example] [@map-route].
 
 Publish to the production branch with the production EAS environment and both native platforms:
 

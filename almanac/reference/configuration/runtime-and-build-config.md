@@ -57,6 +57,9 @@ sources:
   - id: dev-apk-session
     type: conversation
     path: /Users/renesaarikko/.codex/sessions/2026/08/05/rollout-2026-08-05T16-26-35-019fd21a-bd1d-7f21-b404-fa1cf155890d.jsonl
+  - id: latest-ui-update-session
+    type: conversation
+    path: /Users/renesaarikko/.codex/sessions/2026/08/26/rollout-2026-08-26T10-54-28-01a03d10-36f6-76e3-aff4-6bfc6f55c398.jsonl
 ---
 
 # Runtime And Build Config
@@ -83,7 +86,9 @@ Wilma and OtaMaps API clients read `EXPO_PUBLIC_OTAMAPS_API_URL`, defaulting to 
 
 Sentry reads `EXPO_PUBLIC_SENTRY_DSN` and `EXPO_PUBLIC_SENTRY_ENVIRONMENT`; EAS development, preview, and production profiles set the Sentry environment label to match the profile, while `.env.example` documents the public DSN and the secret build-only `SENTRY_AUTH_TOKEN` placeholder [@sentry-runtime] [@eas-config] [@env-example]. `SENTRY_AUTH_TOKEN` is required for source-map upload in EAS environments and is not a public runtime key [@env-example] [@sentry-rollout]. See [mobile observability](../../architecture/runtime/mobile-observability) before changing the Sentry DSN, environment labels, source-map configuration, or event sanitization boundary.
 
-Other public env keys include Google web and iOS client ids, `EXPO_PUBLIC_MAPTILER_KEY`, `EXPO_PUBLIC_SUMUP_API_KEY`, and `EXPO_PUBLIC_BACKEND_URL` [@env-example] [@eas-config]. The map tab reads `EXPO_PUBLIC_MAPTILER_KEY` before it renders the vector-tile style, the root layout reads `EXPO_PUBLIC_SUMUP_API_KEY` for `SumUpProvider`, and the FabLab job-detail route reads `EXPO_PUBLIC_BACKEND_URL` before posting checkout requests [@map-route] [@root-layout] [@fablab-job-detail]. SumUp secret-key, merchant, and checkout-authority values belong on the authenticated backend, not in Expo public runtime env [@env-example].
+Google web and iOS client ids are in the EAS profiles, while `.env.example` documents additional public keys such as `EXPO_PUBLIC_MAPTILER_KEY`, `EXPO_PUBLIC_SUMUP_API_KEY`, and `EXPO_PUBLIC_BACKEND_URL` [@eas-config] [@env-example]. The map tab reads `EXPO_PUBLIC_MAPTILER_KEY` before it renders the vector-tile style, the root layout reads `EXPO_PUBLIC_SUMUP_API_KEY` for `SumUpProvider`, and the FabLab job-detail route reads `EXPO_PUBLIC_BACKEND_URL` before posting checkout requests [@map-route] [@root-layout] [@fablab-job-detail]. SumUp secret-key, merchant, and checkout-authority values belong on the authenticated backend, not in Expo public runtime env [@env-example].
+
+The hosted EAS environment is another configuration surface. `eas update --environment production` loads variables from EAS's production environment in addition to repository config, so a release check must compare hosted EAS variable names against current `process.env` reads rather than trusting local `.env` or `eas.json` alone [@latest-ui-update-session]. The August 26, 2026 production update check showed a masked `EXPO_PUBLIC_MAPBOX_TOKEN`, but current map rendering reads `EXPO_PUBLIC_MAPTILER_KEY`; future map releases should verify the active hosted map-provider key name before publishing an OTA bundle [@latest-ui-update-session] [@map-route].
 
 ## SDK And EAS Profile State
 
@@ -93,4 +98,4 @@ The current `development` EAS profile is a development-client internal APK profi
 
 ## Change Boundary
 
-Configuration changes are not purely local. If a change touches Supabase URL/key, OtaMaps API URL, Wilma primary-auth enablement, Sentry DSN/environment/source-map setup, native permissions, Expo plugins, or app identifiers, update the relevant architecture or reference page and verify the matching EAS profile rather than assuming local `.env` behavior matches a build [@app-config] [@eas-config] [@env-example] [@sentry-runtime]. Use [server deployment](../../guides/deployment/server-deployment) for the hostname and service-boundary implications of Supabase or OtaMaps API changes, use [mobile observability](../../architecture/runtime/mobile-observability) for telemetry and sanitization changes, and use [EAS production build](../../guides/deployment/eas-production-build) when the change must be proven in native release archives.
+Configuration changes are not purely local. If a change touches Supabase URL/key, OtaMaps API URL, Wilma primary-auth enablement, map-provider keys, Sentry DSN/environment/source-map setup, native permissions, Expo plugins, or app identifiers, update the relevant architecture or reference page and verify the matching EAS profile and hosted EAS environment rather than assuming local `.env` behavior matches a build [@app-config] [@eas-config] [@env-example] [@map-route] [@sentry-runtime] [@latest-ui-update-session]. Use [server deployment](../../guides/deployment/server-deployment) for the hostname and service-boundary implications of Supabase or OtaMaps API changes, use [mobile observability](../../architecture/runtime/mobile-observability) for telemetry and sanitization changes, and use [EAS production build](../../guides/deployment/eas-production-build) when the change must be proven in native release archives.
