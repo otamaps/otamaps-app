@@ -420,7 +420,7 @@ const Me = () => {
                       alignItems: "center",
                     },
                   ]}
-                  onPress={() => router.push("/me/admin/lunch-shifts")}
+                  onPress={() => router.push("/me/admin/lunch-shifts" as never)}
                 >
                   <Text
                     style={{
