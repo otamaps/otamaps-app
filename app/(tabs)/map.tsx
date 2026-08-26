@@ -1109,7 +1109,7 @@ export default function HomeScreen() {
             styleURL={
               mapTilerKey
                 ? `https://api.maptiler.com/maps/${
-                    isDark ? "basic-v2-dark" : "01985d1f-e0d1-76c5-a7f0-a6cc81ebeb06"
+                    isDark ? "basic-v2-dark" : "basic-v2"
                   }/style.json?key=${encodeURIComponent(mapTilerKey)}`
                 : undefined
             }
