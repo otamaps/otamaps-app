@@ -24,6 +24,9 @@ sources:
   - id: fablab-route
     type: file
     path: app/(tabs)/fablab/index.tsx
+  - id: user-preferences
+    type: file
+    path: lib/userPreferences.ts
 ---
 
 # OtaMaps Mobile App
@@ -44,4 +47,4 @@ The [print jobs](../fablab/print-jobs) neighborhood is optional from the tab bar
 
 OtaMaps depends on native integrations rather than only JavaScript screens. The dependency set includes Expo Router, React Native, Mapbox, Supabase, Google sign-in, BLE, Notifee, SecureStore, notifications, document picking, Algolia InstantSearch, and SumUp packages [@package]. The app config also declares location, background location, Bluetooth, foreground-service, Mapbox, Google sign-in, BLE background, SecureStore, notification, font, web browser, and image plugins or permissions [@app-config].
 
-That native boundary matters for future changes. Work on the [Expo Router shell](../../architecture/app/expo-router-shell) can affect all product neighborhoods because providers, splash loading, search, payment setup, and BLE background behavior are mounted above the route tree. Work on [BLE beacons and location](../location/ble-beacons-and-location) can affect both the user's local map position and shared friend locations because the app config permission text states that location is sent to the server and shared with added friends [@app-config].
+That native boundary matters for future changes. Work on the [Expo Router shell](../../architecture/app/expo-router-shell) can affect all product neighborhoods because providers, splash loading, search, payment setup, and BLE background behavior are mounted above the route tree. Work on [BLE beacons and location](../location/ble-beacons-and-location) can affect both the user's local map position and shared friend locations: the app config permission text only says identified or anonymous data is sent after opt-in, while the friend-location purpose is stored with the user's consent preferences [@app-config] [@user-preferences].

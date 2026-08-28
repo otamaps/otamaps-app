@@ -70,7 +70,7 @@ topics:
   - slug: lunch-shifts
     title: Lunch Shifts
     description: Per-period lunch-shift lookup, LLM-assisted PDF-to-JSON admin import, and Wilma-course-code matching for the "Tänään" lunch time
-    parents: [wilma, queue, supabase]
+    parents: [wilma, supabase]
   - slug: search
     title: Search
     description: Room search and Algolia-to-map interaction

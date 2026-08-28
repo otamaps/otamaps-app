@@ -1,7 +1,7 @@
 ---
 title: "Background BLE Via Notifee"
 summary: "OtaMaps registers Notifee foreground-service handling before the app layout and uses it as the Android host for the shared BLE tracking runtime."
-topics: [decisions, mobile, location, ble]
+topics: [decisions, mobile, location, ble, permissions]
 sources:
   - id: root-layout
     type: file
