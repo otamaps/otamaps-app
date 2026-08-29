@@ -54,6 +54,9 @@ sources:
   - id: wilma-null-exams-session
     type: conversation
     path: /Users/renesaarikko/.codex/sessions/2026/08/23/rollout-2026-08-23T16-16-41-01a02ec4-24b0-7463-9a0b-cda69219bf06.jsonl
+  - id: wilma-hmac-secret-session
+    type: conversation
+    path: /Users/renesaarikko/.codex/sessions/2026/08/29/rollout-2026-08-29T17-18-48-01a04de3-2c62-70d2-9128-052021449cec.jsonl
 ---
 
 # Server Deployment
@@ -83,6 +86,8 @@ Keep the hostname split explicit:
 | `supa.otamaps.fi` | Supabase Studio route through the same Kong gateway, protected by HTTP Basic Auth before Studio loads [@wilma-schema-session]. |
 
 EAS profiles currently set `https://db.otamaps.fi` for Supabase and `https://api.otamaps.fi` for the OtaMaps API in development, preview, and production [@eas-config]. If the deployment moves either service to a different hostname, update and verify the relevant EAS profile values together with [runtime and build config](../../reference/configuration/runtime-and-build-config).
+
+The Wilma API auth exchange also depends on server-only Supabase and identity secrets. `WILMA_IDENTITY_HMAC_SECRET` is not a Wilma password and must not be bundled into Expo; the backend uses it as an HMAC-SHA256 key to derive deterministic synthetic Supabase emails from the Wilma issuer and student id [@wilma-hmac-secret-session]. The August 29, 2026 live check found the production value in `/home/fablab/otamaps-api/.env`, loaded through `/home/fablab/otamaps-api/compose.yml`, injected into the `otamaps-wilma-api` container, and paired with the `otamaps/wilma-api:20260823-full-schema-null-exams-v1` image [@wilma-hmac-secret-session]. Verify only presence and injection for this secret; do not print the value, commit it, include it in mobile configuration, or treat the blank repository example as production state [@wilma-hmac-secret-session].
 
 ## Cutover State
 
