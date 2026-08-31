@@ -21,6 +21,9 @@ sources:
   - id: history-rewrite-session
     type: conversation
     path: /Users/renesaarikko/.codex/sessions/2026/08/24/rollout-2026-08-24T14-55-42-01a033a0-5b86-7fa3-bd3b-30837c957990.jsonl
+  - id: embedded-rollback-session
+    type: conversation
+    path: /Users/renesaarikko/.codex/sessions/2026/08/26/rollout-2026-08-26T10-54-28-01a03d10-36f6-76e3-aff4-6bfc6f55c398.jsonl
   - id: github-sensitive-data-removal
     type: web
     url: https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/removing-sensitive-data-from-a-repository
@@ -34,7 +37,7 @@ Deployment work in OtaMaps splits by the boundary being changed. Native dependen
 
 Use [EAS production build](eas-production-build) when a release needs a new native binary. `app.json` owns the current runtime, native identifiers, permissions, Expo plugins, and update URL, while `eas.json` owns the production channel, environment, and store-build profile [@app-config] [@eas-config].
 
-Use [EAS production update](eas-production-update) when the change can be delivered as an OTA bundle to installed production-channel binaries with the same runtime version [@app-config] [@eas-config]. Start by inspecting the dirty tree because EAS Update publishes the current bundle state, not only selected files.
+Use [EAS production update](eas-production-update) when the change can be delivered as an OTA bundle to installed production-channel binaries with the same runtime version [@app-config] [@eas-config]. The same guide owns emergency `eas update:roll-back-to-embedded` containment when the latest OTA group must stop being served for a runtime; that operation changes the production update branch but does not create a new native build or store release [@embedded-rollback-session]. Start by inspecting the dirty tree because EAS Update publishes the current bundle state, not only selected files.
 
 Use [server deployment](server-deployment) when the release depends on `https://api.otamaps.fi`, `https://db.otamaps.fi`, Supabase migrations, Wilma GraphQL schema support, Google Auth configuration, Storage, or production data correction [@wilma-client] [@wilma-auth-broker] [@supabase-client]. Local mobile checks do not prove that those provider and server boundaries are live.
 

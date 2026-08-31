@@ -100,6 +100,21 @@ NODE_OPTIONS=--dns-result-order=ipv4first npx eas update \
 
 After any stalled attempt, stop the hanging process and verify the branch before retrying so an operator does not accidentally publish the same dirty tree twice [@required-update-session].
 
+## Emergency Embedded Rollback
+
+Use an embedded rollback when a production OTA group is suspected of breaking startup or another app-critical path and the fastest safe containment is to stop serving that JavaScript bundle to installed binaries. The August 26, 2026 incident published group `1b12ffaf-523d-4759-a919-e9fbf959bb93` for Android and iOS runtime `0.4.4` from commit `0be1eb5`, then superseded it with an embedded rollback after suspected startup crashes; the crash cause remained unconfirmed, so the rollback was containment rather than root-cause proof [@latest-ui-session].
+
+Run the rollback against the exact branch, runtime, and platforms affected by the bad OTA group:
+
+```bash
+npx eas update:roll-back-to-embedded \
+  --branch production \
+  --runtime-version 0.4.4 \
+  --platform all
+```
+
+Verify the rollback the same way as a normal update, but look for rollback-specific state. The August 26 containment produced rollback group `f397a53c-b5ab-4719-a335-a9e5e296f64d`, made it the newest production group, marked both platform updates with `isRollBackToEmbedded: true`, and returned HTTP 200 for the remote manifests [@latest-ui-session]. This proves that Expo Updates is serving the embedded bundle for that runtime; it does not prove a new native binary, App Store or Play Store submission, or the original startup-crash cause [@latest-ui-session].
+
 ## Verify
 
 After publishing, query the production channel and branch instead of trusting the upload output alone:
