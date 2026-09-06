@@ -1,7 +1,7 @@
 ---
 title: "OtaMaps Almanac"
 summary: "Repository-owned Almanac entry point for the OtaMaps Expo mobile app."
-topics: [wiki, product, app-shell]
+topics: [wiki]
 sources:
   - id: package
     type: file

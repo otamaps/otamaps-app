@@ -58,7 +58,7 @@ topics:
   - slug: wilma
     title: Wilma
     description: Wilma primary auth, school-data GraphQL, message, schedule, and session flows
-    parents: [integrations, authentication]
+    parents: [integrations, authentication, product]
   - slug: map
     title: Map
     description: Indoor map rendering, room and feature data, floor filtering, and map UI state

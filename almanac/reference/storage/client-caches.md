@@ -1,7 +1,7 @@
 ---
 title: "Client Caches"
 summary: "This reference catalogs the AsyncStorage and SecureStore keys used by OtaMaps client-side session, onboarding, map, BLE, social, feature-flag, FabLab, and Wilma flows."
-topics: [reference, storage, authentication, onboarding, privacy, map, location, wilma]
+topics: [reference, storage, runtime, authentication, onboarding, privacy, map, location, wilma]
 sources:
   - id: user-handle
     type: file
