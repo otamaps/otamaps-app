@@ -1,6 +1,6 @@
 ---
 title: "Runtime And Build Config"
-summary: "This reference lists the OtaMaps runtime and build configuration surfaces that affect Expo plugins, native identifiers, public environment variables, Supabase, Wilma, Mapbox, Google sign-in, SumUp, BLE, and Sentry."
+summary: "This reference lists the OtaMaps runtime and build configuration surfaces that affect Expo plugins, native identifiers, public environment variables, Supabase, Wilma, RNMapbox/MapTiler, Google sign-in, SumUp, BLE, and Sentry."
 topics: [reference, configuration, deployment, mobile, observability]
 sources:
   - id: app-config

@@ -3,6 +3,12 @@ title: "Exposed Git History Recovery"
 summary: "Use this guide when OtaMaps credentials or dotenv files have reached GitHub history and the repository needs a coordinated rewrite, provider rotation, GitHub Support purge, and collaborator cleanup."
 topics: [guides, deployment, security, configuration]
 sources:
+  - id: git-ignore
+    type: file
+    path: .gitignore
+  - id: eas-ignore
+    type: file
+    path: .easignore
   - id: history-rewrite-session
     type: conversation
     path: /Users/renesaarikko/.codex/sessions/2026/08/24/rollout-2026-08-24T14-55-42-01a033a0-5b86-7fa3-bd3b-30837c957990.jsonl
@@ -15,13 +21,13 @@ sources:
 
 Use this guide when a real credential, dotenv file, signing secret, or provider token has reached the pushed OtaMaps Git history. The August 24, 2026 recovery rewrote the public writable branches and `v0.0.1`, verified a fresh clone, and still left GitHub-managed pull-request refs pointing at old objects until GitHub Support could purge them [@history-rewrite-session]. A completed recovery therefore has four separate outcomes: rewritten reachable repository refs, revoked or rotated exposed provider credentials, GitHub-side removal of pull-request refs and cached views, and collaborator cleanup so old clones do not reintroduce the commits [@history-rewrite-session] [@github-sensitive-data-removal].
 
-This guide belongs with [deployment guides](../deployment) because exposed build and runtime credentials affect the same provider-controlled surfaces as EAS, Mapbox, SumUp, Supabase, and server deployment. Use [runtime and build config](../../reference/configuration/runtime-and-build-config) to identify which public environment variables are expected in the client and which values must stay out of committed history.
+This guide belongs with [deployment guides](../deployment) because exposed build and runtime credentials affect the same provider-controlled surfaces as EAS, Mapbox, SumUp, Supabase, and server deployment. Use [runtime and build config](../../reference/configuration/runtime-and-build-config) to identify which public environment variables are expected in the client and which values must stay out of committed history. Use [EAS production build](eas-production-build) before the next native upload, because Git cleanup does not prove the EAS archive excludes local dotenv files and signing material [@eas-ignore].
 
 ## Immediate Boundary
 
 History rewriting does not invalidate credentials that were already exposed. In the August 24 incident, the handoff explicitly required rotation or revocation of both Mapbox secret tokens and the SumUp secret after the rewrite passed, because those providers remain the authority for whether leaked tokens can be used [@history-rewrite-session]. Treat provider rotation as a parallel incident task, not as a cleanup step that waits for GitHub object garbage collection.
 
-Separate public client config from secrets before editing history. OtaMaps intentionally exposes some `EXPO_PUBLIC_*` values through the Expo client bundle, but a local `.env` or secret-looking provider key in Git history is a repository exposure even if the app also has public build-time values documented elsewhere [@history-rewrite-session]. After removal, verify both that `.env` is absent from reachable history and that the active build configuration still contains only intended public values.
+Separate public client config from secrets before editing history. OtaMaps intentionally exposes some `EXPO_PUBLIC_*` values through the Expo client bundle, but a local `.env` or secret-looking provider key in Git history is a repository exposure even if the app also has public build-time values documented elsewhere [@history-rewrite-session]. `.gitignore` excludes local dotenv files while keeping `.env.example` trackable, and `.easignore` excludes the same dotenv files plus local signing/build artifacts from EAS upload archives [@git-ignore] [@eas-ignore]. After removal, verify both that `.env` is absent from reachable history, that the EAS archive scan still excludes local credentials, and that the active build configuration contains only intended public values [@history-rewrite-session] [@eas-ignore].
 
 ## Rewrite And Verify
 
