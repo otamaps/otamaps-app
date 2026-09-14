@@ -1,6 +1,6 @@
 ---
 title: "Mobile Observability"
-summary: "Mobile observability in OtaMaps is centered on a root Sentry runtime that captures native, JavaScript, network, Supabase, Wilma GraphQL, authentication, and BLE background failures while filtering sensitive request and credential data."
+summary: "Mobile observability in OtaMaps is centered on a root Sentry runtime that captures native, JavaScript, network, Supabase auth, Wilma GraphQL, EAS update, queue schema-drift, and BLE background failures while filtering sensitive request and credential data."
 topics: [architecture, runtime, observability, mobile]
 sources:
   - id: sentry-runtime
@@ -12,12 +12,18 @@ sources:
   - id: auth-context
     type: file
     path: context/AuthContext.tsx
+  - id: required-update-gate
+    type: file
+    path: components/updates/RequiredUpdateGate.tsx
   - id: graphql-client
     type: file
     path: lib/wilma/graphqlClient.ts
   - id: wilma-auth-broker
     type: file
     path: lib/wilma/authBroker.ts
+  - id: queue-service
+    type: file
+    path: lib/queueService.ts
   - id: network-errors
     type: file
     path: lib/networkErrors.ts
@@ -46,11 +52,11 @@ sources:
 
 # Mobile Observability
 
-Mobile observability is a root runtime concern in OtaMaps. `app/_layout.tsx` imports `lib/sentry.ts` immediately after the BLE background entrypoint and exports the root layout through `Sentry.wrap`, so Sentry is initialized before route screens render while preserving the Notifee first-import requirement recorded by [BLE background location](../location/ble-background-location) [@root-layout]. The runtime captures native crashes, JavaScript errors, failed HTTP responses, rejected fetches, Supabase activity, Wilma GraphQL failures, auth session failures, and BLE background failures through one shared helper layer [@sentry-runtime] [@graphql-client] [@auth-context] [@ble-background-task] [@ble-runtime].
+Mobile observability is a root runtime concern in OtaMaps. `app/_layout.tsx` imports `lib/sentry.ts` immediately after the BLE background entrypoint and exports the root layout through `Sentry.wrap`, so Sentry is initialized before route screens render while preserving the Notifee first-import requirement recorded by [BLE background location](../location/ble-background-location) [@root-layout]. The runtime captures native crashes, JavaScript errors, failed HTTP responses, rejected fetches, Supabase auth failures and user context, Wilma GraphQL failures, required-update failures, queue schema drift, and BLE background failures through one shared helper layer [@sentry-runtime] [@graphql-client] [@auth-context] [@required-update-gate] [@queue-service] [@ble-background-task] [@ble-runtime].
 
 ## Root Runtime
 
-`lib/sentry.ts` calls `Sentry.init` with the public DSN from `EXPO_PUBLIC_SENTRY_DSN` or a committed mobile fallback, sets `EXPO_PUBLIC_SENTRY_ENVIRONMENT` or a development/production fallback as the environment, enables native crash, app hang, watchdog termination, tombstone, session, replay, feedback, console-log, HTTP-client, and Supabase integrations, and exports `Sentry` for the root layout wrapper [@sentry-runtime]. `metro.config.js` uses `getSentryExpoConfig`, and `app.json` declares the `@sentry/react-native/expo` plugin with the OtaMaps Sentry organization and project identifiers, so source maps and native integration are part of the Expo config rather than only JavaScript code [@metro-config] [@app-config].
+`lib/sentry.ts` calls `Sentry.init` with the public DSN from `EXPO_PUBLIC_SENTRY_DSN` or a committed mobile fallback, sets `EXPO_PUBLIC_SENTRY_ENVIRONMENT` or a development/production fallback as the environment, enables native crash, app hang, watchdog termination, tombstone, session, replay, feedback, console-log, and HTTP-client instrumentation, and exports `Sentry` for the root layout wrapper [@sentry-runtime]. There is no separate Sentry Supabase integration configured; Supabase visibility comes from HTTP instrumentation, rejected-fetch reporting, and explicit auth-context handled errors [@sentry-runtime] [@auth-context]. `metro.config.js` uses `getSentryExpoConfig`, and `app.json` declares the `@sentry/react-native/expo` plugin with the OtaMaps Sentry organization and project identifiers, so source maps and native integration are part of the Expo config rather than only JavaScript code [@metro-config] [@app-config].
 
 The Sentry runtime also installs an idempotent `globalThis.fetch` wrapper for rejected network requests. The wrapper skips Sentry's own hostnames and expected AbortController cancellations, records sanitized URL, method, duration, and network-failure tags for other rejections, then rethrows the original error so callers keep their existing control flow [@sentry-runtime] [@network-errors]. The cancellation helper treats an aborted request signal, standard abort names and codes, nested causes, and Expo SDK 57's native "fetch request has been canceled" message as cancellation evidence, which keeps client-owned timeout control flow out of the global network-error stream [@network-errors] [@sentry-runtime]. HTTP responses with status 400 through 599 are captured by Sentry's HTTP client integration rather than this rejected-fetch wrapper [@sentry-runtime].
 
@@ -65,6 +71,8 @@ Telemetry sanitization happens before events, breadcrumbs, handled-error context
 The Wilma GraphQL client reports invalid JSON or HTML responses, HTTP failures, GraphQL errors, missing data, retry state, authentication codes, and operation names before applying its one reauthentication retry or stale-session cleanup behavior [@graphql-client]. Wilma primary-auth exchange timeouts are reported in the auth broker instead, because those `/v1/auth/wilma/*` POSTs have a 45-second timeout and are not ordinary GraphQL reads [@wilma-auth-broker] [@network-errors]. This instrumentation belongs in the Wilma network boundaries because screens should not duplicate transport-level failure handling.
 
 The BLE background entrypoint reports Android foreground-service runner exceptions, Android service-start failures, and iOS Core Bluetooth restoration failures through the same helpers [@ble-background-task]. The shared BLE tracking runtime reports snapshot persistence errors, hydrated-state errors, device-scan callback errors, and non-routine upload failures while preserving the runtime's local diagnostics and retry behavior [@ble-runtime]. This keeps [BLE background location](../location/ble-background-location) observable without splitting its single runtime ownership.
+
+The required EAS update gate and queue status code are smaller feature-specific producers on the same helper layer. `RequiredUpdateGate` reports non-transient update check/download failures and reload failures under `area: "eas_update"`, while `getQueueStatuses()` reports a one-time warning when the deployed `get_queue_statuses()` result has an older schema version than the app expects [@required-update-gate] [@queue-service]. Those reports belong to feature boundaries, not to screen-local Sentry calls.
 
 ## Build And Verification Boundary
 

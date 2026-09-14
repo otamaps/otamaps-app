@@ -54,6 +54,10 @@ Room search depends on Algolia hits carrying room ids and floor values that matc
 
 Search therefore belongs to the same model rather than a separate navigation layer. [Room search flow](../../architecture/search/room-search-flow) explains that control flow, while [room and feature data](../../architecture/map/room-feature-data) explains how the Supabase-backed records are cached before rendering.
 
+## Reading Order
+
+Use this concept as the vocabulary page for map records, floors, coordinates, and search identity. Then read [room and feature data](../../architecture/map/room-feature-data) for the Supabase fetch and cache boundary, [geospatial rendering](../../architecture/map/geospatial-rendering) for Mapbox sources and layers, and [room search flow](../../architecture/search/room-search-flow) for Algolia-to-map selection behavior. Map overlays are separate feature neighborhoods: [live location overlays](../../architecture/location/live-location-overlays) covers local and friend markers, [BLE beacons and location](../location/ble-beacons-and-location) covers the indoor estimate behind the local marker, [location, notification, and BLE permissions](../../guides/permissions/location-notification-and-ble) covers the native and consent preconditions for tracking, and [queue status](../../architecture/map/queue-status) covers the Ruokalinjasto `Vilkkaus` polygon and canteen modal [@map-screen].
+
 ## Debug GeoJSON Boundary
 
 The repository still has generic GeoJSON picker/cache helpers that store imported documents under `@findoors:geojson` [@geojson-utils]. The active map screen imports those helpers only in a commented-out cache-loading block, and the visible room and feature layers are built from Supabase room and feature stores instead [@map-screen]. Use [GeoJSON debug import](../../guides/map/geojson-debug-import) to inspect that debug route without confusing it with the active map source.
