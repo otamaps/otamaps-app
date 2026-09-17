@@ -12,9 +12,6 @@ sources:
   - id: tsconfig
     type: file
     path: tsconfig.json
-  - id: sdk57-session
-    type: conversation
-    path: /Users/renesaarikko/.codex/sessions/2026/08/08/rollout-2026-08-08T17-37-34-019fe1ce-cd4f-7ee1-b1a8-46157360f6f8.jsonl
   - id: dev-apk-session
     type: conversation
     path: /Users/renesaarikko/.codex/sessions/2026/08/05/rollout-2026-08-05T16-26-35-019fd21a-bd1d-7f21-b404-fa1cf155890d.jsonl
@@ -22,7 +19,7 @@ sources:
 
 # Local Development
 
-Use this guide when starting or validating the local OtaMaps Expo app. The repository is an Expo Router React Native app with package scripts for starting Expo, running platform helpers, linting, and running targeted BLE, queue formatting, and lunch-shift test suites [@package]. App-wide TypeScript checking remains a manual command rather than a package script, and the August 2026 SDK 57 upgrade made that command pass cleanly in the upgraded dependency graph [@package] [@tsconfig] [@sdk57-session].
+Use this guide when starting or validating the local OtaMaps Expo app. The repository is an Expo Router React Native app with package scripts for starting Expo, running platform helpers, linting, and running targeted BLE, queue formatting, and lunch-shift test suites [@package]. App-wide TypeScript checking remains a manual command rather than a package script; run `npx tsc --noEmit` in the current checkout when broad type status matters [@package] [@tsconfig].
 
 ## Run The App
 
@@ -87,4 +84,4 @@ Run broad TypeScript checking manually [@package] [@tsconfig]:
 npx tsc --noEmit
 ```
 
-Use [typecheck status](../../reference/testing/typecheck-status) and [test coverage](../../reference/testing/test-coverage) to separate targeted local checks from full app validation. A clean local TypeScript run still does not prove native device behavior, EAS artifacts, or live provider state [@sdk57-session].
+Use [typecheck status](../../reference/testing/typecheck-status) and [test coverage](../../reference/testing/test-coverage) to separate targeted local checks from full app validation. A clean local TypeScript run still does not prove native device behavior, EAS artifacts, or live provider state [@package] [@tsconfig].

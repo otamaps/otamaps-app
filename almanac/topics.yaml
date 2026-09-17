@@ -90,7 +90,7 @@ topics:
   - slug: privacy
     title: Privacy And Consent
     description: Friend location, anonymous analytics, consent history, and gated tracking writes
-    parents: [permissions, location]
+    parents: [permissions, location, social]
   - slug: social
     title: Social
     description: Friend codes, friend relations, reports, blocking, and shared-location consumers
