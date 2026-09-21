@@ -1,11 +1,14 @@
 ---
 title: "Test Coverage"
-summary: "Test coverage records the repository's current validation wiring: lint is scripted, BLE, queue formatting, and lunch-shift tests have npm scripts, broad app type-checking remains separate, and several helper tests exist without a package script."
+summary: "Test coverage records the repository's current validation wiring: lint is scripted, BLE, queue formatting, and lunch-shift tests have package scripts, broad app type-checking remains separate, and several helper tests exist without a package script."
 topics: [reference, testing, ble, queue, lunch-shifts, development]
 sources:
   - id: package-scripts
     type: file
     path: package.json
+  - id: yarn-lock
+    type: file
+    path: yarn.lock
   - id: ble-core-test
     type: file
     path: tests/bleTrackingCore.test.cjs
@@ -73,7 +76,7 @@ sources:
 
 # Test Coverage
 
-Test coverage for OtaMaps is split between package-wired validation and helper tests. `package.json` defines Expo start helpers, reset, platform helpers, `lint`, `test:ble`, `test:queue`, and `test:lunch-shifts`; it still does not define a generic `test` script or a `typecheck` script [@package-scripts]. The BLE script compiles the tracking core, tracking types, position estimator, and catalog cache into `.expo/ble-test-build` with TypeScript `node16` module settings, then runs Node's built-in test runner against the core, estimator, cache, and native-config tests [@package-scripts] [@ble-core-test] [@ble-config-test]. The queue script compiles `lib/queueFormattingCore.ts` into `.expo/queue-test-build` and runs `tests/queueFormatting.test.cjs`, so queue reporting-window copy, slot text, stale-reading elapsed-time copy, config coercion, and canteen-report error classification are package-wired checks [@package-scripts] [@queue-formatting-core] [@queue-formatting-test]. The lunch-shift script compiles `lib/lunchShiftCore.ts` into `.expo/lunch-shift-test-build` and runs `tests/lunchShift.test.cjs`, so pasted JSON validation, Wilma course-code matching, and lesson/lunch splitting are package-wired checks [@package-scripts] [@lunch-shift-core] [@lunch-shift-test]. Additional Node test files cover network errors, Wilma message-thread rendering, schedule date helpers, Wilma lesson-label formatting, shared weekly schedule shaping and schema-error detection, course-selection grouping, friend-location presentation, and Compass canteen-menu parsing, but those files are not wired into an npm script in the current package manifest [@network-errors-test] [@message-thread-test] [@schedule-dates-test] [@lesson-label-test] [@shared-schedule-test] [@schedule-sharing-schema-test] [@course-selection-grouping-test] [@friend-presentation-test] [@canteen-menu-test] [@package-scripts].
+Test coverage for OtaMaps is split between package-wired validation and helper tests. `package.json` declares Yarn 1 as the package manager, the repository commits `yarn.lock`, and the manifest defines Expo start helpers, reset, platform helpers, `lint`, `test:ble`, `test:queue`, and `test:lunch-shifts`; it still does not define a generic `test` script or a `typecheck` script [@package-scripts] [@yarn-lock]. The BLE script compiles the tracking core, tracking types, position estimator, and catalog cache into `.expo/ble-test-build` with TypeScript `node16` module settings, then runs Node's built-in test runner against the core, estimator, cache, and native-config tests [@package-scripts] [@ble-core-test] [@ble-config-test]. The queue script compiles `lib/queueFormattingCore.ts` into `.expo/queue-test-build` and runs `tests/queueFormatting.test.cjs`, so queue reporting-window copy, slot text, stale-reading elapsed-time copy, config coercion, and canteen-report error classification are package-wired checks [@package-scripts] [@queue-formatting-core] [@queue-formatting-test]. The lunch-shift script compiles `lib/lunchShiftCore.ts` into `.expo/lunch-shift-test-build` and runs `tests/lunchShift.test.cjs`, so pasted JSON validation, Wilma course-code matching, and lesson/lunch splitting are package-wired checks [@package-scripts] [@lunch-shift-core] [@lunch-shift-test]. Additional Node test files cover network errors, Wilma message-thread rendering, schedule date helpers, Wilma lesson-label formatting, shared weekly schedule shaping and schema-error detection, course-selection grouping, friend-location presentation, and Compass canteen-menu parsing, but those files are not wired into a package script in the current manifest [@network-errors-test] [@message-thread-test] [@schedule-dates-test] [@lesson-label-test] [@shared-schedule-test] [@schedule-sharing-schema-test] [@course-selection-grouping-test] [@friend-presentation-test] [@canteen-menu-test] [@package-scripts].
 
 ## Scripted Validation
 
@@ -85,8 +88,8 @@ The package script table has these validation-related entries:
 | `test:ble` | `tsc lib/bleTrackingCore.ts lib/bleTrackingTypes.ts lib/blePositionEstimator.ts lib/bleBeaconCatalog.ts --ignoreConfig --outDir .expo/ble-test-build --module node16 --moduleResolution node16 --target es2020 --esModuleInterop --skipLibCheck && node --test tests/bleTrackingCore.test.cjs tests/bleConfig.test.mjs` | Compiles the BLE selection/parser, estimator, catalog, and type modules for Node 16 module resolution tests, then runs the BLE core and native config tests [@package-scripts]. |
 | `test:queue` | `tsc lib/queueFormattingCore.ts --ignoreConfig --outDir .expo/queue-test-build --module node16 --moduleResolution node16 --target es2020 --esModuleInterop --skipLibCheck && node --test tests/queueFormatting.test.cjs` | Compiles the pure queue formatting helper for Node 16 module resolution tests, then runs the queue reporting-window, stale-reading elapsed-time, and canteen failure-classification tests [@package-scripts] [@queue-formatting-core] [@queue-formatting-test]. |
 | `test:lunch-shifts` | `tsc lib/lunchShiftCore.ts --ignoreConfig --outDir .expo/lunch-shift-test-build --module node16 --moduleResolution node16 --target es2020 --esModuleInterop --skipLibCheck && node --test tests/lunchShift.test.cjs` | Compiles the pure lunch-shift helper for Node 16 module resolution tests, then runs the pasted-JSON, code-matching, and lunch-split tests [@package-scripts] [@lunch-shift-core] [@lunch-shift-test]. |
-| `test` | not defined | No all-purpose npm test runner is declared [@package-scripts]. |
-| `typecheck` | not defined | Type-checking is documented on [typecheck status](typecheck-status) as `npx tsc --noEmit`, not as an npm script [@package-scripts]. |
+| `test` | not defined | No all-purpose package test runner is declared [@package-scripts]. |
+| `typecheck` | not defined | Type-checking is documented on [typecheck status](typecheck-status) as `npx tsc --noEmit`, not as a package script [@package-scripts]. |
 
 Use [typecheck status](typecheck-status) for the TypeScript command. Use [local development](../../guides/development/local-development) for the broader development command surface.
 
