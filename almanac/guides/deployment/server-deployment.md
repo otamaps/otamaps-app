@@ -68,6 +68,10 @@ Use this guide when preparing or verifying the server side that OtaMaps needs in
 
 For choosing between native builds, OTA updates, and server-side work, start at [deployment guides](../deployment).
 
+## How To Read This Guide
+
+Use **Deployment Boundary** and **Server Shape** for the current client-facing contract: which public hostnames the mobile app expects, which ports stay private, and which service owns each route [@wilma-graphql-client] [@wilma-auth-broker] [@supabase-client] [@cutover-session]. Use **Cutover State** and **External Database Connectors** for dated self-hosting observations that must be rechecked before making new capacity or network-access claims [@cutover-session] [@algolia-db-session]. Use **Migration And Recovery Gotchas** before touching host-side SQL, Cloudflare Tunnel routes, Storage restores, or queue-status schema work [@cutover-session] [@queue-migration-script] [@queue-update-session]. Use the named sections on Supabase Studio, self-hosted Google Auth, Wilma API schema deployment, and schedule-sharing schema release when the change matches one of those incidents. Finish at **Release Proof** before calling any server-side release done.
+
 ## Deployment Boundary
 
 The mobile app builds its Wilma GraphQL endpoint by taking `EXPO_PUBLIC_OTAMAPS_API_URL`, defaulting to `https://api.otamaps.fi`, trimming a trailing slash, and appending `/graphql` [@wilma-graphql-client]. Authenticated GraphQL requests add the stored Wilma session token as the `X-Wilma-Session` header [@wilma-graphql-client].

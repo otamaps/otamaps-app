@@ -41,6 +41,8 @@ Use [EAS production update](eas-production-update) when the change can be delive
 
 Use [server deployment](server-deployment) when the release depends on `https://api.otamaps.fi`, `https://db.otamaps.fi`, Supabase migrations, Wilma GraphQL schema support, Google Auth configuration, Storage, or production data correction [@wilma-client] [@wilma-auth-broker] [@supabase-client]. Local mobile checks do not prove that those provider and server boundaries are live.
 
+The server guide is intentionally broad because the mobile client depends on both self-hosted Supabase and the OtaMaps Wilma API [@wilma-client] [@wilma-auth-broker] [@supabase-client]. Use its early boundary sections for hostname and tunnel shape, its migration and recovery section for host-side SQL or Storage work, and its named sections for Supabase Studio, Google Auth, Wilma API schema drift, and schedule-sharing releases.
+
 Use [exposed Git history recovery](exposed-git-history-recovery) when credentials, dotenv files, or provider secrets have reached pushed history. That incident response is separate from ordinary release work because it needs reachable-ref rewrite verification, provider token rotation, GitHub Support purge for pull-request refs and cached views, and collaborator cleanup [@history-rewrite-session] [@github-sensitive-data-removal].
 
 Use [runtime and build config](../../reference/configuration/runtime-and-build-config) as the lookup reference before changing public environment variables, build profiles, Sentry configuration, native permissions, runtime versioning, or provider hostnames.
