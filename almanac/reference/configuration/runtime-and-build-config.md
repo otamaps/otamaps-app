@@ -33,6 +33,12 @@ sources:
   - id: wilma-auth-broker
     type: file
     path: lib/wilma/authBroker.ts
+  - id: google-auth
+    type: file
+    path: lib/googleAuth.ts
+  - id: ble-location-service
+    type: file
+    path: lib/bleLocationService.ts
   - id: root-layout
     type: file
     path: app/_layout.tsx
@@ -86,7 +92,7 @@ Wilma and OtaMaps API clients read `EXPO_PUBLIC_OTAMAPS_API_URL`, defaulting to 
 
 Sentry reads `EXPO_PUBLIC_SENTRY_DSN` and `EXPO_PUBLIC_SENTRY_ENVIRONMENT`; EAS development, preview, and production profiles set the Sentry environment label to match the profile, while `.env.example` documents the public DSN and the secret build-only `SENTRY_AUTH_TOKEN` placeholder [@sentry-runtime] [@eas-config] [@env-example]. `SENTRY_AUTH_TOKEN` is required for source-map upload in EAS environments and is not a public runtime key [@env-example] [@sentry-rollout]. See [mobile observability](../../architecture/runtime/mobile-observability) before changing the Sentry DSN, environment labels, source-map configuration, or event sanitization boundary.
 
-Google web and iOS client ids are in the EAS profiles, while `.env.example` documents additional public keys such as `EXPO_PUBLIC_MAPTILER_KEY`, `EXPO_PUBLIC_SUMUP_API_KEY`, and `EXPO_PUBLIC_BACKEND_URL` [@eas-config] [@env-example]. The map tab reads `EXPO_PUBLIC_MAPTILER_KEY` before it renders the vector-tile style, the root layout reads `EXPO_PUBLIC_SUMUP_API_KEY` for `SumUpProvider`, and the FabLab job-detail route reads `EXPO_PUBLIC_BACKEND_URL` before posting checkout requests [@map-route] [@root-layout] [@fablab-job-detail]. SumUp secret-key, merchant, and checkout-authority values belong on the authenticated backend, not in Expo public runtime env [@env-example]. If a local dotenv file, signing secret, or provider token reaches pushed history, follow [exposed Git history recovery](../../guides/deployment/exposed-git-history-recovery) instead of treating the config reference as an incident-response procedure.
+Google sign-in reads `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID` and `EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID`, falling back to committed defaults when those variables are absent; the EAS profiles set both values explicitly [@google-auth] [@eas-config]. `.env.example` documents additional public keys such as `EXPO_PUBLIC_MAPTILER_KEY`, `EXPO_PUBLIC_SUMUP_API_KEY`, and `EXPO_PUBLIC_BACKEND_URL` [@env-example]. The map tab reads `EXPO_PUBLIC_MAPTILER_KEY` before it renders the vector-tile style, the root layout reads `EXPO_PUBLIC_SUMUP_API_KEY` for `SumUpProvider`, and the FabLab job-detail route reads `EXPO_PUBLIC_BACKEND_URL` before posting checkout requests [@map-route] [@root-layout] [@fablab-job-detail]. `EXPO_PUBLIC_DEBUG_BLE=true` enables BLE console logging in both the map tab and BLE location service, but it is not listed in `.env.example` or the EAS profiles, so release checks should treat it as an ad hoc diagnostic flag rather than a required hosted variable [@map-route] [@ble-location-service] [@env-example] [@eas-config]. SumUp secret-key, merchant, and checkout-authority values belong on the authenticated backend, not in Expo public runtime env [@env-example]. If a local dotenv file, signing secret, or provider token reaches pushed history, follow [exposed Git history recovery](../../guides/deployment/exposed-git-history-recovery) instead of treating the config reference as an incident-response procedure.
 
 The hosted EAS environment is another configuration surface. `eas update --environment production` loads variables from EAS's production environment in addition to repository config, so a release check must compare hosted EAS variable names against current `process.env` reads rather than trusting local `.env` or `eas.json` alone [@latest-ui-update-session]. The August 26, 2026 production update check showed a masked `EXPO_PUBLIC_MAPBOX_TOKEN`, but current map rendering reads `EXPO_PUBLIC_MAPTILER_KEY`; future map releases should verify the active hosted map-provider key name before publishing an OTA bundle [@latest-ui-update-session] [@map-route].
 
