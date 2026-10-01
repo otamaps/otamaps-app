@@ -99,6 +99,9 @@ sources:
   - id: wilma-null-exams-session
     type: conversation
     path: /Users/renesaarikko/.codex/sessions/2026/08/23/rollout-2026-08-23T16-16-41-01a02ec4-24b0-7463-9a0b-cda69219bf06.jsonl
+  - id: wilma-system-message-session
+    type: conversation
+    path: /Users/renesaarikko/.codex/sessions/2026/10/01/rollout-2026-10-01T17-43-10-01a0f7eb-5296-71c0-a672-94513566b12c.jsonl
 ---
 
 # Wilma GraphQL Client And Reauth
@@ -140,6 +143,8 @@ The schedule screen renders the whole Monday-Friday school week as one scroll vi
 Lesson course codes are a shared presentation contract rather than screen-local string formatting. `lessonLabel()` accepts the code/name field pair used by each Wilma endpoint, strips a duplicate code prefix only when it is separated from the title, avoids letting a short code consume the start of a longer one, and falls back to a code-only title when Wilma gives no separate name [@lesson-labels] [@lesson-label-test]. `LessonTitleRow` renders the resulting title with the optional code badge, and the home dashboard, schedule screen, teacher schedule, room schedule, map room schedule, and friend shared-schedule surfaces use that same helper/component path [@lesson-title-row] [@home-route] [@schedule-route] [@teacher-schedule-route] [@room-schedule-route] [@room-modal].
 
 `fetchMessages` requests message rows by `MessageFolder`, with ids, subjects, timestamps, folders, senders, event flags, reply counts, and applying status [@graphql-client]. The message list route exposes inbox, outbox, and appointments folders through that helper, while the home dashboard slices the inbox result to the latest five messages [@messages-route] [@home-route]. The August 11, 2026 production outage showed why that folder argument must be deployed on the backend before the client relies on it: production initially rejected `messages(folder: MessageFolder!)`, and a full-schema backend image was required before all app read queries passed [@production-schema-session].
+
+The October 1, 2026 inbox outage added a message-data invariant for the backend. Wilma automated messages can omit human sender metadata, and the OtaMaps API must keep the whole message list available by normalizing those system-message senders to `Wilma` while preserving ordinary sender labels [@wilma-system-message-session]. Release checks for message-list changes should include a mixed regular and automated message set, not only the schema field shape, because the verified candidate succeeded with a regular sender preserved, an automated sender rendered as `Wilma`, and zero GraphQL errors while the previous production image failed the same resolver path [@wilma-system-message-session].
 
 `fetchMessage` supports a staggered thread rollout. It first introspects `MessageDetail` fields; when `replies` is absent it requests only the single-message fields and returns an empty `replies` array, and when `replies` is present it requests reply id, timestamp, sender, and HTML body [@graphql-client]. The detail route renders the original message plus replies through `buildMessageThreadHtml()`, disables WebView JavaScript and DOM storage, and opens external links with `Linking.openURL` instead of navigating inside the WebView [@message-route] [@message-thread]. This keeps the released app compatible with the existing single-message backend until the thread schema is deployed [@production-schema-session].
 

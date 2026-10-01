@@ -60,6 +60,9 @@ sources:
   - id: wilma-hmac-secret-session
     type: conversation
     path: /Users/renesaarikko/.codex/sessions/2026/08/29/rollout-2026-08-29T17-18-48-01a04de3-2c62-70d2-9128-052021449cec.jsonl
+  - id: wilma-system-message-session
+    type: conversation
+    path: /Users/renesaarikko/.codex/sessions/2026/10/01/rollout-2026-10-01T17-43-10-01a0f7eb-5296-71c0-a672-94513566b12c.jsonl
 ---
 
 # Server Deployment
@@ -157,6 +160,8 @@ Use that shape for future Wilma API changes: test the sibling backend build and 
 The August 23, 2026 schedule repair added a second schema-drift gotcha: GraphQL HTTP 200 is only transport success, so release checks must inspect the response JSON for `errors` and `extensions`, not just the status code [@wilma-null-exams-session]. That incident restored production by rolling back an incomplete-schema image, rebuilding the schedule fix as an overlay on the known-good full-schema production image, and deploying `otamaps/wilma-api:20260823-full-schema-null-exams-v1`; the final checks showed the full Query field list including `gradebook`, schedule exam resolver defaults for missing `timeStart`, `timeEnd`, and `info`, a healthy zero-restart API container, and no fresh `Cannot return null`, `Cannot query field`, or unexpected GraphQL errors in the recent logs [@wilma-null-exams-session].
 
 Preserve that pattern for future Wilma backend fixes. If a narrow source checkout or image is missing fields that the app already uses, derive the hotfix from the known-good full-schema image or first restore schema parity before applying the narrow fix [@wilma-null-exams-session]. Treat unauthenticated GraphQL responses that reach `UNAUTHENTICATED` as useful schema-routing proof, but not as authenticated user-path proof; browser-level or credentialed schedule verification remains a separate gate when user credentials are unavailable [@wilma-null-exams-session].
+
+Message-list fixes need data-shape verification as well as schema verification. On October 1, 2026, production `messages` failed for users who had Wilma automated messages without sender metadata; the accepted backend behavior was to return those rows with sender `Wilma` while leaving normal sender labels unchanged [@wilma-system-message-session]. The deployed image was `otamaps/wilma-api:20261001-system-message-senders`; the deployment kept `/home/fablab/otamaps-api/backups/20261001-system-message-senders`, reported the container healthy, and verified public `/health` plus `/graphql` `{ __typename }` after the container restart [@wilma-system-message-session]. Preserve the same proof shape for later message resolver changes: reproduce the failing data shape, run the backend suite, compare the new image against the previous production image, deploy with rollback retained, and then verify public API health plus a GraphQL response body without `errors` [@wilma-system-message-session].
 
 ## Supabase Installer TLS Failure
 
