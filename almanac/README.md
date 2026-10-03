@@ -6,31 +6,17 @@ sources:
   - id: package
     type: file
     path: package.json
-  - id: root-layout
-    type: file
-    path: app/_layout.tsx
-  - id: map-route
-    type: file
-    path: app/(tabs)/map.tsx
-  - id: home-route
-    type: file
-    path: app/(tabs)/home.tsx
-  - id: fablab-route
-    type: file
-    path: app/(tabs)/fablab/index.tsx
 ---
 
 # OtaMaps Almanac
 
-OtaMaps is an Expo Router React Native app for an Otaniemi school/campus map, Wilma school data, account/profile flows, BLE-based indoor location, friends and shared location, Ruokalinjasto queue status, and optional FabLab print workflows [@map-route] [@home-route] [@fablab-route]. The app entrypoint is `expo-router/entry`, and the dependency graph includes native Mapbox, Supabase, Google sign-in, BLE, Notifee, Algolia, SumUp, and Sentry packages [@package].
+OtaMaps Almanac is the maintained project wiki for this Expo Router mobile app. The app entrypoint is `expo-router/entry`, and the dependency graph includes native Mapbox, Supabase, Google sign-in, BLE, Notifee, Algolia, SumUp, and Sentry packages [@package].
 
-Use [Getting Started](getting-started) as the reading map for this wiki. It routes first-time agents toward product shape, app-shell ownership, route boundaries, Wilma, map/location behavior, FabLab, deployment, and validation caveats.
+Use [Getting Started](getting-started) as the detailed reading map. It routes first-time agents toward product shape, app-shell ownership, route boundaries, Wilma, map/location behavior, FabLab, deployment, and validation caveats.
 
-## First Reads
+## Entry Points
 
-Start with [OtaMaps mobile app](concepts/product/otamaps-mobile-app), [Expo Router shell](architecture/app/expo-router-shell), and [main route map](architecture/app/main-route-map). The root layout wraps the app with SumUp, user state, gesture handling, Algolia search, splash/font loading, and BLE lifecycle wiring before individual screens render [@root-layout].
-
-For feature work, read the owning cluster before editing code: [Wilma](concepts/integrations/wilma), [Supabase](concepts/integrations/supabase), [campus map model](concepts/map/campus-map-model), [BLE background location](architecture/location/ble-background-location), [friends and shared location](concepts/social/friends-and-shared-location), [schedule sharing](architecture/social/schedule-sharing), [queue status](architecture/map/queue-status), or [print jobs](concepts/fablab/print-jobs). Read [lunch-shift extraction via LLM paste, not a parser](decisions/mobile/lunch-shift-llm-extraction) before adding any PDF/document parsing code — it explains why that specific approach was rejected for this feature.
+For an overview of the product and main reading order, start with [Getting Started](getting-started). For direct feature work, jump to the owning concept or architecture hub: [OtaMaps mobile app](concepts/product/otamaps-mobile-app), [Wilma](concepts/integrations/wilma), [Supabase](concepts/integrations/supabase), [campus map model](concepts/map/campus-map-model), [BLE beacons and location](concepts/location/ble-beacons-and-location), [friends and shared location](concepts/social/friends-and-shared-location), [queue status](architecture/map/queue-status), or [print jobs](concepts/fablab/print-jobs).
 
 ## Maintenance Bar
 
