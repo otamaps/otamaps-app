@@ -24,6 +24,8 @@ sources:
 
 Use this guide when a change in OtaMaps depends on the sibling Wilma API rather than only the Expo client. The mobile app builds one OtaMaps API origin for both `/graphql` school-data requests and `/v1/auth/wilma/*` account-exchange endpoints, so a mobile bundle can be correct while the deployed API schema, resolver behavior, or auth-exchange runtime still lacks the fields and data shapes the app needs [@wilma-graphql-client] [@wilma-auth-broker]. Server proof therefore has to include the API container and real GraphQL response bodies, not just local mobile checks or public health endpoints.
 
+Use [deployment guides](../deployment) first when the release boundary is unclear. This page is the specialized path for Wilma API schema, resolver, message data-shape, and Wilma-to-Supabase account-exchange proof.
+
 ## Client Contract
 
 The client appends `/graphql` to `EXPO_PUBLIC_OTAMAPS_API_URL`, defaults that base to `https://api.otamaps.fi`, and attaches the stored `X-Wilma-Session` token to authenticated GraphQL requests [@wilma-graphql-client]. The same API base owns `/v1/auth/wilma/start`, `/v1/auth/wilma/create`, `/v1/auth/wilma/link-legacy`, and `/v1/auth/wilma/connect`; the legacy-link and connect paths require a Supabase bearer token [@wilma-auth-broker]. A release that changes either host, token contract, auth exchange, or GraphQL operation shape must be checked against both client files before it is treated as complete.
