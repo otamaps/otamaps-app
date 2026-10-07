@@ -18,6 +18,12 @@ sources:
   - id: fablab-route
     type: file
     path: app/(tabs)/fablab/index.tsx
+  - id: wilma-graphql-client
+    type: file
+    path: lib/wilma/graphqlClient.ts
+  - id: wilma-auth-broker
+    type: file
+    path: lib/wilma/authBroker.ts
   - id: user-preferences
     type: file
     path: lib/userPreferences.ts
@@ -37,7 +43,7 @@ For product context, read [OtaMaps mobile app](concepts/product/otamaps-mobile-a
 
 For feature work, start with the cluster that owns the user-facing behavior: [campus map model](concepts/map/campus-map-model) for room and floor behavior, [queue status](architecture/map/queue-status) for Ruokalinjasto crowd levels and admin observations, [lunch-shift extraction via LLM paste, not a parser](decisions/mobile/lunch-shift-llm-extraction) for periodic lunch-window imports, [Wilma](concepts/integrations/wilma) for school-data and account flows, [BLE background location](architecture/location/ble-background-location) for indoor tracking, [friends and shared location](concepts/social/friends-and-shared-location) for social location, [schedule sharing](architecture/social/schedule-sharing) for consented friend-visible Wilma week projection, and [print jobs](concepts/fablab/print-jobs) for FabLab.
 
-Use [local development](guides/development/local-development) for commands and validation caveats. Use [runtime and build config](reference/configuration/runtime-and-build-config) when a change touches Expo plugins, identifiers, public environment variables, native permissions, Sentry configuration, or hard-coded provider keys. Use [mobile observability](architecture/runtime/mobile-observability) when changing Sentry, handled-error reporting, telemetry sanitization, or source-map upload behavior. Use [deployment guides](guides/deployment) to choose between server deployment, native EAS production builds, and runtime-compatible EAS Updates.
+Use [local development](guides/development/local-development) for commands and validation caveats. Use [runtime and build config](reference/configuration/runtime-and-build-config) when a change touches Expo plugins, identifiers, public environment variables, native permissions, Sentry configuration, or hard-coded provider keys. Use [mobile observability](architecture/runtime/mobile-observability) when changing Sentry, handled-error reporting, telemetry sanitization, or source-map upload behavior. Use [deployment guides](guides/deployment) to choose between server deployment, native EAS production builds, and runtime-compatible EAS Updates. When Wilma work depends on deployed GraphQL fields, resolver behavior, or the Wilma-to-Supabase account exchange, read [Wilma API release verification](guides/deployment/wilma-api-release) before treating client-side checks as production proof, because both the school-data GraphQL client and account broker use the OtaMaps API boundary rather than Supabase directly [@wilma-graphql-client] [@wilma-auth-broker].
 
 Authentication work should start with [Supabase session authority](concepts/authentication/supabase-and-google-auth). Route work should start with [Expo Router shell](architecture/app/expo-router-shell), because auth state, onboarding completion, BLE background lifecycle, search, fonts, and payment provider setup all sit above individual screens [@root-layout] [@user-preferences]. When a change touches privacy choices, post-login routing, location writes, or friend-visible Wilma schedule projection, read [onboarding and consent preferences](architecture/auth/onboarding-and-consent-preferences) and [schedule sharing](architecture/social/schedule-sharing) before changing the BLE, settings, or Wilma dashboard flows.
 
