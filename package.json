@@ -1,7 +1,7 @@
 {
   "name": "otamaps-app",
   "main": "expo-router/entry",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "scripts": {
     "postinstall": "patch-package",
     "start": "expo start",
