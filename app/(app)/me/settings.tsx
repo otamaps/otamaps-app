@@ -6,6 +6,7 @@ import {
 import { requestBleTrackingPermissions } from "@/lib/blePermissions";
 import {
   isLessonLiveActivityEnabled,
+  offerExactAlarms,
   setLessonLiveActivityEnabled,
 } from "@/lib/lessonLiveActivity";
 import { openExternalUrl } from "@/lib/openExternalUrl";
@@ -238,6 +239,7 @@ export default function Settings() {
     // an activity from the foreground with the day's lessons in hand, which
     // the Wilma tab does on its next load.
     await setLessonLiveActivityEnabled(enabled);
+    if (enabled) void offerExactAlarms();
   };
 
   const changeDebugMode = async (enabled: boolean) => {

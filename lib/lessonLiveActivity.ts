@@ -1,9 +1,11 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { AppState, Appearance } from "react-native";
+import { Alert, AppState, Appearance } from "react-native";
 import {
+  canScheduleExactAlarms,
   endLessonActivity,
   isLessonActivityRunning,
   isLiveActivityAvailable,
+  openExactAlarmSettings,
   startLessonActivity,
   supportsDelayedEnd,
   type LessonActivitySegment,
@@ -431,4 +433,29 @@ export async function startLessonLiveActivityNow(options: {
     true
   );
   return isLessonActivityRunning();
+}
+
+const EXACT_ALARM_PROMPT_KEY = "lessonCardExactAlarmPrompted";
+
+/**
+ * On Android the card changes lesson by an alarm, and without the exact-alarm
+ * permission the system may hold that back by a couple of minutes. Asks the
+ * user to allow it, once and only when it is missing. A no-op everywhere else.
+ */
+export async function offerExactAlarms(): Promise<void> {
+  if (canScheduleExactAlarms()) return;
+  try {
+    if ((await AsyncStorage.getItem(EXACT_ALARM_PROMPT_KEY)) === "true") return;
+    await AsyncStorage.setItem(EXACT_ALARM_PROMPT_KEY, "true");
+  } catch {
+    // Asking again next time is better than never asking.
+  }
+  Alert.alert(
+    "Tarkka vaihtuminen",
+    "Jotta tunti vaihtuu lukitusnäytöllä täsmälleen oikeaan aikaan, salli OtaMapsille Herätykset ja muistutukset -asetus. Ilman sitä vaihtuminen voi myöhästyä pari minuuttia.",
+    [
+      { text: "Ei nyt", style: "cancel" },
+      { text: "Avaa asetukset", onPress: openExactAlarmSettings },
+    ]
+  );
 }

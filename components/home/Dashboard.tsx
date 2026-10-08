@@ -15,6 +15,7 @@ import { colors, radii } from "@/constants/theme";
 import {fonts } from "@/constants/typography";
 import {
   lessonCardHasContent,
+  offerExactAlarms,
   startLessonLiveActivityNow,
   syncLessonLiveActivity,
 } from "@/lib/lessonLiveActivity";
@@ -516,7 +517,7 @@ export default function Dashboard({
   );
   const [startingCard, setStartingCard] = useState(false);
   useEffect(() => {
-    if (Platform.OS !== "ios") return;
+    if (Platform.OS !== "ios" && Platform.OS !== "android") return;
     setCardRunning(isLessonActivityRunning());
     const subscription = AppState.addEventListener("change", (state) => {
       if (state === "active") setCardRunning(isLessonActivityRunning());
@@ -537,8 +538,12 @@ export default function Dashboard({
       if (running === false) {
         Alert.alert(
           "Kortti ei käynnistynyt",
-          "Tarkista iPhonen asetuksista, että OtaMapsille on sallittu Live Activities -toiminnot.",
+          Platform.OS === "android"
+            ? "Tarkista puhelimen asetuksista, että OtaMapsille on sallittu ilmoitukset."
+            : "Tarkista iPhonen asetuksista, että OtaMapsille on sallittu Live Activities -toiminnot.",
         );
+      } else {
+        void offerExactAlarms();
       }
     } catch (error) {
       reportHandledError(error, {
@@ -707,8 +712,8 @@ export default function Dashboard({
           scheduleDayISO,
         });
 
-        // iOS cannot schedule a future Live Activity update, so the card is
-        // refreshed from whatever the app has just loaded. Deliberately not
+        // The card is refreshed from whatever the app has just loaded, as it
+        // cannot fetch a schedule itself. Deliberately not
         // awaited: a Lock Screen card must never hold up the dashboard.
         void syncLessonLiveActivity({
           lessons: liveActivityLessons(scheduleLessons),
@@ -1114,8 +1119,7 @@ export default function Dashboard({
             </SectionCard>
 
             {/* Not part of the schedule above: its own block beneath it. */}
-            {Platform.OS === "ios" &&
-            data &&
+            {data &&
             cardRunning !== true &&
             isLiveActivityAvailable() &&
             lessonCardHasContent({
