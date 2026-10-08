@@ -109,6 +109,13 @@ async function clearEndedDay(): Promise<void> {
   }
 }
 
+/**
+ * The hour of the day before which the card is not started by the app on its
+ * own. Without it the card appeared just after midnight, when the date
+ * changed, and counted down through the night to the first lesson.
+ */
+const EARLIEST_START_HOUR = 6;
+
 /** How long after the day's last lesson ends the card is taken down. */
 const FINISH_AFTER_SECONDS = 5 * 60;
 
@@ -279,7 +286,9 @@ let refreshInFlight = false;
 async function showDay(
   inputs: CachedInputs,
   now: Date,
-  onlyIfChanged: boolean
+  onlyIfChanged: boolean,
+  /** An explicit request for the card, which is not held back until morning. */
+  ignoreEarliestStart = false
 ): Promise<void> {
   const day = parseLocalISO(inputs.dayISO);
   if (!day) return;
@@ -298,6 +307,17 @@ async function showDay(
   if ((await readEndedDay()) === inputs.dayISO) return;
 
   const segments = buildDaySegments(inputs.lessons, inputs.lunch);
+  // Not before the morning. A card that is already showing is left to be
+  // updated — it was started on request — but none is started in the small
+  // hours just because the date has changed.
+  if (
+    !ignoreEarliestStart &&
+    now.getHours() < EARLIEST_START_HOUR &&
+    isLessonActivityRunning() !== true
+  ) {
+    return;
+  }
+
   const nowClock = now.toTimeString().slice(0, 5);
   const { current, next } = nowAndNext(segments, nowClock);
 
@@ -405,7 +425,9 @@ export async function startLessonLiveActivityNow(options: {
   await showDay(
     { lessons: options.lessons, lunch: options.lunch, dayISO: options.dayISO },
     new Date(),
-    false
+    false,
+    // Asked for by the user, so not held back until morning.
+    true
   );
   return isLessonActivityRunning();
 }
