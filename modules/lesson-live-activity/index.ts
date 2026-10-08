@@ -6,6 +6,8 @@ export type LessonActivitySegment = {
   room: string;
   start: number;
   end: number;
+  /** The lunch window, so the card can count down to it. */
+  isLunch?: boolean;
 };
 
 /** What the Lock Screen should say. Times are epoch seconds. */

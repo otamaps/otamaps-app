@@ -15,6 +15,9 @@ struct LessonActivityAttributes: ActivityAttributes {
       var room: String
       var start: Double
       var end: Double
+      /// The lunch window, as opposed to a lesson. Lets the card count down to
+      /// lunch when it is next. Absent from an older app's updates.
+      var isLunch: Bool?
 
       var startDate: Date { Date(timeIntervalSince1970: start) }
       var endDate: Date { Date(timeIntervalSince1970: end) }

@@ -1,5 +1,7 @@
 import ActivityKit
+import CoreText
 import SwiftUI
+import UIKit
 import WidgetKit
 
 /// Fixed brand colours. The extension cannot read the app's JS theme, so the
@@ -25,6 +27,124 @@ private func countdown(to date: Date) -> some View {
   let now = Date.now
   return Text(timerInterval: now...max(date, now), countsDown: true)
     .monospacedDigit()
+}
+
+/// The countdown's font, bundled with the widget: Inter Bold, a close and open
+/// -licensed match for San Francisco, with the digits at equal widths and both
+/// separators the system timer might print, ":" and ".", drawn as an "h" and a
+/// space. `scripts/build-countdown-font.py` builds it. Everything in the number
+/// is drawn from this one font, so what is measured is what is drawn; a fallback
+/// to the system font for the digits drew a lighter weight than the one measured
+/// on a real Lock Screen, and clipped the last digit.
+private enum CountdownFont {
+  static let name = "OtaMapsCountdown-Bold"
+
+  /// Registers the font once, the first time it is wanted. The widget's
+  /// bundle is `Bundle.main` inside the extension.
+  private static let registered: Bool = {
+    guard let url = Bundle.main.url(forResource: name, withExtension: "ttf") else {
+      return false
+    }
+    return CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
+  }()
+
+  /// Where the harness that renders previews, which has no widget bundle, puts it.
+  static var overrideURL: URL?
+
+  static func uiFont(size: CGFloat) -> UIFont? {
+    if let overrideURL, !registeredOverride {
+      registeredOverride = CTFontManagerRegisterFontsForURL(overrideURL as CFURL, .process, nil)
+    }
+    _ = registered
+    return UIFont(name: name, size: size)
+  }
+  private static var registeredOverride = false
+}
+
+/// The width of `text` in the countdown's font: bold, rounded, with digits of
+/// equal width, so a figure takes the same space whatever it says.
+private func countdownTextWidth(_ text: String, size: CGFloat) -> CGFloat {
+  let base = UIFont.monospacedDigitSystemFont(ofSize: size, weight: .bold)
+  let font = base.fontDescriptor.withDesign(.rounded).map { UIFont(descriptor: $0, size: size) } ?? base
+  return (text as NSString).size(withAttributes: [.font: font]).width
+}
+
+/// The time left as hours and minutes, "1h 35min", ticking on its own, with no
+/// seconds. The system timer prints its fields as "1:35:20" — or "35:20" under
+/// an hour, with no hour field at all — and in the bundled font the ":" is an
+/// "h", so it reads "1h 35h20" or "35h20". The text is given a frame of exactly
+/// that width and right-aligned in it, and a window over its left part, wide
+/// enough for two hour digits, the "h" and two minute digits, leaves the
+/// "h20" seconds out of sight. A plain "min" follows. Under an hour there is no
+/// hour field to show, so nothing stands before the minutes. Falls back to
+/// total minutes if the font is missing.
+private struct HoursMinutesLeft: View {
+  let end: Date
+  let size: CGFloat
+
+  var body: some View {
+    let now = Date.now
+    if let font = CountdownFont.uiFont(size: size) {
+      let window = (("00:00" as NSString).size(withAttributes: [.font: font])).width
+      let tail = ((":00" as NSString).size(withAttributes: [.font: font])).width
+      HStack(alignment: .firstTextBaseline, spacing: 3) {
+        Text(timerInterval: now...max(end, now), countsDown: true)
+          .font(.custom(CountdownFont.name, fixedSize: size))
+          // The timer's separators follow the phone's language; this pins them
+          // to ":", which the font draws as "h". It draws "." the same way, for
+          // the case where the Lock Screen does not honour this.
+          .environment(\.locale, Locale(identifier: "en_US_POSIX"))
+          .lineLimit(1)
+          .multilineTextAlignment(.trailing)
+          .frame(width: window + tail, alignment: .trailing)
+          .frame(width: window, alignment: .leading)
+          .clipped()
+        Text("min")
+          .font(.system(size: size * 0.55, weight: .semibold))
+          .lineLimit(1)
+          .fixedSize()
+      }
+      // As wide as its parts and no less, so a long line beside it, like the
+      // refresh hint, cannot squeeze it and wrap the "min" onto a second line.
+      .fixedSize(horizontal: true, vertical: false)
+    } else {
+      MinutesLeft(end: end, size: size)
+    }
+  }
+}
+
+/// The time left in whole minutes, "95 min", ticking on its own, with no
+/// seconds. iOS only offers a self-updating countdown as the system's own text,
+/// which ends in ":SS"; that tail is always the same width. The text is given a
+/// frame of exactly "000:00" and right-aligned in it, so its digits end where
+/// the tail begins whatever the figure is, and a window over the left part of
+/// that frame, as wide as three digits, leaves the tail out of sight. A plain
+/// "min" follows. Three digits is up to 999 minutes. Hours are not split off:
+/// nothing in a Live Activity can change by itself at the hour mark, so
+/// "1 h 35 min" would be wrong within the hour.
+private struct MinutesLeft: View {
+  let end: Date
+  let size: CGFloat
+
+  var body: some View {
+    let now = Date.now
+    let digits = countdownTextWidth("000", size: size)
+    let tail = countdownTextWidth(":00", size: size)
+    HStack(alignment: .firstTextBaseline, spacing: 3) {
+      Text(timerInterval: now...max(end, now), countsDown: true, showsHours: false)
+        .monospacedDigit()
+        .lineLimit(1)
+        // The timer text sets its digits from the leading edge unless told
+        // otherwise; this is what puts them against the tail.
+        .multilineTextAlignment(.trailing)
+        .frame(width: digits + tail, alignment: .trailing)
+        .frame(width: digits, alignment: .leading)
+        .clipped()
+      Text("min")
+        .font(.system(size: size * 0.55, weight: .semibold, design: .rounded))
+    }
+    .font(.system(size: size, weight: .bold, design: .rounded))
+  }
 }
 
 /// How far through the current lesson it is, ticking on its own like the
@@ -122,12 +242,17 @@ private struct NextRow: View {
 /// period — time until the next one starts.
 private struct CountdownBlock: View {
   let resolved: LessonActivityAttributes.ContentState.Resolved
-  /// The Dynamic Island passes less of each.
+  /// The Dynamic Island passes less.
   var fontSize: CGFloat = 30
-  var maxWidth: CGFloat = 140
 
   var body: some View {
-    if let current = resolved.current {
+    if let next = resolved.next, next.isLunch == true {
+      // Lunch is what comes next, so that is what to count down to — even
+      // when the lesson running now, or a longer block with lunch inside it,
+      // ends later.
+      block(date: next.startDate, caption: "lounaaseen")
+    } else if let current = resolved.current {
+      // During lunch this is the lunch time left.
       block(date: current.endDate, caption: "jäljellä")
     } else if let next = resolved.next {
       block(date: next.startDate, caption: "alkuun")
@@ -136,24 +261,18 @@ private struct CountdownBlock: View {
 
   private func block(date: Date, caption: String) -> some View {
     VStack(alignment: .trailing, spacing: 0) {
-      countdown(to: date)
-        .font(.system(size: fontSize, weight: .bold, design: .rounded))
+      HoursMinutesLeft(end: date, size: fontSize)
         .foregroundStyle(accent)
-        .minimumScaleFactor(0.7)
-        .lineLimit(1)
-        // A timer Text fills whatever width it is given and sets its digits
-        // from the leading edge, which left them floating away from the
-        // caption beneath. Right-align them in the space they take.
-        .multilineTextAlignment(.trailing)
-        .frame(maxWidth: .infinity, alignment: .trailing)
       Text(caption)
         .font(.caption2.weight(.medium))
         .foregroundStyle(.secondary)
     }
-    // Capped rather than `fixedSize()`: a timer Text asks for more width than
-    // its digits need, and left unbounded it pushed the row wider than the
-    // card, so the title and the countdown ran into its edges.
-    .frame(minWidth: 88, maxWidth: maxWidth, alignment: .trailing)
+    // Exactly as wide as the countdown and its caption, no more: a box that
+    // claimed a fixed share of the row left the title column, and the refresh
+    // hint in its header, too little room.
+    .fixedSize(horizontal: true, vertical: false)
+    // Laid out before the title column, which gives way instead.
+    .layoutPriority(2)
   }
 }
 
@@ -182,6 +301,8 @@ private struct LessonActivityView: View {
               Label("Päivitä napauttamalla", systemImage: "arrow.clockwise")
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(accent)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
             } else {
               Text(dayLabel)
                 .font(.caption.weight(.semibold))
@@ -251,7 +372,7 @@ struct LessonActivity: Widget {
           }
         }
         DynamicIslandExpandedRegion(.trailing) {
-          CountdownBlock(resolved: context.state.resolved(at: Date.now), fontSize: 20, maxWidth: 90)
+          CountdownBlock(resolved: context.state.resolved(at: Date.now), fontSize: 20)
         }
         DynamicIslandExpandedRegion(.bottom) {
           let resolved = context.state.resolved(at: Date.now)

@@ -205,6 +205,7 @@ function activitySegments(
       room: clip(segment.room ?? "", MAX_ROOM_CHARS),
       start: epochSecondsAt(day, segment.start),
       end: epochSecondsAt(day, segment.end),
+      isLunch: segment.kind === "lunch",
     }))
     .filter((segment) => segment.end > segment.start && segment.end > nowSeconds)
     .sort((a, b) => a.start - b.start || a.end - b.end)
@@ -306,7 +307,6 @@ async function showDay(
   // The card for today is already being finished off; leave it be.
   if ((await readEndedDay()) === inputs.dayISO) return;
 
-  const segments = buildDaySegments(inputs.lessons, inputs.lunch);
   // Not before the morning. A card that is already showing is left to be
   // updated — it was started on request — but none is started in the small
   // hours just because the date has changed.
@@ -318,6 +318,7 @@ async function showDay(
     return;
   }
 
+  const segments = buildDaySegments(inputs.lessons, inputs.lunch);
   const nowClock = now.toTimeString().slice(0, 5);
   const { current, next } = nowAndNext(segments, nowClock);
 

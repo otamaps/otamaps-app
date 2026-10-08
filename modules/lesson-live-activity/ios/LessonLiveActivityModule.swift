@@ -7,6 +7,7 @@ struct LessonSegmentInput: Record {
   @Field var room: String = ""
   @Field var start: Double = 0
   @Field var end: Double = 0
+  @Field var isLunch: Bool? = nil
 }
 
 struct LessonActivityInput: Record {
@@ -73,7 +74,8 @@ public class LessonLiveActivityModule: Module {
           ? nil
           : input.segments.map {
             LessonActivityAttributes.ContentState.Segment(
-              title: $0.title, room: $0.room, start: $0.start, end: $0.end)
+              title: $0.title, room: $0.room, start: $0.start, end: $0.end,
+              isLunch: $0.isLunch)
           },
         isDark: input.isDark
       )
