@@ -16,7 +16,7 @@ Use [Getting Started](getting-started) as the detailed reading map. It routes fi
 
 ## Entry Points
 
-For an overview of the product and main reading order, start with [Getting Started](getting-started). For direct feature work, jump to the owning concept or architecture hub: [OtaMaps mobile app](concepts/product/otamaps-mobile-app), [Wilma](concepts/integrations/wilma), [Supabase](concepts/integrations/supabase), [campus map model](concepts/map/campus-map-model), [BLE beacons and location](concepts/location/ble-beacons-and-location), [friends and shared location](concepts/social/friends-and-shared-location), [queue status](architecture/map/queue-status), or [print jobs](concepts/fablab/print-jobs).
+For an overview of the product and main reading order, start with [Getting Started](getting-started). For direct feature work, jump to the owning concept or architecture hub: [OtaMaps mobile app](concepts/product/otamaps-mobile-app), [Wilma](concepts/integrations/wilma), [Supabase](concepts/integrations/supabase), [map architecture](architecture/map), [campus map model](concepts/map/campus-map-model), [BLE beacons and location](concepts/location/ble-beacons-and-location), [friends and shared location](concepts/social/friends-and-shared-location), [queue status](architecture/map/queue-status), or [print jobs](concepts/fablab/print-jobs).
 
 ## Maintenance Bar
 
