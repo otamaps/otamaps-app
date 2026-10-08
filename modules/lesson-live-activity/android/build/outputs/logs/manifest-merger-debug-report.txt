@@ -1,0 +1,36 @@
+-- Merging decision tree log ---
+manifest
+ADDED from /Users/farrukh/Desktop/OtaMaps/otamaps-app/modules/lesson-live-activity/android/src/main/AndroidManifest.xml:1:1-14:12
+INJECTED from /Users/farrukh/Desktop/OtaMaps/otamaps-app/modules/lesson-live-activity/android/src/main/AndroidManifest.xml:1:1-14:12
+	package
+		INJECTED from /Users/farrukh/Desktop/OtaMaps/otamaps-app/modules/lesson-live-activity/android/src/main/AndroidManifest.xml
+	xmlns:android
+		ADDED from /Users/farrukh/Desktop/OtaMaps/otamaps-app/modules/lesson-live-activity/android/src/main/AndroidManifest.xml:1:11-69
+uses-permission#android.permission.POST_NOTIFICATIONS
+ADDED from /Users/farrukh/Desktop/OtaMaps/otamaps-app/modules/lesson-live-activity/android/src/main/AndroidManifest.xml:2:3-75
+	android:name
+		ADDED from /Users/farrukh/Desktop/OtaMaps/otamaps-app/modules/lesson-live-activity/android/src/main/AndroidManifest.xml:2:20-72
+uses-permission#android.permission.SCHEDULE_EXACT_ALARM
+ADDED from /Users/farrukh/Desktop/OtaMaps/otamaps-app/modules/lesson-live-activity/android/src/main/AndroidManifest.xml:5:3-77
+	android:name
+		ADDED from /Users/farrukh/Desktop/OtaMaps/otamaps-app/modules/lesson-live-activity/android/src/main/AndroidManifest.xml:5:20-74
+uses-permission#android.permission.POST_PROMOTED_NOTIFICATIONS
+ADDED from /Users/farrukh/Desktop/OtaMaps/otamaps-app/modules/lesson-live-activity/android/src/main/AndroidManifest.xml:7:3-84
+	android:name
+		ADDED from /Users/farrukh/Desktop/OtaMaps/otamaps-app/modules/lesson-live-activity/android/src/main/AndroidManifest.xml:7:20-81
+application
+ADDED from /Users/farrukh/Desktop/OtaMaps/otamaps-app/modules/lesson-live-activity/android/src/main/AndroidManifest.xml:9:3-13:17
+receiver#expo.modules.lessonliveactivity.LessonBoundaryReceiver
+ADDED from /Users/farrukh/Desktop/OtaMaps/otamaps-app/modules/lesson-live-activity/android/src/main/AndroidManifest.xml:10:5-12:34
+	android:exported
+		ADDED from /Users/farrukh/Desktop/OtaMaps/otamaps-app/modules/lesson-live-activity/android/src/main/AndroidManifest.xml:12:7-31
+	android:name
+		ADDED from /Users/farrukh/Desktop/OtaMaps/otamaps-app/modules/lesson-live-activity/android/src/main/AndroidManifest.xml:11:7-76
+uses-sdk
+INJECTED from /Users/farrukh/Desktop/OtaMaps/otamaps-app/modules/lesson-live-activity/android/src/main/AndroidManifest.xml reason: use-sdk injection requested
+INJECTED from /Users/farrukh/Desktop/OtaMaps/otamaps-app/modules/lesson-live-activity/android/src/main/AndroidManifest.xml
+INJECTED from /Users/farrukh/Desktop/OtaMaps/otamaps-app/modules/lesson-live-activity/android/src/main/AndroidManifest.xml
+	android:targetSdkVersion
+		INJECTED from /Users/farrukh/Desktop/OtaMaps/otamaps-app/modules/lesson-live-activity/android/src/main/AndroidManifest.xml
+	android:minSdkVersion
+		INJECTED from /Users/farrukh/Desktop/OtaMaps/otamaps-app/modules/lesson-live-activity/android/src/main/AndroidManifest.xml

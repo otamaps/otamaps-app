@@ -38,21 +38,29 @@ type LessonLiveActivityNativeModule = {
   apiVersion?: () => number;
   /** Version 3 and later. */
   isActive?: () => boolean;
+  /** Android, version 4 and later. */
+  canScheduleExactAlarms?: () => boolean;
+  /** Android, version 4 and later. */
+  openExactAlarmSettings?: () => void;
 };
 
-// Optional so a build without the widget extension — Android, or an iOS build
-// made before this module existed — loads instead of crashing at import time.
+// Optional so a build without the module — an iOS or Android build made before
+// it existed — loads instead of crashing at import time.
 const native = requireOptionalNativeModule<LessonLiveActivityNativeModule>(
   "LessonLiveActivity"
 );
 
+const isSupportedPlatform = Platform.OS === "ios" || Platform.OS === "android";
+
 /**
- * Whether a Live Activity can be shown: iOS only, and only while the user
- * leaves Live Activities enabled for OtaMaps in Settings. They can turn that
- * off at any time, so this is worth re-checking rather than caching.
+ * Whether the lesson card can be shown. On iOS that is a Live Activity, and
+ * only while the user leaves Live Activities enabled for OtaMaps in Settings.
+ * On Android it is an ongoing notification — a Live Update on Android 16 — and
+ * needs notifications to be on. Either can be turned off at any time, so this
+ * is worth re-checking rather than caching.
  */
 export function isLiveActivityAvailable(): boolean {
-  if (Platform.OS !== "ios" || !native) return false;
+  if (!isSupportedPlatform || !native) return false;
   try {
     return native.isAvailable();
   } catch {
@@ -64,7 +72,7 @@ export function isLiveActivityAvailable(): boolean {
 export async function startLessonActivity(
   snapshot: LessonActivitySnapshot
 ): Promise<boolean> {
-  if (!native || Platform.OS !== "ios") return false;
+  if (!native || !isSupportedPlatform) return false;
   try {
     return await native.start(snapshot);
   } catch {
@@ -80,7 +88,7 @@ export async function startLessonActivity(
  * one that can say whether a card is showing.
  */
 export function lessonActivityApiVersion(): number {
-  if (!native || Platform.OS !== "ios") return 0;
+  if (!native || !isSupportedPlatform) return 0;
   try {
     return typeof native.apiVersion === "function" ? native.apiVersion() : 1;
   } catch {
@@ -93,7 +101,7 @@ export function lessonActivityApiVersion(): number {
  * the module cannot say.
  */
 export function isLessonActivityRunning(): boolean | null {
-  if (!native || Platform.OS !== "ios") return false;
+  if (!native || !isSupportedPlatform) return false;
   if (lessonActivityApiVersion() < 3 || typeof native.isActive !== "function") {
     return null;
   }
@@ -116,7 +124,7 @@ export function supportsDelayedEnd(): boolean {
  * `supportsDelayedEnd`.
  */
 export async function endLessonActivity(dismissAt?: number): Promise<void> {
-  if (!native || Platform.OS !== "ios") return;
+  if (!native || !isSupportedPlatform) return;
   if (dismissAt !== undefined && !supportsDelayedEnd()) return;
   try {
     // No argument at all for an immediate end: an older module takes none, and
@@ -125,5 +133,31 @@ export async function endLessonActivity(dismissAt?: number): Promise<void> {
     else await native.end(dismissAt);
   } catch {
     // Ending is best effort — a stale card is not worth surfacing an error.
+  }
+}
+
+/**
+ * Whether the card can change on the minute a lesson starts or ends. Always
+ * true where there is nothing to allow: iOS, older Android, and a build whose
+ * module cannot say.
+ */
+export function canScheduleExactAlarms(): boolean {
+  if (Platform.OS !== "android" || !native) return true;
+  if (typeof native.canScheduleExactAlarms !== "function") return true;
+  try {
+    return native.canScheduleExactAlarms();
+  } catch {
+    return true;
+  }
+}
+
+/** Opens the Android settings page for allowing exact alarms. */
+export function openExactAlarmSettings(): void {
+  if (Platform.OS !== "android" || !native) return;
+  if (typeof native.openExactAlarmSettings !== "function") return;
+  try {
+    native.openExactAlarmSettings();
+  } catch {
+    // The page is a convenience; the user can find the setting themselves.
   }
 }

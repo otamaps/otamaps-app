@@ -1,0 +1,2 @@
+expo.modules.lessonliveactivity
+drawable ic_lesson_card
