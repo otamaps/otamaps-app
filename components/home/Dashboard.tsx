@@ -14,6 +14,7 @@ import {
 import { colors, radii } from "@/constants/theme";
 import {fonts } from "@/constants/typography";
 import {
+  ensureCardNotifications,
   lessonCardHasContent,
   offerExactAlarms,
   startLessonLiveActivityNow,
@@ -529,6 +530,7 @@ export default function Dashboard({
     if (!data || startingCard) return;
     setStartingCard(true);
     try {
+      if (!(await ensureCardNotifications())) return;
       const running = await startLessonLiveActivityNow({
         lessons: liveActivityLessons(data.lessons),
         lunch: data.lunch,

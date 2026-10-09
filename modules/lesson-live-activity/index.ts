@@ -56,11 +56,17 @@ const isSupportedPlatform = Platform.OS === "ios" || Platform.OS === "android";
  * Whether the lesson card can be shown. On iOS that is a Live Activity, and
  * only while the user leaves Live Activities enabled for OtaMaps in Settings.
  * On Android it is an ongoing notification — a Live Update on Android 16 — and
- * needs notifications to be on. Either can be turned off at any time, so this
- * is worth re-checking rather than caching.
+ * is offered whenever the module is there; notifications are asked for when the
+ * card is turned on. Either can be turned off at any time, so this is worth
+ * re-checking rather than caching.
  */
 export function isLiveActivityAvailable(): boolean {
   if (!isSupportedPlatform || !native) return false;
+  // Notifications are off until the user allows them, which is a fresh
+  // install's state on Android 13 and later. The setting and the start button
+  // have to be there for them to ask for the card, which is when the
+  // permission is requested, so Android does not wait on it here.
+  if (Platform.OS === "android") return true;
   try {
     return native.isAvailable();
   } catch {

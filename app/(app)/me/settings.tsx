@@ -5,6 +5,7 @@ import {
 } from "@/lib/bleBackgroundManager";
 import { requestBleTrackingPermissions } from "@/lib/blePermissions";
 import {
+  ensureCardNotifications,
   isLessonLiveActivityEnabled,
   offerExactAlarms,
   setLessonLiveActivityEnabled,
@@ -234,6 +235,10 @@ export default function Settings() {
   };
 
   const changeLiveActivity = async (enabled: boolean) => {
+    if (enabled && !(await ensureCardNotifications())) {
+      setLiveActivity(false);
+      return;
+    }
     setLiveActivity(enabled);
     // Turning it on cannot start the card from here — ActivityKit only starts
     // an activity from the foreground with the day's lessons in hand, which
@@ -311,7 +316,11 @@ export default function Settings() {
               {liveActivitySupported ? (
                 <SettingSwitch
                   title="Tunti lukitusnäytöllä"
-                  description="Näytä meneillään oleva tunti, sen päättymisaika ja seuraava tunti tai lounas. Päivittyy, kun avaat sovelluksen."
+                  description={
+                    Platform.OS === "android"
+                      ? "Näytä meneillään oleva tunti, sen päättymisaika ja seuraava tunti tai lounas ilmoituksena ja lukitusnäytöllä."
+                      : "Näytä meneillään oleva tunti, sen päättymisaika ja seuraava tunti tai lounas. Päivittyy, kun avaat sovelluksen."
+                  }
                   value={liveActivity}
                   onValueChange={(value) => void changeLiveActivity(value)}
                 />

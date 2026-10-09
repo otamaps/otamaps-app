@@ -1,5 +1,6 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { Alert, AppState, Appearance } from "react-native";
+import * as Notifications from "expo-notifications";
+import { Alert, AppState, Appearance, Linking, Platform } from "react-native";
 import {
   canScheduleExactAlarms,
   endLessonActivity,
@@ -458,4 +459,33 @@ export async function offerExactAlarms(): Promise<void> {
       { text: "Avaa asetukset", onPress: openExactAlarmSettings },
     ]
   );
+}
+
+/**
+ * On Android the card is a notification, and notifications are off until the
+ * user allows them. Asks when they are not, and if they have been refused for
+ * good, says where to turn them on. Resolves to whether the card can be shown.
+ * Always true on iOS, where the card is not a notification.
+ */
+export async function ensureCardNotifications(): Promise<boolean> {
+  if (Platform.OS !== "android") return true;
+  try {
+    let permission = await Notifications.getPermissionsAsync();
+    if (permission.granted) return true;
+    if (permission.canAskAgain) {
+      permission = await Notifications.requestPermissionsAsync();
+      if (permission.granted) return true;
+    }
+  } catch {
+    // Fall through to telling the user how to allow them.
+  }
+  Alert.alert(
+    "Ilmoitukset ovat pois päältä",
+    "Tunti näytetään ilmoituksena, joten OtaMapsin ilmoitukset pitää sallia puhelimen asetuksista.",
+    [
+      { text: "Ei nyt", style: "cancel" },
+      { text: "Avaa asetukset", onPress: () => void Linking.openSettings() },
+    ]
+  );
+  return false;
 }
