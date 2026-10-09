@@ -181,13 +181,13 @@ private struct NowBadge: View {
   }
 }
 
-/// The room, with a pin, when there is one.
+/// The room, when there is one.
 private struct RoomLabel: View {
   let room: String
 
   var body: some View {
     if !room.isEmpty {
-      Label(room, systemImage: "mappin.and.ellipse")
+      Text(room)
         .font(.subheadline)
         .foregroundStyle(.secondary)
         .lineLimit(1)
