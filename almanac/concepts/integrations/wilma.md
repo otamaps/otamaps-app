@@ -1,7 +1,7 @@
 ---
 title: "Wilma"
 summary: "Wilma is the school identity and school-data integration surfaced through onboarding, the home dashboard, schedule, coursework, messages, staff directory, teacher schedules, news, exams, grades, rooms, course selections, course tray details, and attendance."
-topics: [concepts, wilma, integrations]
+topics: [concepts, wilma, integrations, product]
 sources:
   - id: home-route
     type: file

@@ -60,6 +60,9 @@ sources:
   - id: wilma-requests
     type: file
     path: lib/wilma/wilmaRequestHandlers.ts
+  - id: disabled-wilma-tab
+    type: file
+    path: app/(tabs)/wilma.tsx.dis
   - id: friends-handler
     type: file
     path: lib/friendsHandler.ts
@@ -89,6 +92,7 @@ Client caches in OtaMaps are local device stores spread across AsyncStorage and 
 | `isDebugMode` | `app/(app)/me/settings.tsx`, `app/(tabs)/map.tsx` | String `"true"` or `"false"` for debug UI visibility | Written by the settings route, then read by map and account/debug surfaces to expose debug-only UI paths [@settings-route] [@map-route]. |
 | `@findoors:geojson` | `components/functions/geoJson.ts` | Imported GeoJSON object serialized as JSON | Written by `cacheGeoJSON()` and read by `getCachedGeoJSON()` for the debug GeoJSON import helper [@geojson-helper]. |
 | `wilma_read_cache_v1:<scope>:<cacheKey>` | `lib/wilma/graphqlClient.ts` | JSON `{ version: 1, storedAt, data }` envelope for cached Wilma GraphQL reads, scoped by a SHA-256 digest of API base URL and Wilma username | TTL depends on the helper: message lists are shortest at two minutes, profile/rooms/recipients and detail reads are longest at hours; `forceRefresh` bypasses cache-first behavior, auth errors do not fall back to cached data, message send/reply invalidates message keys, and `clearAll()` removes entries for the current scope [@wilma-graphql]. |
+| `wilma_saved_credentials` | `app/(tabs)/wilma.tsx.dis` | JSON username and password object for the disabled direct Otawilma REST tab's auto relogin path | Written after the disabled tab's direct REST login succeeds, read during startup and 401 recovery, and removed on failed relogin or disabled-tab logout [@disabled-wilma-tab]. |
 The `user` keys belong to [session and identity](../../architecture/auth/session-and-identity), and the `user_preferences_v1:<user_id>` key belongs to [onboarding and consent preferences](../../architecture/auth/onboarding-and-consent-preferences). The room and feature keys belong to [room feature data](../../architecture/map/room-feature-data), while the BLE keys belong to [BLE background location](../../architecture/location/ble-background-location). `useBLEScanner` no longer owns AsyncStorage cache keys directly; it reads the shared runtime snapshot instead [@ble-scanner] [@ble-runtime].
 
 ## SecureStore Keys

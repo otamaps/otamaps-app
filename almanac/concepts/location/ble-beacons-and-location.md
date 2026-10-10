@@ -1,7 +1,7 @@
 ---
 title: "BLE Beacons And Location"
 summary: "BLE beacons give OtaMaps an indoor location estimate by turning nearby room broadcasts into coordinates, floors, accuracy radius, and live sharing records."
-topics: [concepts, location, ble, supabase]
+topics: [concepts, location, ble, supabase, product]
 sources:
   - id: core
     type: file

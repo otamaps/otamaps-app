@@ -1,7 +1,7 @@
 ---
 title: "Campus Map Model"
 summary: "The campus map model is the shared room, feature, floor, coordinate, and search vocabulary used by the OtaMaps indoor map."
-topics: [concepts, map, search, supabase]
+topics: [concepts, map, search, supabase, product]
 sources:
   - id: map-screen
     type: file
