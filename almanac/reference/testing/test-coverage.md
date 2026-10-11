@@ -115,6 +115,20 @@ The social and Wilma helper tests cover data-shaping boundaries that are easy to
 
 `tests/canteenMenu.test.cjs` checks the pure Compass parser behind [queue status](../../architecture/map/queue-status). It verifies extraction of the `window.__INITIAL_MENU__` payload, keeps only Otaniemen school lunch packages, supplies Finnish default section titles for known school sort orders, and returns `null` when the selected day has no school menu [@canteen-menu-test] [@canteen-menu-core].
 
+These helper tests import compiled CommonJS files from `.expo/*-test-build` directories, but no package script creates those artifacts for them [@package-scripts]. A clean checkout therefore needs the matching helper compiled before the individual Node test can run [@network-errors-test] [@message-thread-test] [@schedule-dates-test] [@lesson-label-test] [@shared-schedule-test] [@schedule-sharing-schema-test] [@course-selection-grouping-test] [@friend-presentation-test] [@canteen-menu-test].
+
+| Test file | Compiled artifact it imports |
+| --- | --- |
+| `tests/networkErrors.test.cjs` | `.expo/network-test-build/networkErrors.js` [@network-errors-test] |
+| `tests/messageThread.test.cjs` | `.expo/message-thread-test-build/messageThread.js` [@message-thread-test] |
+| `tests/scheduleDates.test.cjs` | `.expo/schedule-dates-test-build/scheduleDates.js` [@schedule-dates-test] |
+| `tests/lessonLabels.test.cjs` | `.expo/lesson-labels-test-build/lessonLabels.js` [@lesson-label-test] |
+| `tests/sharedSchedule.test.cjs` | `.expo/shared-schedule-test-build/sharedScheduleCore.js` [@shared-schedule-test] |
+| `tests/scheduleSharingSchema.test.cjs` | `.expo/shared-schedule-test-build/scheduleSharingSchema.js` [@schedule-sharing-schema-test] |
+| `tests/courseSelectionGrouping.test.cjs` | `.expo/course-selection-test-build/courseSelectionGrouping.js` [@course-selection-grouping-test] |
+| `tests/friendPresentation.test.cjs` | `.expo/shared-schedule-test-build/friendPresentation.js` [@friend-presentation-test] |
+| `tests/canteenMenu.test.cjs` | `.expo/canteen-test-build/canteenMenuCore.js` [@canteen-menu-test] |
+
 ## Coverage Boundary
 
 `test:ble` is useful evidence for the BLE parser, selection engine, estimator math, catalog cache behavior, retry coalescing helper, upload-decision helper, and native configuration when it is run in the current checkout [@package-scripts] [@ble-core-test] [@ble-config-test]. It is not an end-to-end proof that physical BLE scanning, Android foreground-service behavior, iOS restoration, Supabase uploads, or ESP32 beacon hardware work on devices [@package-scripts] [@ble-core-test] [@ble-config-test]. `test:queue` is useful evidence for queue copy and error-classification helpers, but it does not prove that Supabase migrations, PostgREST schema reloads, canteen RPC grants, or live reporting writes are deployed [@package-scripts] [@queue-formatting-test]. `test:lunch-shifts` is useful evidence for pure lunch-shift import and matching behavior, but it does not prove an admin reviewed the source PDF, the `replace_lunch_shifts` RPC is deployed, or the home and friend surfaces render live lunch rows [@package-scripts] [@lunch-shift-test]. The unwired helper tests are evidence for their focused pure-helper contracts, but they are not a repository-wide test command until a script or CI target runs them with the compiled `.expo/*-test-build` artifacts they import [@package-scripts] [@network-errors-test] [@message-thread-test] [@lesson-label-test] [@shared-schedule-test] [@canteen-menu-test].
