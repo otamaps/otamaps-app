@@ -70,7 +70,7 @@ sources:
 
 # Client Caches
 
-Client caches in OtaMaps are local device stores spread across AsyncStorage and SecureStore. They cover the app's custom user cache, onboarding and privacy preferences, Supabase-backed map data, BLE tracking snapshots and beacon lookups, friend list results, feature flags, FabLab tab opt-in, debug-mode and GeoJSON import state, BLE background consent, Wilma read-through response caches, and Wilma credentials or response data [@user-handle] [@user-preferences] [@room-service] [@ble-runtime] [@ble-location] [@friends-handler] [@settings-route] [@geojson-helper] [@wilma-graphql]. This reference lists the exact keys visible in the assigned source files and links those keys back to the architecture pages that use them.
+Client caches in OtaMaps are local device stores spread across AsyncStorage and SecureStore. They cover the app's custom user cache, onboarding and privacy preferences, Supabase-backed map data, BLE tracking snapshots and beacon lookups, friend list results, feature flags, an inactive FabLab settings-switch value, debug-mode and GeoJSON import state, BLE background consent, Wilma read-through response caches, and Wilma credentials or response data [@user-handle] [@user-preferences] [@room-service] [@ble-runtime] [@ble-location] [@friends-handler] [@settings-route] [@fablab-settings] [@tab-layout] [@feature-constants] [@geojson-helper] [@wilma-graphql]. This reference lists the exact keys visible in the assigned source files and links those keys back to the architecture pages that use them.
 
 ## AsyncStorage Keys
 

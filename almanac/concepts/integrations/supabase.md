@@ -30,6 +30,12 @@ sources:
   - id: fablab-route
     type: file
     path: app/(tabs)/fablab/index.tsx
+  - id: tabs-layout
+    type: file
+    path: app/(tabs)/_layout.tsx
+  - id: feature-constants
+    type: file
+    path: constants/features.ts
   - id: feature-flags
     type: file
     path: lib/featureFlagService.ts
@@ -43,7 +49,7 @@ Supabase is OtaMaps' mobile backend for app sessions, public data tables, Storag
 
 Supabase owns the signed-in app session and the table-backed product data that the mobile client reads and writes. User preferences store onboarding, profile source, friend location, weekly schedule sharing, anonymous analytics, background tracking, and consent policy state [@user-preferences]. Map room and feature data come from Supabase tables through `roomService`, not bundled static GeoJSON [@room-service]. BLE location uploads use Supabase for identified `locations` rows and anonymous crowd samples after the relevant consent choices are enabled [@location-service] [@user-preferences].
 
-The same backend supports the social and FabLab neighborhoods. Friend lists are assembled from accepted `relations`, `users_ff` profiles, and current `locations` rows [@friends-handler]. Weekly Wilma sharing writes sanitized rows to `shared_weekly_schedules` only when the user has enabled schedule sharing [@shared-schedule] [@user-preferences]. The FabLab tab reads the signed-in user's `print_jobs`, joins filament data, and listens for realtime job updates [@fablab-route]. Feature flags are fetched from Supabase and cached locally as the enabled-flag set [@feature-flags].
+The same backend supports the social and FabLab neighborhoods. Friend lists are assembled from accepted `relations`, `users_ff` profiles, and current `locations` rows [@friends-handler]. Weekly Wilma sharing writes sanitized rows to `shared_weekly_schedules` only when the user has enabled schedule sharing [@shared-schedule] [@user-preferences]. The FabLab route reads the signed-in user's `print_jobs`, joins filament data, and listens for realtime job updates, but the normal committed tab layout hides that trigger while static `FABLAB_VISIBLE` is false [@fablab-route] [@tabs-layout] [@feature-constants]. Feature flags are fetched from Supabase and cached locally as the enabled-flag set [@feature-flags].
 
 ## Reading Order
 

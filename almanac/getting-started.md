@@ -18,6 +18,12 @@ sources:
   - id: fablab-route
     type: file
     path: app/(tabs)/fablab/index.tsx
+  - id: tabs-layout
+    type: file
+    path: app/(tabs)/_layout.tsx
+  - id: feature-constants
+    type: file
+    path: constants/features.ts
   - id: wilma-graphql-client
     type: file
     path: lib/wilma/graphqlClient.ts
@@ -37,7 +43,7 @@ OtaMaps is an Expo Router React Native app whose main work is organized around a
 
 The root shell is the first architecture page to read because it wraps the whole app with the SumUp provider, user provider, gesture handler root, Algolia `InstantSearch`, splash/font loading, and BLE background-service auth lifecycle [@root-layout]. The [main route map](architecture/app/main-route-map) then explains how root, tab, authenticated stack, welcome, debug, placeholder, and disabled routes are arranged.
 
-For product context, read [OtaMaps mobile app](concepts/product/otamaps-mobile-app). The map tab is not just a visual route: it combines room data, feature layers, BLE current-room state, friend locations, search, bottom sheets, selected-floor state, and debug mode [@map-route]. The home tab is currently the active Wilma dashboard and includes login, schedule, message, exam, and attendance surfaces in Finnish [@home-route]. The FabLab tab lists the signed-in user's `print_jobs`, subscribes to realtime job changes, and pushes into new-print and job-detail routes [@fablab-route].
+For product context, read [OtaMaps mobile app](concepts/product/otamaps-mobile-app). The map tab is not just a visual route: it combines room data, feature layers, BLE current-room state, friend locations, search, bottom sheets, selected-floor state, and debug mode [@map-route]. The home tab is currently the active Wilma dashboard and includes login, schedule, message, exam, and attendance surfaces in Finnish [@home-route]. The FabLab route code lists the signed-in user's `print_jobs`, subscribes to realtime job changes, and pushes into new-print and job-detail routes, but the committed tab layout hides the FabLab trigger while static `FABLAB_VISIBLE` is false [@fablab-route] [@tabs-layout] [@feature-constants].
 
 ## Common Work Areas
 
