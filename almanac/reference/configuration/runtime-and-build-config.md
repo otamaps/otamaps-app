@@ -21,6 +21,9 @@ sources:
   - id: assets-images
     type: file
     path: assets/images/
+  - id: assets-icons
+    type: file
+    path: assets/icons/
   - id: map-route
     type: file
     path: app/(tabs)/map.tsx
@@ -80,7 +83,7 @@ The root layout depends on this native configuration because it mounts BLE backg
 
 ## Web Static Export Boundary
 
-The Expo web config uses Metro static output and sets `web.favicon` to `./assets/images/icon.png` [@app-config]. The current image directory contains OtaMaps, splash, adaptive-icon, login background, Hallitus, and Streetsmarts images, but not `icon.png`; a web export therefore needs either the config path or the asset set corrected before the favicon check can pass [@app-config] [@assets-images].
+The Expo web config uses Metro static output and sets `web.favicon` to `./assets/images/icon.png` [@app-config]. The current image directory contains OtaMaps, splash, adaptive-icon, login background, Hallitus, and Streetsmarts images, but not `icon.png`; the native app icon exists at `assets/icons/icon.png`, which is a different folder from the configured web favicon path [@app-config] [@assets-images] [@assets-icons]. A web export therefore needs either the web config path changed to an existing asset or a favicon added at the configured image path before the favicon check can pass [@app-config] [@assets-images] [@assets-icons].
 
 The package dependencies include `@rnmapbox/maps` but do not declare `mapbox-gl` [@package]. Because the map tab imports `@rnmapbox/maps` through the app route graph, a static web export can stop on Mapbox web dependency resolution even when Android or native-route changes are unrelated [@map-route] [@package]. Treat that as a web configuration boundary and verify native changes with native-target validation when the change is not meant to make the web build production-ready.
 
