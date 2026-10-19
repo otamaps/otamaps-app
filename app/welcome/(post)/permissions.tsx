@@ -36,6 +36,7 @@ import {
   useColorScheme,
   View,
 } from "react-native";
+import { fonts } from "@/constants/typography";
 
 const COLORS = [
   "#fb2c36",
@@ -229,13 +230,26 @@ export default function PermissionsScreen() {
     if (metadataError) throw metadataError;
   };
 
+  // Captured once, at mount: true when this screen was pushed on top of
+  // Settings, false on the first-launch pass where skipping is not offered.
+  const [canLeave] = useState(() => router.canDismiss());
+
+  // Onboarding is reached two ways: replaced onto the root on first launch, and
+  // pushed on top of Settings when re-run. From the pushed stack a bare
+  // `replace` swaps the screen inside that stack and leaves nothing rendered,
+  // so unwind it first.
+  const leaveOnboarding = () => {
+    if (router.canDismiss()) router.dismissAll();
+    router.replace("/home");
+  };
+
   const finishOnboarding = async () => {
     setSaving(true);
     let saveStage: SaveStage = "profile";
     try {
       await saveProfile();
       saveStage = "preferences";
-      let saved = await saveOnboardingChoices({
+      await saveOnboardingChoices({
         friend_location_enabled: friendLocation,
         schedule_sharing_enabled: shareSchedule,
         anonymous_analytics_enabled: anonymousAnalytics,
@@ -270,7 +284,7 @@ export default function PermissionsScreen() {
       } else if (backgroundTracking) {
         const result = await setBLEBackgroundEnabled(true);
         if (!result?.success) {
-          saved = await updateConsentChoices({
+          await updateConsentChoices({
             background_tracking_enabled: false,
           });
           Alert.alert(
@@ -286,7 +300,7 @@ export default function PermissionsScreen() {
         await Notifications.requestPermissionsAsync();
       }
 
-      if (saved.onboarding_version > 0) router.replace("/home");
+      leaveOnboarding();
     } catch (error) {
       console.error(`[onboarding] ${saveStage} save failed`, error);
       Alert.alert(
@@ -505,6 +519,18 @@ export default function PermissionsScreen() {
 
   return (
     <SafeAreaView style={[styles.safeArea, { backgroundColor: theme.background }]}>
+      {canLeave && (
+        <View style={styles.topBar}>
+          <Pressable
+            onPress={leaveOnboarding}
+            hitSlop={12}
+            accessibilityRole="button"
+            accessibilityLabel="Sulje onboarding"
+          >
+            <Ionicons name="close" size={24} color={theme.secondaryText} />
+          </Pressable>
+        </View>
+      )}
       <View style={styles.progress}>
         {STEPS.map((label, index) => (
           <View key={label} style={styles.progressItem}>
@@ -620,6 +646,11 @@ function ChoiceRow({
 }
 
 const styles = StyleSheet.create({
+  topBar: {
+    paddingHorizontal: 20,
+    paddingTop: 8,
+    alignItems: "flex-end",
+  },
   safeArea: { flex: 1 },
   loading: {
     flex: 1,
@@ -631,7 +662,7 @@ const styles = StyleSheet.create({
   progressDot: { height: 4, borderRadius: 2 },
   progressDotActive: { backgroundColor: "#3478F5" },
   stepLabel: {
-    fontFamily: "Figtree-Medium",
+    ...fonts.medium,
     fontSize: 12,
     paddingHorizontal: 27,
     paddingTop: 10,
@@ -646,26 +677,26 @@ const styles = StyleSheet.create({
     paddingBottom: 24,
   },
   title: {
-    fontFamily: "Figtree-SemiBold",
+    ...fonts.semiBold,
     fontSize: 27,
     marginTop: 18,
   },
   description: {
-    fontFamily: "Figtree-Regular",
+    ...fonts.regular,
     fontSize: 15,
     lineHeight: 22,
     marginBottom: 28,
     marginTop: 8,
   },
   label: {
-    fontFamily: "Figtree-Medium",
+    ...fonts.medium,
     fontSize: 14,
     marginBottom: 7,
   },
   input: {
     borderRadius: 12,
     borderWidth: 1,
-    fontFamily: "Figtree-Regular",
+    ...fonts.regular,
     fontSize: 16,
     marginBottom: 16,
     minHeight: 50,
@@ -679,7 +710,7 @@ const styles = StyleSheet.create({
     marginTop: -4,
   },
   verifiedText: {
-    fontFamily: "Figtree-Medium",
+    ...fonts.medium,
     fontSize: 13,
   },
   colors: { flexDirection: "row", flexWrap: "wrap", gap: 12 },
@@ -703,18 +734,18 @@ const styles = StyleSheet.create({
   choiceDisabled: { opacity: 0.5 },
   choiceText: { flex: 1 },
   choiceTitle: {
-    fontFamily: "Figtree-SemiBold",
+    ...fonts.semiBold,
     fontSize: 16,
   },
   choiceDescription: {
-    fontFamily: "Figtree-Regular",
+    ...fonts.regular,
     fontSize: 13,
     lineHeight: 19,
     marginTop: 5,
   },
   infoBox: { borderRadius: 12, padding: 16 },
   infoText: {
-    fontFamily: "Figtree-Regular",
+    ...fonts.regular,
     fontSize: 14,
     lineHeight: 21,
   },
@@ -727,7 +758,7 @@ const styles = StyleSheet.create({
   },
   permissionButtonText: {
     color: "#FFFFFF",
-    fontFamily: "Figtree-SemiBold",
+    ...fonts.semiBold,
     fontSize: 16,
   },
   footer: {
@@ -745,7 +776,7 @@ const styles = StyleSheet.create({
   },
   backText: {
     color: "#475467",
-    fontFamily: "Figtree-SemiBold",
+    ...fonts.semiBold,
     fontSize: 15,
   },
   disabledText: { opacity: 0.3 },
@@ -759,7 +790,7 @@ const styles = StyleSheet.create({
   },
   nextText: {
     color: "#FFFFFF",
-    fontFamily: "Figtree-SemiBold",
+    ...fonts.semiBold,
     fontSize: 16,
   },
   disabledButton: { opacity: 0.55 },

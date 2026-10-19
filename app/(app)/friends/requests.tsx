@@ -13,6 +13,7 @@ import {
   useColorScheme,
   View,
 } from "react-native";
+import { fonts } from "@/constants/typography";
 
 const RequestsScreen = () => {
   const [user, setUser] = useState<any>(null);
@@ -126,7 +127,7 @@ const RequestsScreen = () => {
               <MaterialIcons
                 name="arrow-back"
                 size={24}
-                color={isDark ? "#4A89EE" : "#4A89EE"}
+                color={isDark ? "#3478F5" : "#3478F5"}
               />
             </Pressable>
           ),
@@ -142,7 +143,7 @@ const RequestsScreen = () => {
               Ei kaveripyyntöjä
             </Text>
             <Text
-              style={[styles.noRequestsHint, isDark && { color: "#a1a1a1" }]}
+              style={[styles.noRequestsHint, isDark && { color: "#AAA" }]}
             >
               Jaa koodisi ystävillesi
             </Text>
@@ -244,7 +245,7 @@ const styles = StyleSheet.create({
   },
   requestName: {
     fontSize: 20,
-    fontFamily: "Figtree-SemiBold",
+    ...fonts.semiBold,
     color: "#333",
     marginBottom: 4,
   },
@@ -259,7 +260,7 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
   },
   acceptButton: {
-    backgroundColor: "#4a89ee",
+    backgroundColor: "#3478F5",
     padding: 12,
     borderRadius: 12,
     alignItems: "center",
@@ -272,7 +273,7 @@ const styles = StyleSheet.create({
   },
   acceptButtonText: {
     fontSize: 16,
-    fontFamily: "Figtree-SemiBold",
+    ...fonts.semiBold,
     color: "#fff",
     textAlign: "center",
   },
@@ -289,7 +290,7 @@ const styles = StyleSheet.create({
   },
   noRequestsText: {
     fontSize: 22,
-    fontFamily: "Figtree-SemiBold",
+    ...fonts.semiBold,
     color: "#444",
     marginBottom: 12,
   },

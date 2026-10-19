@@ -1,10 +1,19 @@
 import CanteenStatusModal from "@/components/canteen/CanteenStatusModal";
 import FriendProfileSheetContent from "@/components/friends/FriendProfileSheetContent";
+import { FriendsSectionHeader, MeRow } from "@/components/friends/MeRow";
 import useBLEScanner, {
   LocalUserLocation,
 } from "@/components/functions/bleScanner";
-import GlobalSearch from "@/components/globalSearch";
+import GlobalSearch, { SEARCH_HEIGHT } from "@/components/globalSearch";
 import RoomItem from "@/components/hRoomItem";
+import { FloorStepper } from "@/components/map/FloorStepper";
+import {
+  GlassSurface,
+  HAS_LIQUID_GLASS,
+  MapBlurProvider,
+  MapBlurTarget,
+} from "@/components/map/GlassSurface";
+import { MapGlassPill } from "@/components/map/MapGlassPill";
 import MapBottomSheet, {
   BottomSheetMethods,
 } from "@/components/mapBottomSheet";
@@ -15,7 +24,10 @@ import FriendModalSheet, {
 import RoomModalSheet, {
   RoomModalSheetMethods,
 } from "@/components/sheets/roomModalSheet";
+import { nativeListColors, sheetPalette } from "@/components/sheets/sheetTheme";
+import { colors, DEFAULT_USER_COLOR } from "@/constants/theme";
 import { BLELocationService } from "@/lib/bleLocationService";
+import { getReadableLabelColor } from "@/lib/color";
 import {
   Friend,
   getFriends,
@@ -23,7 +35,7 @@ import {
   handleBlockFriend,
   handleRemoveFriend,
 } from "@/lib/friendsHandler";
-import { Room, useFeatureStore, useRoomStore } from "@/lib/roomService";
+import { getUser } from "@/lib/getUserHandle";
 import {
   formatElapsedSince,
   formatReportingWindow,
@@ -32,11 +44,14 @@ import {
   getQueueStatuses,
   QueueStatus,
 } from "@/lib/queueService";
+import { Room, useFeatureStore, useRoomStore } from "@/lib/roomService";
 import { supabase } from "@/lib/supabase";
 import {
   BottomSheetFlatList,
   BottomSheetModalProvider,
   BottomSheetView,
+  useScrollEventsHandlersDefault,
+  type ScrollEventsHandlersHookType,
 } from "@gorhom/bottom-sheet";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import {
@@ -75,8 +90,18 @@ import {
   View,
 } from "react-native";
 import { FlatList, GestureHandlerRootView } from "react-native-gesture-handler";
-import FriendItem from "../../components/friendItem";
+import Animated, {
+  useAnimatedReaction,
+  useAnimatedStyle,
+  useSharedValue,
+  type SharedValue,
+} from "react-native-reanimated";
+import { scheduleOnRN } from "react-native-worklets";
+import FriendItem, {
+  FRIEND_ROW_SEPARATOR_INSET,
+} from "../../components/friendItem";
 import FriendListSkeleton from "../../components/FriendItemSkeleton";
+import { fonts } from "@/constants/typography";
 
 // Define the shape of our room feature properties
 type RoomFeatureProperties = {
@@ -153,7 +178,7 @@ const MIN_ROOM_LABEL_TEXT_SIZE = 1;
 
 function collectGeometryCoordinates(
   value: unknown,
-  coordinates: [number, number][] = []
+  coordinates: [number, number][] = [],
 ): [number, number][] {
   if (!Array.isArray(value)) return coordinates;
 
@@ -172,7 +197,7 @@ function collectGeometryCoordinates(
 
 function getRoomNumberMaxTextSize(
   geometry: Polygon | MultiPolygon,
-  roomNumber: unknown
+  roomNumber: unknown,
 ): number {
   const coordinates = collectGeometryCoordinates(geometry.coordinates);
   if (coordinates.length < 3) return MAX_ROOM_LABEL_TEXT_SIZE;
@@ -204,17 +229,108 @@ function getRoomNumberMaxTextSize(
 
   return Math.max(
     MIN_ROOM_LABEL_TEXT_SIZE,
-    Math.min(
-      MAX_ROOM_LABEL_TEXT_SIZE,
-      widthLimitedSize,
-      heightLimitedSize
-    )
+    Math.min(MAX_ROOM_LABEL_TEXT_SIZE, widthLimitedSize, heightLimitedSize),
   );
 }
 
+/** How long the map must be still before the queue pill returns. */
+const PILLS_REAPPEAR_MS = 250;
+
+/** How close the camera must rest to your marker to count as on you. */
+const CENTERED_WITHIN_M = 5;
+
+/** Ground distance between two [lng, lat] points; flat-earth is plenty at this scale. */
+function metersBetween(a: [number, number], b: [number, number]): number {
+  const toRad = Math.PI / 180;
+  const x = (b[0] - a[0]) * toRad * Math.cos(((a[1] + b[1]) / 2) * toRad);
+  const y = (b[1] - a[1]) * toRad;
+  return Math.hypot(x, y) * 6_371_000;
+}
+
+/** How long after the last beacon was heard the "Minä" row still names a room. */
+const BEACON_RECENT_MS = 5 * 60_000;
+
+/**
+ * The queue pill's whole text: the level while reporting is open — "Jono ·
+ * Lyhyt" — and the reporting hours when it is not, since there is no queue
+ * to report on then.
+ */
+function queuePillLabel(status: QueueStatus): string {
+  if (!status.reporting_open)
+    return `Linjasto ${formatReportingWindow(status)}`;
+  return status.status_level == null
+    ? "Jono · ei tietoa"
+    : `Jono · ${getQueueLabel(status.status_level)}`;
+}
+
+/**
+ * The sheet's default scroll handling, plus a copy of the list's offset into
+ * `offset` for something outside it to read. Named as a hook because the sheet
+ * calls it as one.
+ */
+const scrollOffsetHook = (
+  offset: SharedValue<number>,
+): ScrollEventsHandlersHookType =>
+  function useScrollOffset(ref, contentOffsetY) {
+    const defaults = useScrollEventsHandlersDefault(ref, contentOffsetY);
+    return {
+      ...defaults,
+      handleOnScroll: (event, context) => {
+        "worklet";
+        offset.value = event.contentOffset.y;
+        defaults.handleOnScroll?.(event, context);
+      },
+    };
+  };
+
 export default function HomeScreen() {
   const isDark = useColorScheme() === "dark";
+  const sheetColors = sheetPalette(isDark);
+  const listColors = nativeListColors(isDark);
+  const accentColor = isDark ? colors.accentDark : colors.accent;
   const mapTilerKey = process.env.EXPO_PUBLIC_MAPTILER_KEY?.trim();
+
+  // MapTiler's hosted styles ship POI labels (shops, schools, etc.) turned on.
+  // Fetch the style JSON and switch those layers off client-side instead of
+  // editing the hosted style, since "place" (city/town) labels should stay.
+  const [mapStyleJSON, setMapStyleJSON] = useState<string | undefined>(
+    undefined,
+  );
+
+  useEffect(() => {
+    if (!mapTilerKey) {
+      setMapStyleJSON(undefined);
+      return;
+    }
+
+    let cancelled = false;
+    const styleUrl = `https://api.maptiler.com/maps/${
+      isDark ? "basic-v2-dark" : "basic-v2"
+    }/style.json?key=${encodeURIComponent(mapTilerKey)}`;
+
+    fetch(styleUrl)
+      .then((res) => {
+        if (!res.ok)
+          throw new Error(`MapTiler style request failed: ${res.status}`);
+        return res.json();
+      })
+      .then((style) => {
+        if (cancelled) return;
+        style.layers = (style.layers ?? []).map((layer: any) =>
+          layer["source-layer"] === "poi"
+            ? { ...layer, layout: { ...layer.layout, visibility: "none" } }
+            : layer,
+        );
+        setMapStyleJSON(JSON.stringify(style));
+      })
+      .catch((error) => {
+        console.error("Failed to load MapTiler style:", error);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isDark, mapTilerKey]);
 
   const [geoData, setGeoData] = useState(null);
   const friendModalRef = useRef<FriendModalSheetRef>(null);
@@ -225,7 +341,8 @@ export default function HomeScreen() {
   const { currentRoom, getScannedBeacons, getCurrentLocation } =
     useBLEScanner();
   const scannedBeacons = getScannedBeacons();
-  if (process.env.EXPO_PUBLIC_DEBUG_BLE === 'true') console.log("Scanned beacons:", scannedBeacons);
+  if (process.env.EXPO_PUBLIC_DEBUG_BLE === "true")
+    console.log("Scanned beacons:", scannedBeacons);
 
   // Helper function to check if user is in any room
   const isInAnyRoom = () => {
@@ -268,7 +385,7 @@ export default function HomeScreen() {
   const filteredFriends = useMemo(() => {
     return friends
       .filter((friend) =>
-        friend.name.toLowerCase().includes(searchQuery.toLowerCase())
+        friend.name.toLowerCase().includes(searchQuery.toLowerCase()),
       )
       .sort((a, b) => {
         if (!a.lastSeen && !b.lastSeen) return 0;
@@ -285,13 +402,41 @@ export default function HomeScreen() {
   const [localUserLocation, setLocalUserLocation] =
     useState<LocalUserLocation | null>(null);
   const [queueStatus, setQueueStatus] = useState<QueueStatus | null>(null);
+
+  // The pill row — queue on the left, your location on the right — rides
+  // just above the sheet's top edge, so it tracks the sheet continuously
+  // rather than only at its resting height, and fades out as the sheet
+  // approaches full height where there is no room left for it.
+  const sheetPosition = useSharedValue(0);
+  const sheetIndex = useSharedValue(1);
+  // How far the friends list is scrolled, so a swipe down on the sheet can tell
+  // whether it is the list scrolling back up or the sheet being collapsed.
+  const friendsScrollOffset = useSharedValue(0);
+  const friendsScrollHandlers = useMemo(
+    () => scrollOffsetHook(friendsScrollOffset),
+    [friendsScrollOffset],
+  );
+  const pillRowHeight = useSharedValue(30);
+  const pillRowStyle = useAnimatedStyle(() => ({
+    transform: [{ translateY: sheetPosition.value - pillRowHeight.value - 12 }],
+  }));
+  // Past this point the row has no room left, so its controls hide — through
+  // `visible`, never an animated opacity on the row: that would stop their
+  // glass drawing (see `GlassSurface`). Hidden, they take no taps either.
+  const [pillsTappable, setPillsTappable] = useState(true);
+  useAnimatedReaction(
+    () => sheetIndex.value < 1.6,
+    (tappable, previous) => {
+      if (tappable !== previous) scheduleOnRN(setPillsTappable, tappable);
+    },
+  );
   const [canteenVisible, setCanteenVisible] = useState(false);
 
   // Camera state for dynamic positioning
   const [cameraConfig, setCameraConfig] = useState({
     centerCoordinate: [24.818510511790645, 60.18394233125424] as [
       number,
-      number
+      number,
     ],
     zoomLevel: 16,
     animationDuration: 1000,
@@ -301,13 +446,52 @@ export default function HomeScreen() {
     return BLELocationService.getCurrentLocation();
   }, []);
 
+  // When a beacon was last heard, and whether that was recent enough for the
+  // "Minä" row to name a room. The tracker itself keeps its last position
+  // indefinitely — across restarts too — and only remembers beacons for 15s,
+  // so neither says how long it has really been since anything was heard.
+  const lastBeaconSeenAt = useRef(0);
+  const [beaconsRecent, setBeaconsRecent] = useState(false);
+  const recentLocation = beaconsRecent ? localUserLocation : null;
+
+  // Your own name and colour for the "Minä" row heading the friends list.
+  // Read straight from the database, as the Me tab does: UserContext is only
+  // filled in once the profile has been edited, so it is empty on most launches.
+  const [me, setMe] = useState<{ name: string; color: string } | null>(null);
+  useFocusEffect(
+    useCallback(() => {
+      let active = true;
+      void (async () => {
+        const user = await getUser();
+        if (!user) return;
+        const { data } = await supabase
+          .from("users")
+          .select("name, color")
+          .eq("id", user.id)
+          .maybeSingle();
+        if (!active) return;
+        setMe({
+          name: data?.name || user.user_metadata?.full_name || "?",
+          color: data?.color || user.user_metadata?.color || DEFAULT_USER_COLOR,
+        });
+      })();
+      return () => {
+        active = false;
+      };
+    }, []),
+  );
+
   // Fetch local user location from BLE scanner
   const fetchLocalUserLocation = useCallback(async () => {
     try {
       const location = await getCurrentLocation();
+      const now = Date.now();
+      if (location?.beacons.length) lastBeaconSeenAt.current = now;
+      setBeaconsRecent(now - lastBeaconSeenAt.current <= BEACON_RECENT_MS);
       if (location) {
         setLocalUserLocation(location);
-        if (process.env.EXPO_PUBLIC_DEBUG_BLE === 'true') console.log("📍 Local user location updated:", location);
+        if (process.env.EXPO_PUBLIC_DEBUG_BLE === "true")
+          console.log("📍 Local user location updated:", location);
       } else {
         setLocalUserLocation(null);
       }
@@ -336,11 +520,21 @@ export default function HomeScreen() {
     };
   }, [fetchLocalUserLocation]);
 
+  // Auto-select the floor the user is detected on when the map is opened.
+  // Only runs once (on first location fix) so it doesn't override manual floor changes later.
+  const hasAutoSelectedFloorRef = useRef(false);
+  useEffect(() => {
+    if (hasAutoSelectedFloorRef.current) return;
+    if (localUserLocation?.floor == null) return;
+    hasAutoSelectedFloorRef.current = true;
+    setSelectedFloor(localUserLocation.floor);
+  }, [localUserLocation]);
+
   const fetchQueueStatus = useCallback(async () => {
     try {
       const statuses = await getQueueStatuses();
       setQueueStatus(
-        statuses.find((status) => status.slug === "ruokalinjasto") ?? null
+        statuses.find((status) => status.slug === "ruokalinjasto") ?? null,
       );
     } catch (queueError) {
       console.warn("Unable to refresh queue status:", queueError);
@@ -356,7 +550,7 @@ export default function HomeScreen() {
   useFocusEffect(
     useCallback(() => {
       void fetchQueueStatus();
-    }, [fetchQueueStatus])
+    }, [fetchQueueStatus]),
   );
   const { rooms, loading, error, fetchRooms } = useRoomStore();
   const {
@@ -383,7 +577,7 @@ export default function HomeScreen() {
     if (filtered.length > 0) {
       console.log(
         `  Sample filtered rooms:`,
-        filtered.slice(0, 3).map((r) => `${r.room_number} (floor ${r.floor})`)
+        filtered.slice(0, 3).map((r) => `${r.room_number} (floor ${r.floor})`),
       );
     }
 
@@ -394,7 +588,7 @@ export default function HomeScreen() {
   const [friendId, setFriendId] = useState("");
   const selectedFriend = useMemo(
     () => friends.find((friend) => friend.id === friendId) ?? null,
-    [friendId, friends]
+    [friendId, friends],
   );
 
   const [friendsLoading, setFriendsLoading] = useState(true);
@@ -465,14 +659,17 @@ export default function HomeScreen() {
       console.log("Sample rooms with floors:");
       rooms.slice(0, 5).forEach((room) => {
         console.log(
-          `  ${room.room_number} -> floor ${room.floor} (from database)`
+          `  ${room.room_number} -> floor ${room.floor} (from database)`,
         );
       });
 
-      const floorCounts = transformedRooms.reduce((acc, room) => {
-        acc[room.floor] = (acc[room.floor] || 0) + 1;
-        return acc;
-      }, {} as Record<number, number>);
+      const floorCounts = transformedRooms.reduce(
+        (acc, room) => {
+          acc[room.floor] = (acc[room.floor] || 0) + 1;
+          return acc;
+        },
+        {} as Record<number, number>,
+      );
       console.log("Rooms per floor:", floorCounts);
     } else {
       setRoomData([]);
@@ -486,20 +683,26 @@ export default function HomeScreen() {
       console.log("Sample features with types:");
       features.slice(0, 5).forEach((feature) => {
         console.log(
-          `  ${feature.id} -> floor ${feature.floor}, type: ${feature.type}`
+          `  ${feature.id} -> floor ${feature.floor}, type: ${feature.type}`,
         );
       });
 
-      const featureTypeCounts = features.reduce((acc, feature) => {
-        acc[feature.type] = (acc[feature.type] || 0) + 1;
-        return acc;
-      }, {} as Record<string, number>);
+      const featureTypeCounts = features.reduce(
+        (acc, feature) => {
+          acc[feature.type] = (acc[feature.type] || 0) + 1;
+          return acc;
+        },
+        {} as Record<string, number>,
+      );
       console.log("Features by type:", featureTypeCounts);
 
-      const floorCounts = features.reduce((acc, feature) => {
-        acc[feature.floor] = (acc[feature.floor] || 0) + 1;
-        return acc;
-      }, {} as Record<number, number>);
+      const floorCounts = features.reduce(
+        (acc, feature) => {
+          acc[feature.floor] = (acc[feature.floor] || 0) + 1;
+          return acc;
+        },
+        {} as Record<number, number>,
+      );
       console.log("Features per floor:", floorCounts);
     }
   }, [features]);
@@ -524,7 +727,7 @@ export default function HomeScreen() {
       };
       loadFriends();
       loadRequests();
-    }, [])
+    }, []),
   );
 
   const handleAddFriend = () => {
@@ -553,13 +756,21 @@ export default function HomeScreen() {
       // Switch to the room's floor if it's different from current
       if (room && room.floor !== selectedFloor) {
         console.log(
-          `🏢 Switching from floor ${selectedFloor} to floor ${room.floor} for room ${room.room_number}`
+          `🏢 Switching from floor ${selectedFloor} to floor ${room.floor} for room ${room.room_number}`,
         );
         setSelectedFloor(room.floor);
       }
 
-      // Only update selection state if it's different
-      if (selectedRoomId !== roomId) {
+      // Ruokalinjasto is a queue rather than a room: what someone wants on
+      // tapping it is how long the line is and what is being served, not the
+      // generic room card. Falls through to the room sheet if the queue
+      // status has not loaded, so the tap is never a dead end.
+      if (queueStatus && roomId === queueStatus.room_id) {
+        roomModalRef.current?.close();
+        setSelectedRoomId(null);
+        setCanteenVisible(true);
+      } else if (selectedRoomId !== roomId) {
+        // Only update selection state if it's different
         setSelectedRoomId(roomId);
         // Don't open modal immediately, let useEffect handle it
       } else {
@@ -604,11 +815,11 @@ export default function HomeScreen() {
 
         console.log(
           `🎯 Focusing map on room ${room.room_number} at coordinates:`,
-          centroid
+          centroid,
         );
       }
     },
-    [rooms, selectedRoomId, selectedFloor]
+    [rooms, selectedRoomId, selectedFloor, queueStatus],
   );
 
   // A lesson tapped on the Wilma tab hands off its room as free text (Wilma
@@ -658,7 +869,8 @@ export default function HomeScreen() {
     const unsubscribe = navigation.addListener("tabPress" as never, () => {
       if (!navigation.isFocused()) return;
 
-      const friendSheetIndex = friendModalRef.current?.getCurrentSnapIndex() ?? -1;
+      const friendSheetIndex =
+        friendModalRef.current?.getCurrentSnapIndex() ?? -1;
       if (friendSheetIndex >= 0) {
         if (friendSheetIndex === 2) {
           friendModalRef.current?.snapToMid();
@@ -669,7 +881,8 @@ export default function HomeScreen() {
         return;
       }
 
-      const mainSheetIndex = mapBottomSheetRef.current?.getCurrentSnapIndex() ?? 1;
+      const mainSheetIndex =
+        mapBottomSheetRef.current?.getCurrentSnapIndex() ?? 1;
       if (mainSheetIndex !== 1) {
         mapBottomSheetRef.current?.snapToMid();
       }
@@ -702,19 +915,19 @@ export default function HomeScreen() {
 
   // Helper function to ensure valid hex color
   const getValidColor = (color?: string): string => {
-    if (!color) return "#4A89EE";
+    if (!color) return "#3478F5";
     // Check if it's a valid hex color
     if (/^#([A-Fa-f0-9]{6}|[A-Fa-f0-9]{3})$/.test(color)) {
       return color;
     }
-    return "#4A89EE"; // Default color if invalid
+    return "#3478F5"; // Default color if invalid
   };
 
   // Create GeoJSON features from rooms with geometry
   const roomsWithGeometry = useMemo(
     () =>
       rooms.filter((room): room is RoomWithGeometry => Boolean(room?.geometry)),
-    [rooms]
+    [rooms],
   );
 
   // Filter rooms with geometry by selected floor
@@ -758,7 +971,7 @@ export default function HomeScreen() {
           roomNumber,
           roomNumberMaxTextSize: getRoomNumberMaxTextSize(
             room.geometry,
-            roomNumber
+            roomNumber,
           ),
           title: roomTitle || "Untitled Room",
           isSelected: selectedRoomId === room.id,
@@ -785,7 +998,7 @@ export default function HomeScreen() {
       return emptyGeoJSON;
     }
     const room = roomsWithGeometry.find(
-      (candidate) => candidate.id === queueStatus.room_id
+      (candidate) => candidate.id === queueStatus.room_id,
     );
     if (!room) return emptyGeoJSON;
 
@@ -867,7 +1080,7 @@ export default function HomeScreen() {
           console.warn(
             "🏗️ Feature has invalid geometry structure:",
             feature.id,
-            feature.geometry
+            feature.geometry,
           );
           return false;
         }
@@ -875,7 +1088,7 @@ export default function HomeScreen() {
         if (!Array.isArray(feature.geometry.coordinates)) {
           console.warn(
             "🏗️ Feature geometry coordinates not an array:",
-            feature.id
+            feature.id,
           );
           return false;
         }
@@ -962,6 +1175,7 @@ export default function HomeScreen() {
             status: friend.status || "at school",
             color: friend.color,
             initial: friend.name.charAt(0).toUpperCase(),
+            textColor: getReadableLabelColor(friend.color || "#2b7fff"),
           },
         });
       } else {
@@ -985,6 +1199,7 @@ export default function HomeScreen() {
               status: friend.status || "at school",
               color: friend.color,
               initial: friend.name.charAt(0).toUpperCase(),
+              textColor: getReadableLabelColor(friend.color || "#2b7fff"),
             },
           });
         });
@@ -1042,7 +1257,7 @@ export default function HomeScreen() {
         }
       }
     },
-    [handleRoomPress]
+    [handleRoomPress],
   );
 
   // Handle friend press on the map
@@ -1056,35 +1271,8 @@ export default function HomeScreen() {
         }
       }
     },
-    [handleFriendOpen]
+    [handleFriendOpen],
   );
-
-  const focusQueueArea = useCallback(() => {
-    if (!queueStatus) return;
-    setSelectedFloor(queueStatus.floor);
-    const room = roomsWithGeometry.find(
-      (candidate) => candidate.id === queueStatus.room_id
-    );
-    const firstRing = room?.geometry.coordinates?.[0];
-    if (!Array.isArray(firstRing)) return;
-
-    const points = firstRing.filter(
-      (point): point is [number, number] =>
-        Array.isArray(point) &&
-        typeof point[0] === "number" &&
-        typeof point[1] === "number"
-    );
-    if (points.length === 0) return;
-    const center = points.reduce(
-      (sum, point) => [sum[0] + point[0], sum[1] + point[1]] as [number, number],
-      [0, 0] as [number, number]
-    );
-    setCameraConfig({
-      centerCoordinate: [center[0] / points.length, center[1] / points.length],
-      zoomLevel: 19.5,
-      animationDuration: 700,
-    });
-  }, [queueStatus, roomsWithGeometry]);
 
   const recenterOnUser = useCallback(() => {
     if (!localUserLocation?.coordinates) return;
@@ -1098,21 +1286,115 @@ export default function HomeScreen() {
     });
   }, [localUserLocation]);
 
+  // The queue pill steps aside while the map is being moved, and comes
+  // back once it has been still for a moment.
+  const [pillsResting, setPillsResting] = useState(true);
+  const mapMoving = useRef(false);
+  const restTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const onMapGesture = useCallback(() => {
+    if (restTimer.current) clearTimeout(restTimer.current);
+    restTimer.current = null;
+    if (mapMoving.current) return;
+    mapMoving.current = true;
+    setPillsResting(false);
+  }, []);
+
+  // Idle comes after any glide that follows the finger lifting, so the
+  // wait starts once the map has truly stopped.
+  const onMapRest = useCallback(() => {
+    if (!mapMoving.current) return;
+    if (restTimer.current) clearTimeout(restTimer.current);
+    restTimer.current = setTimeout(() => {
+      restTimer.current = null;
+      mapMoving.current = false;
+      setPillsResting(true);
+    }, PILLS_REAPPEAR_MS);
+  }, []);
+
+  useEffect(
+    () => () => {
+      if (restTimer.current) clearTimeout(restTimer.current);
+    },
+    [],
+  );
+
+  // Whether the camera is resting on your marker. Measured where the map
+  // settles rather than flagged by `recenterOnUser`, so anything else that
+  // moves it — a pan, opening a room — clears it without being told to.
+  const [cameraCenter, setCameraCenter] = useState<[number, number] | null>(
+    null,
+  );
+  const userCoordinates = localUserLocation?.coordinates ?? null;
+  const isCentered =
+    !!cameraCenter &&
+    !!userCoordinates &&
+    metersBetween(cameraCenter, userCoordinates) < CENTERED_WITHIN_M;
+
+  // A function of whether the search shows it, so its glass can hide itself.
+  const recenterButton = (visible: boolean) => (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel="Keskitä kartta omaan sijaintiin"
+      accessibilityState={{ disabled: !userCoordinates, selected: isCentered }}
+      disabled={!userCoordinates || !visible}
+      onPress={recenterOnUser}
+      // Real glass answers a touch itself; the blur fallback needs a cue.
+      style={({ pressed }) => [
+        !HAS_LIQUID_GLASS && pressed && { opacity: 0.6 },
+      ]}
+    >
+      <GlassSurface
+        radius={SEARCH_HEIGHT / 2}
+        interactive
+        visible={visible}
+        style={styles.recenterButton}
+      >
+        {/* Filled while the map is on you, an outline once it isn't — the
+          same cue Apple Maps gives with its own location button. */}
+        <PlatformSymbol
+          ios={isCentered ? "location.fill" : "location"}
+          android={isCentered ? "my_location" : "location_searching"}
+          size={20}
+          tintColor={
+            isCentered
+              ? isDark
+                ? colors.accentDark
+                : colors.accent
+              : userCoordinates
+                ? colors.textMuted
+                : colors.textFaint
+          }
+        />
+      </GlassSurface>
+    </Pressable>
+  );
+
   return (
     <GestureHandlerRootView style={styles.container}>
+      <MapBlurProvider>
       <BottomSheetModalProvider>
         <View style={{ flex: 1 }}>
           <StatusBar style={isDark ? "light" : "dark"} />
+          <MapBlurTarget style={styles.map}>
           <MapView
             ref={mapRef}
             style={styles.map}
-            styleURL={
-              mapTilerKey
-                ? `https://api.maptiler.com/maps/${
-                    isDark ? "basic-v2-dark" : "basic-v2"
-                  }/style.json?key=${encodeURIComponent(mapTilerKey)}`
-                : undefined
-            }
+            // A SurfaceView, the default, cannot be captured for the glass's
+            // blur on Android; a TextureView can. Ignored on iOS.
+            surfaceView={false}
+            onMapIdle={(state) => {
+              const [lng, lat] = state.properties.center;
+              setCameraCenter([lng, lat]);
+              onMapRest();
+            }}
+            onCameraChanged={(state) => {
+              if (!state.gestures.isGestureActive) return;
+              onMapGesture();
+              // Drop the filled state as soon as a pan starts, not once it ends.
+              if (cameraCenter) setCameraCenter(null);
+            }}
+            styleJSON={mapStyleJSON}
             compassViewMargins={{ x: 10, y: 40 }}
             pitchEnabled={true}
             scaleBarEnabled={false}
@@ -1158,15 +1440,19 @@ export default function HomeScreen() {
                   style={{
                     textField: ["get", "roomNumber"],
                     textSize: [
-                      "max",
-                      MIN_ROOM_LABEL_TEXT_SIZE,
+                      "interpolate",
+                      ["exponential", 2],
+                      ["zoom"],
+                      13.5,
                       [
-                        "interpolate",
-                        ["exponential", 2],
-                        ["zoom"],
-                        13.5,
+                        "max",
+                        MIN_ROOM_LABEL_TEXT_SIZE,
                         ["*", ["get", "roomNumberMaxTextSize"], 0.005524],
-                        ROOM_LABEL_REFERENCE_ZOOM,
+                      ],
+                      ROOM_LABEL_REFERENCE_ZOOM,
+                      [
+                        "max",
+                        MIN_ROOM_LABEL_TEXT_SIZE,
                         ["get", "roomNumberMaxTextSize"],
                       ],
                     ],
@@ -1271,7 +1557,7 @@ export default function HomeScreen() {
                     textAllowOverlap: true,
                     textIgnorePlacement: true,
                     textOpacity: 0.9,
-                    textColor: "#8A919C",
+                    textColor: "#888",
                     textHaloColor: "white",
                     textHaloWidth: 1,
                     textTranslate: [0, -10],
@@ -1403,7 +1689,7 @@ export default function HomeScreen() {
                   style={{
                     textField: ["get", "initial"],
                     textSize: 15,
-                    textColor: "white",
+                    textColor: ["get", "textColor"],
                     textAnchor: "center",
                     textHaloColor: ["get", "color"],
                     textHaloWidth: 1,
@@ -1441,9 +1727,9 @@ export default function HomeScreen() {
                       21,
                       ["*", ["get", "radius"], 27.027], // Meters to pixels at zoom 21
                     ],
-                    circleColor: "#4A89EE",
+                    circleColor: "#3478F5",
                     circleOpacity: 0.15, // Increased for testing
-                    circleStrokeColor: "#4A89EE",
+                    circleStrokeColor: "#3478F5",
                     circleStrokeWidth: 2,
                     circleStrokeOpacity: 0.4,
                   }}
@@ -1462,7 +1748,7 @@ export default function HomeScreen() {
                       10,
                     ],
                     // circleRadius: 10,
-                    circleColor: "#4A89EE",
+                    circleColor: "#3478F5",
                     circleStrokeColor: isDark ? "#171717" : "#fff",
                     circleStrokeWidth: 4,
                     circleOpacity: 1,
@@ -1482,9 +1768,9 @@ export default function HomeScreen() {
                       28,
                     ],
                     // circleRadius: 12,
-                    circleColor: "#4A89EE",
+                    circleColor: "#3478F5",
                     circleOpacity: 0.3,
-                    circleStrokeColor: "#4A89EE",
+                    circleStrokeColor: "#3478F5",
                     circleStrokeWidth: 1,
                     circleStrokeOpacity: 0.6,
                   }}
@@ -1492,34 +1778,85 @@ export default function HomeScreen() {
               </ShapeSource>
             )}
           </MapView>
+          </MapBlurTarget>
 
-          <View style={styles.mapControls} pointerEvents="box-none">
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Keskitä kartta omaan sijaintiin"
-              disabled={!localUserLocation?.coordinates}
-              onPress={recenterOnUser}
-              style={({ pressed }) => [
-                styles.recenterButton,
-                { backgroundColor: isDark ? "#232427F2" : "#FFFFFFF2" },
-                !localUserLocation?.coordinates && styles.recenterDisabled,
-                pressed && { opacity: 0.75 },
-              ]}
+          {!canteenVisible && (
+            <Animated.View
+              pointerEvents={pillsTappable ? "box-none" : "none"}
+              onLayout={(event) => {
+                pillRowHeight.value = event.nativeEvent.layout.height;
+              }}
+              style={[styles.pillRow, pillRowStyle]}
             >
-              <PlatformSymbol
-                ios="location.fill"
-                android="my_location"
-                size={21}
-                tintColor={
-                  localUserLocation?.coordinates
-                    ? isDark
-                      ? "#FFFFFF"
-                      : "#276CE5"
-                    : "#969DA7"
-                }
-              />
-            </Pressable>
-          </View>
+              {queueStatus ? (
+                <View
+                  style={styles.pillShrink}
+                  pointerEvents={pillsResting ? "auto" : "none"}
+                >
+                  <MapGlassPill
+                    visible={pillsTappable && pillsResting}
+                    onPress={() => setCanteenVisible(true)}
+                    accessibilityLabel={`Ruokalinjasto: ${queuePillLabel(queueStatus)}. Avaa vilkkaus ja ruokalista.`}
+                    style={styles.pillShrink}
+                  >
+                    {/* Dressed as a button rather than a label: a filled badge
+                        leading, a semibold title, a chevron trailing. */}
+                    <View
+                      style={[
+                        styles.queueBadge,
+                        {
+                          backgroundColor: queueStatus.reporting_open
+                            ? getQueueColor(queueStatus.status_level)
+                            : colors.textMuted,
+                        },
+                      ]}
+                    >
+                      <PlatformSymbol
+                        ios="fork.knife"
+                        android="restaurant"
+                        size={11}
+                        tintColor="#fff"
+                      />
+                    </View>
+                    <Text
+                      numberOfLines={1}
+                      style={[
+                        styles.pillLabel,
+                        styles.queuePillLabel,
+                        { color: isDark ? colors.textOnDark : colors.text },
+                        // A stale or closed reading is shown, but quieter.
+                        (!queueStatus.reporting_open ||
+                          queueStatus.status_is_stale) && {
+                          color: colors.textMuted,
+                        },
+                      ]}
+                    >
+                      {queuePillLabel(queueStatus)}
+                    </Text>
+                    <PlatformSymbol
+                      ios="chevron.right"
+                      android="chevron_right"
+                      size={11}
+                      weight="semibold"
+                      tintColor={colors.textMuted}
+                    />
+                  </MapGlassPill>
+                </View>
+              ) : (
+                <View />
+              )}
+
+              <View style={styles.pillRowEnd} pointerEvents="box-none">
+                <FloorStepper
+                  visible={pillsTappable}
+                  value={selectedFloor}
+                  onChange={setSelectedFloor}
+                  min={0}
+                  max={4}
+                />
+              </View>
+            </Animated.View>
+          )}
 
           <GlobalSearch
             roomModalRef={
@@ -1529,6 +1866,7 @@ export default function HomeScreen() {
             onBlur={() => mapBottomSheetRef.current?.snapToMid()}
             selectedFloor={selectedFloor}
             onFloorChange={setSelectedFloor}
+            accessory={recenterButton}
             onRoomSelect={(roomId: string) =>
               handleRoomPress(roomId, { focusMap: true })
             }
@@ -1565,16 +1903,29 @@ export default function HomeScreen() {
             visible={canteenVisible}
             status={queueStatus}
             onClose={() => setCanteenVisible(false)}
-            onFocusMap={focusQueueArea}
             onReported={fetchQueueStatus}
           />
 
-          <MapBottomSheet ref={mapBottomSheetRef} initialSnap="mid">
+          <MapBottomSheet
+            ref={mapBottomSheetRef}
+            initialSnap="mid"
+            hidden={canteenVisible}
+            // The friends list scrolls freely at every height; a swipe down
+            // while it is at the top steps the sheet to a smaller size.
+            swipeDownScrollOffset={
+              selectedTab === "people" ? friendsScrollOffset : undefined
+            }
+            animatedPosition={sheetPosition}
+            animatedIndex={sheetIndex}
+          >
             {({ currentSnapIndex }) => (
               <BottomSheetView
                 style={{
                   flex: 1,
-                  backgroundColor: isDark ? "#18191B" : "white",
+                  // Clear over glass, so the sheet's material shows through.
+                  backgroundColor: HAS_LIQUID_GLASS
+                    ? "transparent"
+                    : sheetColors.surface,
                   height: "100%",
                 }}
               >
@@ -1584,8 +1935,8 @@ export default function HomeScreen() {
                     style={[
                       styles.bleStatusContainer,
                       isDark && {
-                        backgroundColor: "#18191B",
-                        borderBottomColor: "#18191B",
+                        backgroundColor: sheetColors.surface,
+                        borderBottomColor: sheetColors.surface,
                       },
                     ]}
                   >
@@ -1596,7 +1947,7 @@ export default function HomeScreen() {
                           localUserLocation
                             ? styles.bleActive
                             : styles.bleInactive,
-                          isDark && { backgroundColor: "#4A89EE" },
+                          isDark && { backgroundColor: "#3478F5" },
                         ]}
                       />
                       <Text
@@ -1624,7 +1975,7 @@ export default function HomeScreen() {
                       <Text
                         style={[
                           styles.bleCoordinates,
-                          isDark && { color: "#B5B5B5" },
+                          isDark && { color: "#AAA" },
                         ]}
                       >
                         📍 {localUserLocation.coordinates[1].toFixed(6)},{" "}
@@ -1636,90 +1987,41 @@ export default function HomeScreen() {
 
                 {selectedTab === "people" && (
                   <BottomSheetFlatList
+                    scrollEventsHandlersHook={friendsScrollHandlers}
                     keyboardShouldPersistTaps="handled"
                     ListHeaderComponent={
-                      <View style={styles.friendsListHeader}>
-                        <Pressable
-                          accessibilityRole="button"
-                          accessibilityLabel="Avaa Ruokalinjaston vilkkaus ja ruokalista"
-                          disabled={!queueStatus}
-                          onPress={() => {
-                            setCanteenVisible(true);
-                          }}
-                          style={({ pressed }) => [
-                            styles.queueListCard,
-                            {
-                              backgroundColor: isDark ? "#232427" : "#F5F7FA",
-                              borderColor: isDark ? "#3A3D42" : "#E1E6ED",
-                            },
-                            !queueStatus && styles.queueListCardDisabled,
-                            pressed && { opacity: 0.75 },
-                          ]}
-                        >
+                      <>
+                        {/* A native search field — system fill, magnifying
+                            glass, clear button — with adding a friend as a
+                            plain accent glyph beside it, as iOS sets an add
+                            action next to a list's search. */}
+                        <View style={styles.friendsListHeader}>
                           <View
                             style={[
-                              styles.queuePillDot,
-                              {
-                                backgroundColor: getQueueColor(
-                                  queueStatus?.status_level ?? null
-                                ),
-                              },
+                              styles.friendSearchField,
+                              { backgroundColor: listColors.fill },
                             ]}
-                          />
-                          <View style={styles.queuePillTextContainer}>
-                            <Text
-                              style={[
-                                styles.queuePillTitle,
-                                isDark && { color: "#FFF" },
-                              ]}
-                            >
-                              Ruokalinjasto
-                            </Text>
-                            <Text
-                              style={[
-                                styles.queuePillSubtitle,
-                                isDark && { color: "#BFC5CE" },
-                              ]}
-                            >
-                              Vilkkaus · {queueStatus
-                                ? queueStatus.reporting_open
-                                  ? getQueueLabel(queueStatus.status_level) +
-                                    (queueStatus.status_is_stale
-                                      ? ` · ${formatElapsedSince(
-                                          queueStatus.status_observed_at
-                                        )}`
-                                      : "")
-                                  : formatReportingWindow(queueStatus)
-                                : "Ladataan…"}
-                            </Text>
-                          </View>
-                          <PlatformSymbol
-                            ios="chevron.right"
-                            android="chevron_right"
-                            size={22}
-                            tintColor={isDark ? "#BFC5CE" : "#68717D"}
-                          />
-                        </Pressable>
-
-                        <View style={styles.friendSearchRow}>
-                          <View style={styles.friendSearchInputWrap}>
+                          >
+                            <PlatformSymbol
+                              ios="magnifyingglass"
+                              android="search"
+                              size={16}
+                              weight="medium"
+                              tintColor={listColors.secondaryLabel}
+                            />
                             <TextInput
-                              placeholder="Hae kavereita..."
+                              placeholder="Hae kavereita"
                               value={searchQuery}
                               onChangeText={setSearchQuery}
-                              placeholderTextColor={
-                                isDark ? "#B5B5B5" : "#a1a1a1"
-                              }
+                              placeholderTextColor={listColors.secondaryLabel}
+                              selectionColor={accentColor}
+                              returnKeyType="search"
                               onFocus={() => {
                                 mapBottomSheetRef.current?.snapToMax();
                               }}
                               style={[
                                 styles.friendSearchInput,
-                                {
-                                  backgroundColor: isDark ? "#404040" : "#f5f5f5",
-                                  color: isDark ? "white" : "black",
-                                },
-                                !!searchQuery && styles.friendSearchInputWithClear,
+                                { color: listColors.label },
                               ]}
                             />
                             {!!searchQuery && (
@@ -1728,26 +2030,36 @@ export default function HomeScreen() {
                                 accessibilityLabel="Tyhjennä haku"
                                 hitSlop={10}
                                 onPress={() => setSearchQuery("")}
-                                style={styles.friendSearchClearButton}
                               >
                                 <PlatformSymbol
                                   ios="xmark.circle.fill"
                                   android="cancel"
-                                  size={18}
-                                  tintColor={isDark ? "#B5B5B5" : "#a1a1a1"}
+                                  size={16}
+                                  tintColor={listColors.tertiaryLabel}
                                 />
                               </Pressable>
                             )}
                           </View>
                           <Pressable
                             onPress={() => router.push("/friends/add")}
-                            style={[
+                            accessibilityRole="button"
+                            accessibilityLabel={
+                              requests.length > 0
+                                ? `Lisää kaveri, ${requests.length} kaveripyyntöä`
+                                : "Lisää kaveri"
+                            }
+                            hitSlop={8}
+                            style={({ pressed }) => [
                               styles.addFriendIconButton,
-                              {
-                                backgroundColor: isDark ? "#404040" : "#f5f5f5",
-                              },
+                              pressed && { opacity: 0.4 },
                             ]}
                           >
+                            <PlatformSymbol
+                              ios="person.badge.plus"
+                              android="person_add"
+                              size={22}
+                              tintColor={accentColor}
+                            />
                             {requests.length > 0 && (
                               <View style={styles.friendRequestBadge}>
                                 <Text style={styles.friendRequestBadgeText}>
@@ -1755,15 +2067,35 @@ export default function HomeScreen() {
                                 </Text>
                               </View>
                             )}
-                            <PlatformSymbol
-                              ios="person.badge.plus"
-                              android="person_add"
-                              size={22}
-                              tintColor={isDark ? "#e5e5e5" : "#737373"}
-                            />
                           </Pressable>
                         </View>
-                      </View>
+                        {/* You, first — as Find My leads its list with "Me".
+                            Tapping takes the map to you. Out of the way while
+                            searching, where it would only ever be noise. */}
+                        {me && !searchQuery && (
+                          <MeRow
+                            name={me.name}
+                            color={me.color}
+                            location={
+                              recentLocation
+                                ? [
+                                    recentLocation.currentRoom ??
+                                      "Tuntematon tila",
+                                    recentLocation.floor != null
+                                      ? `${recentLocation.floor}. krs`
+                                      : null,
+                                  ]
+                                    .filter(Boolean)
+                                    .join(" · ")
+                                : null
+                            }
+                            onPress={
+                              userCoordinates ? recenterOnUser : undefined
+                            }
+                          />
+                        )}
+                        {me && !searchQuery && <FriendsSectionHeader />}
+                      </>
                     }
                     data={filteredFriends}
                     keyExtractor={(item) => item.id}
@@ -1795,48 +2127,51 @@ export default function HomeScreen() {
                         }}
                       />
                     )}
-                    scrollEnabled={currentSnapIndex === 2} // Always enable scrolling
-                    contentContainerStyle={{
-                      paddingBottom: 80,
-                      // Remove restrictive height and flex settings
-                    }}
+                    // Hairlines between rows, inset to start under the
+                    // name as UIKit's are, and never after the last.
+                    ItemSeparatorComponent={() => (
+                      <View
+                        style={[
+                          styles.friendSeparator,
+                          { backgroundColor: listColors.separator },
+                        ]}
+                      />
+                    )}
+                    scrollEnabled={currentSnapIndex === 2}
+                    contentContainerStyle={{ paddingBottom: 80 }}
                     ListEmptyComponent={
                       friendsLoading ? (
                         <FriendListSkeleton />
                       ) : (
-                        <View style={{ padding: 20, alignItems: "center" }}>
-                          <Text style={isDark && { color: "#e5e5e5" }}>
-                            Kavereita ei löytynyt
-                          </Text>
-                        </View>
+                        <Text
+                          style={[
+                            styles.friendsEmpty,
+                            { color: listColors.secondaryLabel },
+                          ]}
+                        >
+                          Kavereita ei löytynyt
+                        </Text>
                       )
                     }
                     ListFooterComponent={
+                      // A plain accent row, as iOS ends a list with its
+                      // "Add…" action, rather than a boxed button.
                       <Pressable
+                        accessibilityRole="button"
                         style={({ pressed }) => [
-                          styles.addFriendButton,
-                          pressed && styles.addFriendButtonPressed,
-                          isDark && {
-                            backgroundColor: "#2b7fff50",
-                            borderColor: "#51A2FF50",
-                          },
+                          styles.addFriendRow,
+                          pressed && { backgroundColor: listColors.highlight },
                         ]}
-                        onPress={() => {
-                          console.log("Add friend pressed");
-                          router.push("/friends/add");
-                        }}
+                        onPress={() => router.push("/friends/add")}
                       >
                         <PlatformSymbol
                           ios="person.badge.plus"
                           android="person_add"
                           size={20}
-                          tintColor={isDark ? "#51A2FF" : "#4A89EE"}
+                          tintColor={accentColor}
                         />
                         <Text
-                          style={[
-                            styles.addFriendText,
-                            isDark && { color: "#51A2FF" },
-                          ]}
+                          style={[styles.addFriendText, { color: accentColor }]}
                         >
                           Lisää kaveri
                         </Text>
@@ -1860,8 +2195,8 @@ export default function HomeScreen() {
                             prev.map((room) =>
                               room.id === item.id
                                 ? { ...room, isFavorite: !room.isFavorite }
-                                : room
-                            )
+                                : room,
+                            ),
                           );
                         },
                       };
@@ -1896,7 +2231,7 @@ export default function HomeScreen() {
                         alignItems: "center",
                       }}
                     >
-                      <ActivityIndicator size="large" color="#4A89EE" />
+                      <ActivityIndicator size="large" color="#3478F5" />
                     </View>
                   ) : error ? (
                     <View
@@ -1914,7 +2249,7 @@ export default function HomeScreen() {
                         style={{
                           marginTop: 10,
                           padding: 10,
-                          backgroundColor: "#4A89EE",
+                          backgroundColor: "#3478F5",
                           borderRadius: 5,
                         }}
                       >
@@ -1962,143 +2297,126 @@ export default function HomeScreen() {
           </MapBottomSheet>
         </View>
       </BottomSheetModalProvider>
+      </MapBlurProvider>
     </GestureHandlerRootView>
   );
 }
 
 const styles = StyleSheet.create({
-  addFriendButton: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: "#F0F5FF",
-    borderRadius: 8,
-    padding: 16,
-    marginHorizontal: 16,
-    marginTop: 8,
-    marginBottom: 20,
-    borderWidth: 1,
-    borderColor: "#D6E3FF",
-    borderStyle: "dashed",
-  },
-  addFriendButtonPressed: {
-    opacity: 0.7,
-  },
-  addFriendText: {
-    color: "#4A89EE",
-    marginLeft: 8,
-    fontSize: 16,
-    fontWeight: "500",
-  },
   container: {
     flex: 1,
   },
+  // The friends list, laid out as a native iOS list: system font, system
+  // fills and separators, sizes from UIKit's own search field and rows.
+  friendsListHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    // Small, because the button's box already pads its glyph by 9pt.
+    gap: 6,
+    paddingHorizontal: 16,
+    paddingTop: 4,
+    paddingBottom: 12,
+  },
+  // A capsule, as iOS 26 shapes a search field inside a glass sheet, so it
+  // echoes the sheet's own rounded corners instead of iOS 18's rectangle.
+  friendSearchField: {
+    flex: 1,
+    height: 40,
+    borderRadius: 20,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    paddingHorizontal: 12,
+  },
+  friendSearchInput: { ...fonts.regular, flex: 1, fontSize: 17, paddingVertical: 0 },
+  // The search field's own height, with the glyph centred in it, so the
+  // two share a centre line rather than the glyph riding on its padding.
+  addFriendIconButton: {
+    width: 40,
+    height: 40,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  // iOS's own badge: systemRed, a capsule that grows with the count.
+  // Placed against the 22pt glyph centred in the 40pt button.
+  friendRequestBadge: {
+    position: "absolute",
+    top: 1,
+    right: 0,
+    minWidth: 18,
+    height: 18,
+    borderRadius: 9,
+    paddingHorizontal: 5,
+    backgroundColor: "#FF3B30",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  friendRequestBadgeText: { ...fonts.semiBold, color: "#fff", fontSize: 12 },
+  friendSeparator: {
+    height: StyleSheet.hairlineWidth,
+    marginLeft: FRIEND_ROW_SEPARATOR_INSET,
+  },
+  friendsEmpty: { ...fonts.regular, fontSize: 15, textAlign: "center", padding: 20 },
+  addFriendRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    marginTop: 4,
+  },
+  addFriendText: { ...fonts.regular, fontSize: 17 },
   map: {
     flex: 1,
   },
-  mapControls: {
-    position: "absolute",
-    top: 108,
-    right: 14,
-    alignItems: "flex-end",
-    gap: 9,
-  },
-  friendsListHeader: {
-    paddingHorizontal: 16,
-    paddingTop: 4,
-    marginBottom: 12,
-  },
-  queueListCard: {
-    width: "100%",
-    minHeight: 54,
-    paddingHorizontal: 12,
-    paddingVertical: 9,
-    borderRadius: 12,
-    flexDirection: "row",
-    alignItems: "center",
-    borderWidth: 1,
-    marginBottom: 12,
-  },
-  queueListCardDisabled: { opacity: 0.65 },
-  queuePillDot: {
-    width: 11,
-    height: 11,
-    borderRadius: 6,
-    marginRight: 10,
-  },
-  queuePillTextContainer: { flex: 1 },
-  queuePillTitle: {
-    color: "#20242A",
-    fontSize: 14,
-    fontFamily: "Figtree-SemiBold",
-  },
-  queuePillSubtitle: {
-    marginTop: 2,
-    color: "#68717D",
-    fontSize: 12,
-    fontFamily: "Figtree-Medium",
-  },
-  friendSearchRow: {
-    flexDirection: "row",
-    alignItems: "center",
-  },
-  friendSearchInputWrap: {
-    flex: 1,
-    justifyContent: "center",
-  },
-  friendSearchInput: {
-    borderRadius: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    fontSize: 16,
-    flex: 1,
-  },
-  friendSearchInputWithClear: {
-    paddingRight: 36,
-  },
-  friendSearchClearButton: {
-    position: "absolute",
-    right: 8,
-    padding: 4,
-  },
-  addFriendIconButton: {
-    marginLeft: 6,
-    padding: 8,
-    borderRadius: 8,
-  },
-  friendRequestBadge: {
-    backgroundColor: "red",
-    width: 15,
-    height: 15,
-    borderRadius: 20,
-    alignItems: "center",
-    justifyContent: "center",
-    position: "absolute",
-    top: -3,
-    right: -3,
-  },
-  friendRequestBadgeText: {
-    color: "white",
-    fontSize: 12,
-  },
+  // A glass circle the height of the search field, as its twin.
   recenterButton: {
-    width: 44,
-    height: 44,
-    borderRadius: 12,
+    width: SEARCH_HEIGHT,
+    height: SEARCH_HEIGHT,
     alignItems: "center",
     justifyContent: "center",
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.14,
-    shadowRadius: 5,
-    elevation: 3,
   },
-  recenterDisabled: { opacity: 0.5 },
+  pillRow: {
+    position: "absolute",
+    top: 0,
+    left: 14,
+    right: 14,
+    flexDirection: "row",
+    justifyContent: "space-between",
+    // Bottoms aligned: the floor stepper is taller than the pills, and
+    // everything in the row should sit the same distance above the sheet.
+    alignItems: "flex-end",
+    gap: 10,
+  },
+  pillRowEnd: {
+    flexDirection: "row",
+    alignItems: "flex-end",
+    gap: 8,
+    flexShrink: 1,
+  },
+  // Either pill gives way rather than pushing the other off screen.
+  pillShrink: { flexShrink: 1 },
+  pillLabel: {
+    ...fonts.medium,
+    fontSize: 13,
+    flexShrink: 1,
+  },
+  queuePillLabel: { ...fonts.medium, fontSize: 14 },
+  queueBadge: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    alignItems: "center",
+    justifyContent: "center",
+    // Pulls the badge toward the pill's rounded end, as a leading glyph on
+    // a capsule button sits.
+    marginLeft: -4,
+  },
   fab: {
     position: "absolute",
     right: 20,
     bottom: 100,
-    backgroundColor: "#007AFF",
+    backgroundColor: "#3478F5",
     width: 56,
     height: 56,
     borderRadius: 28,
@@ -2111,6 +2429,7 @@ const styles = StyleSheet.create({
     shadowRadius: 2,
   },
   fabText: {
+    ...fonts.regular,
     color: "white",
     fontSize: 24,
     lineHeight: 28,
@@ -2122,7 +2441,7 @@ const styles = StyleSheet.create({
   },
   modalTitle: {
     fontSize: 20,
-    fontWeight: "bold",
+    ...fonts.bold,
     marginBottom: 20,
   },
   bottomSheetContainer: {
@@ -2136,11 +2455,11 @@ const styles = StyleSheet.create({
   },
   bottomSheetTitle: {
     fontSize: 20,
-    fontWeight: "bold",
+    ...fonts.bold,
     marginBottom: 24,
   },
   bottomSheetButton: {
-    backgroundColor: "#4A89EE",
+    backgroundColor: "#3478F5",
     padding: 12,
     borderRadius: 8,
     alignItems: "center",
@@ -2148,7 +2467,7 @@ const styles = StyleSheet.create({
   bottomSheetButtonText: {
     color: "white",
     fontSize: 16,
-    fontWeight: "bold",
+    ...fonts.bold,
   },
   bleStatusRow: {
     flexDirection: "row",
@@ -2168,14 +2487,14 @@ const styles = StyleSheet.create({
   },
   bleStatusText: {
     fontSize: 14,
-    fontWeight: "500",
+    ...fonts.medium,
     color: "#333",
     flex: 1,
   },
   bleBeaconCount: {
     fontSize: 12,
     color: "#666",
-    fontWeight: "400",
+    ...fonts.regular,
   },
   bleCoordinates: {
     fontSize: 11,

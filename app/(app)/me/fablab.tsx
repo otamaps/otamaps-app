@@ -12,6 +12,7 @@ import {
   useColorScheme,
   View,
 } from "react-native";
+import { fonts } from "@/constants/typography";
 
 const FABLAB_ENABLED_STORAGE_KEY = "fablabEnabled";
 
@@ -30,10 +31,10 @@ const InfoItem = ({
 		<View
 			style={[
 				styles.iconContainer,
-				isDark && { backgroundColor: "#51A2FF1F", borderColor: "#4A89EE" },
+				isDark && { backgroundColor: "#51A2FF1F", borderColor: "#3478F5" },
 			]}
 		>
-			<MaterialIcons name={icon as any} size={20} color="#4A89EE" />
+			<MaterialIcons name={icon as any} size={20} color="#3478F5" />
 		</View>
 		<View style={styles.textContainer}>
 			<Text style={[styles.title, isDark && { color: "white" }]}>{title}</Text>
@@ -118,7 +119,7 @@ const Fablab = () => {
 							Ota Fablab käyttöön
 						</Text>
 						<Text
-							style={[styles.toggleSubtitle, isDark && { color: "#b5b5b5" }]}
+							style={[styles.toggleSubtitle, isDark && { color: "#AAA" }]}
 						>
 							Näytä tai piilota Fablab-välilehti alapalkissa.
 						</Text>
@@ -127,7 +128,7 @@ const Fablab = () => {
 						value={isEnabled}
 						onValueChange={onToggle}
 						disabled={isSaving}
-						trackColor={{ false: "#aaa", true: "#4A89EE" }}
+						trackColor={{ false: "#aaa", true: "#3478F5" }}
 						thumbColor={isEnabled ? "#ffffff" : "#f4f3f4"}
 					/>
 				</View>
@@ -185,13 +186,13 @@ const styles = StyleSheet.create({
 	},
 	toggleTitle: {
 		fontSize: 16,
-		fontFamily: "Figtree-SemiBold",
+		...fonts.semiBold,
 		color: "#333",
 		marginBottom: 4,
 	},
 	toggleSubtitle: {
 		fontSize: 14,
-		fontFamily: "Figtree-Regular",
+		...fonts.regular,
 		color: "#666",
 		lineHeight: 20,
 		maxWidth: "90%",
@@ -218,13 +219,13 @@ const styles = StyleSheet.create({
 	},
 	title: {
 		fontSize: 16,
-		fontFamily: "Figtree-SemiBold",
+		...fonts.semiBold,
 		color: "#333",
 		marginBottom: 4,
 	},
 	text: {
 		fontSize: 14,
-		fontFamily: "Figtree-Regular",
+		...fonts.regular,
 		color: "#666",
 		lineHeight: 20,
 	},
@@ -238,8 +239,8 @@ const styles = StyleSheet.create({
 		borderColor: "#EFF4FF",
 	},
 	tipTitle: {
-		fontFamily: "Figtree-SemiBold",
-		color: "#1a1a1a",
+		...fonts.semiBold,
+		color: "#222",
 		fontSize: 15,
 		marginBottom: 6,
 	},
@@ -247,6 +248,6 @@ const styles = StyleSheet.create({
 		color: "#4a5568",
 		fontSize: 14,
 		lineHeight: 20,
-		fontFamily: "Figtree-Regular",
+		...fonts.regular,
 	},
 });

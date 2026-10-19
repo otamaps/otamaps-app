@@ -21,6 +21,7 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { fonts } from "@/constants/typography";
 
 const EXTRACTION_PROMPT = `You are extracting structured data from a Finnish upper-secondary school's "ruokailuvuorot" (lunch shift) schedule. This document is a grid of weekday x time slot x lunch shift (vuoro), where each cell lists the Wilma course codes of the courses whose students eat lunch during that slot.
 
@@ -136,8 +137,13 @@ export default function LunchShiftAdminScreen() {
   if (loading) {
     return (
       <SafeAreaView style={[styles.center, { backgroundColor: background }]}>
-        <Stack.Screen options={{ title: "Ruokailuvuorojen hallinta" }} />
-        <ActivityIndicator size="large" color="#4A89EE" />
+        <Stack.Screen
+        options={{
+          title: "Ruokailuvuorojen hallinta",
+          headerStyle: { backgroundColor: background },
+        }}
+      />
+        <ActivityIndicator size="large" color="#3478F5" />
       </SafeAreaView>
     );
   }
@@ -145,7 +151,12 @@ export default function LunchShiftAdminScreen() {
   if (!authorized) {
     return (
       <SafeAreaView style={[styles.center, { backgroundColor: background }]}>
-        <Stack.Screen options={{ title: "Ruokailuvuorojen hallinta" }} />
+        <Stack.Screen
+        options={{
+          title: "Ruokailuvuorojen hallinta",
+          headerStyle: { backgroundColor: background },
+        }}
+      />
         <Text style={[styles.title, { color: text }]}>Ei käyttöoikeutta</Text>
         <Text style={[styles.centeredText, { color: muted }]}>
           Tämä näkymä on vain tietokannassa määritetyille ylläpitäjille.
@@ -156,7 +167,12 @@ export default function LunchShiftAdminScreen() {
 
   return (
     <SafeAreaView style={[styles.safeArea, { backgroundColor: background }]}>
-      <Stack.Screen options={{ title: "Ruokailuvuorojen hallinta" }} />
+      <Stack.Screen
+        options={{
+          title: "Ruokailuvuorojen hallinta",
+          headerStyle: { backgroundColor: background },
+        }}
+      />
       <ScrollView
         contentContainerStyle={styles.content}
         refreshControl={
@@ -202,7 +218,7 @@ export default function LunchShiftAdminScreen() {
               pressed && { opacity: 0.78 },
             ]}
           >
-            <Text style={[styles.submitText, { color: isDark ? "#51A2FF" : "#276CE5" }]}>
+            <Text style={[styles.submitText, { color: isDark ? "#51A2FF" : "#3478F5" }]}>
               Kopioi kehote
             </Text>
           </Pressable>
@@ -238,7 +254,7 @@ export default function LunchShiftAdminScreen() {
               pressed && { opacity: 0.78 },
             ]}
           >
-            <Text style={[styles.submitText, { color: isDark ? "#51A2FF" : "#276CE5" }]}>
+            <Text style={[styles.submitText, { color: isDark ? "#51A2FF" : "#3478F5" }]}>
               Tarkista
             </Text>
           </Pressable>
@@ -285,10 +301,10 @@ const styles = StyleSheet.create({
   centeredText: { marginTop: 10, textAlign: "center", fontSize: 15, lineHeight: 22 },
   content: { padding: 16, paddingBottom: 40, gap: 14 },
   card: { borderRadius: 14, padding: 18 },
-  eyebrow: { fontSize: 12, fontFamily: "Figtree-SemiBold", letterSpacing: 1.1 },
-  title: { fontSize: 20, fontFamily: "Figtree-SemiBold" },
+  eyebrow: { fontSize: 12, ...fonts.semiBold, letterSpacing: 1.1 },
+  title: { fontSize: 20, ...fonts.semiBold },
   description: { marginTop: 6, fontSize: 14, lineHeight: 20 },
-  statusText: { marginTop: 10, fontSize: 22, fontFamily: "Figtree-SemiBold" },
+  statusText: { marginTop: 10, fontSize: 22, ...fonts.semiBold },
   meta: { marginTop: 3, fontSize: 13 },
   jsonInput: {
     marginTop: 12,
@@ -306,10 +322,10 @@ const styles = StyleSheet.create({
     height: 50,
     marginTop: 14,
     borderRadius: 10,
-    backgroundColor: "#276CE5",
+    backgroundColor: "#3478F5",
     alignItems: "center",
     justifyContent: "center",
   },
-  submitText: { color: "#FFFFFF", fontSize: 16, fontFamily: "Figtree-SemiBold" },
+  submitText: { color: "#FFFFFF", fontSize: 16, ...fonts.semiBold },
   disabled: { opacity: 0.4 },
 });

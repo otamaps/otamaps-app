@@ -18,6 +18,7 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { fonts } from "@/constants/typography";
 
 export default function Login() {
   const [loading, setLoading] = useState(false);
@@ -48,7 +49,7 @@ export default function Login() {
       <StatusBar style="dark" />
       <SafeAreaView style={styles.container}>
         <Pressable style={styles.backButton} onPress={() => router.back()}>
-          <Ionicons name="chevron-back" size={23} color="#344054" />
+          <Ionicons name="chevron-back" size={23} color="#222" />
           <Text style={styles.backText}>Takaisin</Text>
         </Pressable>
 
@@ -75,10 +76,10 @@ export default function Login() {
               disabled={loading}
             >
               {loading ? (
-                <ActivityIndicator color="#344054" />
+                <ActivityIndicator color="#222" />
               ) : (
                 <>
-                  <Ionicons name="logo-google" size={19} color="#344054" />
+                  <Ionicons name="logo-google" size={19} color="#222" />
                   <Text style={styles.optionButtonText}>Jatka Googlella</Text>
                 </>
               )}
@@ -93,7 +94,7 @@ export default function Login() {
             onPress={() => router.push("/welcome/emailLogin" as never)}
             disabled={loading}
           >
-            <Ionicons name="mail-outline" size={20} color="#344054" />
+            <Ionicons name="mail-outline" size={20} color="#222" />
             <Text style={styles.optionButtonText}>Sähköposti ja salasana</Text>
           </Pressable>
         </View>
@@ -134,8 +135,8 @@ const styles = StyleSheet.create({
     minHeight: 44,
   },
   backText: {
-    color: "#344054",
-    fontFamily: "Figtree-Medium",
+    color: "#222",
+    ...fonts.medium,
     fontSize: 14,
   },
   content: {
@@ -148,14 +149,14 @@ const styles = StyleSheet.create({
   logo: { alignSelf: "center", height: 76, width: 220 },
   title: {
     color: "#101828",
-    fontFamily: "Figtree-SemiBold",
+    ...fonts.semiBold,
     fontSize: 25,
     marginTop: 18,
     textAlign: "center",
   },
   subtitle: {
-    color: "#667085",
-    fontFamily: "Figtree-Regular",
+    color: "#666",
+    ...fonts.regular,
     fontSize: 14,
     lineHeight: 21,
     marginBottom: 28,
@@ -175,13 +176,13 @@ const styles = StyleSheet.create({
   },
   optionButtonPressed: { backgroundColor: "#F9FAFB" },
   optionButtonText: {
-    color: "#344054",
-    fontFamily: "Figtree-SemiBold",
+    color: "#222",
+    ...fonts.semiBold,
     fontSize: 15,
   },
   legal: {
     color: "#98A2B3",
-    fontFamily: "Figtree-Regular",
+    ...fonts.regular,
     fontSize: 12,
     lineHeight: 18,
     paddingBottom: 8,

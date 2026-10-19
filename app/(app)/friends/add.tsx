@@ -1,8 +1,10 @@
+import { SegmentedControl, useNativeHeader, useSelectorSwipe } from "@/components/ui";
 import { getUser } from "@/lib/getUserHandle";
 import { supabase } from "@/lib/supabase";
 import { MaterialIcons } from "@expo/vector-icons";
-import { Stack, useLocalSearchParams, useRouter } from "expo-router";
+import { Stack, useLocalSearchParams } from "expo-router";
 import React, { useEffect, useState } from "react";
+import { GestureDetector } from "react-native-gesture-handler";
 import {
   ActivityIndicator,
   FlatList,
@@ -15,6 +17,7 @@ import {
   useColorScheme,
   View,
 } from "react-native";
+import { fonts } from "@/constants/typography";
 
 type FriendUser = {
   id: string;
@@ -43,7 +46,6 @@ const AddFriendScreen = () => {
   const [isLoadingRequests, setIsLoadingRequests] = useState(true);
 
   const isDark = useColorScheme() === "dark";
-  const router = useRouter();
 
   useEffect(() => {
     const fetchUser = async () => {
@@ -195,79 +197,56 @@ const AddFriendScreen = () => {
       );
   };
 
+  // Compact, not large: there is no scroll view at the root for a large
+  // title to collapse against. "flat" is the white/near-black this page
+  // already uses, so the bar blends into it.
+  const header = useNativeHeader({
+    // Back by swiping only from the first option; elsewhere a sideways swipe
+    // changes the option.
+    swipeBack: activeTab === "add",
+    title: "Kaverit",
+    background: "flat",
+    large: false,
+  });
+
+  const tabOptions = [
+    ["add", "Lisää kaveri"],
+    [
+      "requests",
+      requesters.length > 0
+        ? `Kaveripyynnöt (${requesters.length})`
+        : "Kaveripyynnöt",
+    ],
+  ] as const;
+  const swipe = useSelectorSwipe(tabOptions, activeTab, setActiveTab);
+
   return (
+    <GestureDetector gesture={swipe}>
     <KeyboardAvoidingView
       style={[styles.container, isDark && { backgroundColor: "#18191B" }]}
       behavior={Platform.OS === "ios" ? "padding" : "height"}
       keyboardVerticalOffset={100}
     >
-      <Stack.Screen
-        options={{
-          title: "Kaverit",
-          headerStyle: { backgroundColor: isDark ? "#18191B" : "#fff" },
-          headerTitleStyle: { color: isDark ? "#fff" : "#000" },
-          headerLeft: () => (
-            <Pressable onPress={() => router.back()}>
-              <MaterialIcons
-                name="arrow-back"
-                size={24}
-                style={{ marginRight: 8 }}
-                color={isDark ? "#fff" : "#000"}
-              />
-            </Pressable>
-          ),
-        }}
+      <Stack.Screen options={header} />
+
+      {/* The app's selector: the system segmented control, under the bar. */}
+      <SegmentedControl
+        value={activeTab}
+        onChange={setActiveTab}
+        options={tabOptions}
       />
 
-      <View
-        style={[
-          styles.tabBar,
-          isDark && { borderBottomColor: "#404040", backgroundColor: "#18191B" },
-        ]}
-      >
-        <Pressable
-          style={[styles.tab, activeTab === "add" && styles.activeTab]}
-          onPress={() => setActiveTab("add")}
-        >
-          <Text
-            style={[
-              styles.tabText,
-              isDark && { color: "#a1a1a1" },
-              activeTab === "add" && styles.activeTabText,
-            ]}
-          >
-            Lisää kaveri
-          </Text>
-        </Pressable>
-        <Pressable
-          style={[styles.tab, activeTab === "requests" && styles.activeTab]}
-          onPress={() => setActiveTab("requests")}
-        >
-          <View style={{ flexDirection: "row", alignItems: "center" }}>
-            <Text
-              style={[
-                styles.tabText,
-                isDark && { color: "#a1a1a1" },
-                activeTab === "requests" && styles.activeTabText,
-              ]}
-            >
-              Kaveripyynnöt
-            </Text>
-            {requesters.length > 0 && (
-              <View style={styles.badge}>
-                <Text style={styles.badgeText}>{requesters.length}</Text>
-              </View>
-            )}
-          </View>
-        </Pressable>
-      </View>
-
       {activeTab === "add" && (
-        <View style={[styles.content, isDark && { backgroundColor: "#18191B" }]}>
+        <View
+          style={[
+            styles.content,
+            isDark && { backgroundColor: "#18191B" },
+          ]}
+        >
           <Text style={[styles.title, isDark && { color: "#fff" }]}>
             Anna kaverisi koodi
           </Text>
-          <Text style={[styles.subtitle, isDark && { color: "#a1a1a1" }]}>
+          <Text style={[styles.subtitle, isDark && { color: "#AAA" }]}>
             Kysy ystävältäsi heidän 6-numeroinen koodi
           </Text>
 
@@ -292,11 +271,11 @@ const AddFriendScreen = () => {
                 }
               }}
               placeholder="123456"
-              placeholderTextColor="#999"
+              placeholderTextColor="#aaa"
               keyboardType="number-pad"
               maxLength={6}
               autoFocus
-              selectionColor="#4A89EE"
+              selectionColor="#3478F5"
             />
           </View>
 
@@ -310,7 +289,7 @@ const AddFriendScreen = () => {
                 style={[
                   styles.hintText,
                   { marginTop: 6 },
-                  isDark && { color: "#a1a1a1" },
+                  isDark && { color: "#AAA" },
                 ]}
               >
                 Tarkista koodi ja kokeile uudelleen
@@ -326,14 +305,14 @@ const AddFriendScreen = () => {
                 <MaterialIcons
                   name="person"
                   size={48}
-                  color={isDark ? "#fff" : "#4A89EE"}
+                  color={isDark ? "#fff" : "#3478F5"}
                 />
                 <Text style={[styles.resultText, isDark && { color: "#fff" }]}>
                   {friend.name}
                 </Text>
                 {friend.class && (
                   <Text
-                    style={[styles.hintText, isDark && { color: "#a1a1a1" }]}
+                    style={[styles.hintText, isDark && { color: "#AAA" }]}
                   >
                     {friend.class}
                   </Text>
@@ -378,7 +357,7 @@ const AddFriendScreen = () => {
                 <Text
                   style={[
                     styles.resultText,
-                    { fontSize: 24, fontFamily: "Figtree-SemiBold" },
+                    { fontSize: 24, ...fonts.semiBold },
                     isDark && { color: "#fff" },
                   ]}
                 >
@@ -398,7 +377,7 @@ const AddFriendScreen = () => {
         >
           {isLoadingRequests ? (
             <View style={styles.noRequestsContainer}>
-              <ActivityIndicator size="large" color="#4A89EE" />
+              <ActivityIndicator size="large" color="#3478F5" />
             </View>
           ) : requesters.length === 0 ? (
             <View style={styles.noRequestsContainer}>
@@ -408,7 +387,7 @@ const AddFriendScreen = () => {
                 Ei kaveripyyntöjä
               </Text>
               <Text
-                style={[styles.noRequestsHint, isDark && { color: "#a1a1a1" }]}
+                style={[styles.noRequestsHint, isDark && { color: "#AAA" }]}
               >
                 Jaa koodisi ystävillesi
               </Text>
@@ -474,6 +453,7 @@ const AddFriendScreen = () => {
         </View>
       )}
     </KeyboardAvoidingView>
+    </GestureDetector>
   );
 };
 
@@ -481,44 +461,6 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: "#fff",
-  },
-  tabBar: {
-    flexDirection: "row",
-    borderBottomWidth: 1,
-    borderBottomColor: "#e5e5e5",
-  },
-  tab: {
-    flex: 1,
-    paddingVertical: 12,
-    alignItems: "center",
-  },
-  activeTab: {
-    borderBottomWidth: 2,
-    borderBottomColor: "#4A89EE",
-  },
-  tabText: {
-    fontSize: 16,
-    fontFamily: "Figtree-Medium",
-    color: "#666",
-  },
-  activeTabText: {
-    color: "#4A89EE",
-    fontFamily: "Figtree-SemiBold",
-  },
-  badge: {
-    backgroundColor: "red",
-    borderRadius: 10,
-    minWidth: 18,
-    height: 18,
-    alignItems: "center",
-    justifyContent: "center",
-    marginLeft: 6,
-    paddingHorizontal: 4,
-  },
-  badgeText: {
-    color: "#fff",
-    fontSize: 11,
-    fontFamily: "Figtree-SemiBold",
   },
   content: {
     flex: 1,
@@ -532,8 +474,8 @@ const styles = StyleSheet.create({
   },
   title: {
     fontSize: 24,
-    fontFamily: "Figtree-SemiBold",
-    color: "#1a1a1a",
+    ...fonts.semiBold,
+    color: "#222",
     marginBottom: 8,
     textAlign: "center",
   },
@@ -557,7 +499,7 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     paddingHorizontal: 16,
     fontSize: 24,
-    fontFamily: "Figtree-Medium",
+    ...fonts.medium,
     backgroundColor: "#f8f9fa",
     textAlign: "center",
     letterSpacing: 3,
@@ -568,7 +510,7 @@ const styles = StyleSheet.create({
   },
   resultText: {
     fontSize: 18,
-    fontFamily: "Figtree-SemiBold",
+    ...fonts.semiBold,
     color: "#333",
     marginTop: 16,
     textAlign: "center",
@@ -579,7 +521,7 @@ const styles = StyleSheet.create({
     textAlign: "center",
   },
   addFriendButton: {
-    backgroundColor: "#4A89EE",
+    backgroundColor: "#3478F5",
     padding: 12,
     borderRadius: 12,
     marginTop: 24,
@@ -594,7 +536,7 @@ const styles = StyleSheet.create({
   },
   addFriendText: {
     fontSize: 16,
-    fontFamily: "Figtree-SemiBold",
+    ...fonts.semiBold,
     color: "#fff",
     textAlign: "center",
   },
@@ -615,7 +557,7 @@ const styles = StyleSheet.create({
   },
   requestName: {
     fontSize: 20,
-    fontFamily: "Figtree-SemiBold",
+    ...fonts.semiBold,
     color: "#333",
     marginBottom: 4,
   },
@@ -630,7 +572,7 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
   },
   acceptButton: {
-    backgroundColor: "#4a89ee",
+    backgroundColor: "#3478F5",
     padding: 12,
     borderRadius: 12,
     alignItems: "center",
@@ -655,7 +597,7 @@ const styles = StyleSheet.create({
   },
   noRequestsText: {
     fontSize: 22,
-    fontFamily: "Figtree-SemiBold",
+    ...fonts.semiBold,
     color: "#444",
     marginBottom: 12,
   },

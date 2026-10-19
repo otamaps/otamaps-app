@@ -2,6 +2,7 @@ import { supabase } from "@/lib/supabase";
 import { completePendingLegacyLink } from "@/lib/wilma/authBroker";
 import { Ionicons } from "@expo/vector-icons";
 import { router } from "expo-router";
+import { StatusBar } from "expo-status-bar";
 import React, { useState } from "react";
 import {
   ActivityIndicator,
@@ -16,6 +17,7 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { fonts } from "@/constants/typography";
 
 export default function EmailLogin() {
   const [email, setEmail] = useState("");
@@ -49,6 +51,11 @@ export default function EmailLogin() {
 
   return (
     <SafeAreaView style={styles.safeArea}>
+      {/* Always light-themed (no dark styling on this screen), so the
+          status bar stays dark-content even in system dark mode — otherwise
+          the global reactive one would put white icons over this screen's
+          white background. */}
+      <StatusBar style="dark" />
       <KeyboardAvoidingView
         style={styles.flex}
         behavior={Platform.OS === "ios" ? "padding" : "height"}
@@ -58,7 +65,7 @@ export default function EmailLogin() {
           keyboardShouldPersistTaps="handled"
         >
           <Pressable style={styles.backButton} onPress={() => router.back()}>
-            <Ionicons name="chevron-back" size={23} color="#344054" />
+            <Ionicons name="chevron-back" size={23} color="#222" />
             <Text style={styles.backText}>Takaisin</Text>
           </Pressable>
 
@@ -133,8 +140,8 @@ const styles = StyleSheet.create({
     minHeight: 44,
   },
   backText: {
-    color: "#344054",
-    fontFamily: "Figtree-Medium",
+    color: "#222",
+    ...fonts.medium,
     fontSize: 14,
   },
   form: {
@@ -146,13 +153,13 @@ const styles = StyleSheet.create({
   },
   title: {
     color: "#101828",
-    fontFamily: "Figtree-SemiBold",
+    ...fonts.semiBold,
     fontSize: 25,
     textAlign: "center",
   },
   subtitle: {
-    color: "#667085",
-    fontFamily: "Figtree-Regular",
+    color: "#666",
+    ...fonts.regular,
     fontSize: 14,
     lineHeight: 20,
     marginBottom: 28,
@@ -160,8 +167,8 @@ const styles = StyleSheet.create({
     textAlign: "center",
   },
   label: {
-    color: "#344054",
-    fontFamily: "Figtree-Medium",
+    color: "#222",
+    ...fonts.medium,
     fontSize: 14,
     marginBottom: 7,
   },
@@ -171,7 +178,7 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     borderWidth: 1,
     color: "#101828",
-    fontFamily: "Figtree-Regular",
+    ...fonts.regular,
     fontSize: 16,
     marginBottom: 16,
     minHeight: 50,
@@ -190,7 +197,7 @@ const styles = StyleSheet.create({
   buttonDisabled: { opacity: 0.55 },
   buttonText: {
     color: "#FFFFFF",
-    fontFamily: "Figtree-SemiBold",
+    ...fonts.semiBold,
     fontSize: 16,
   },
 });

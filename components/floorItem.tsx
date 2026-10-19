@@ -1,6 +1,7 @@
 import { Floor } from "@/types";
 import React from "react";
 import { Image, Pressable, StyleSheet, Text, View } from "react-native";
+import { fonts } from "@/constants/typography";
 
 type Props = {
   item: Floor;
@@ -51,11 +52,11 @@ const styles = StyleSheet.create({
   },
   name: {
     fontSize: 16,
-    fontWeight: "normal",
+    ...fonts.regular,
   },
   address: {
     fontSize: 14,
-    color: "#808080",
+    color: "#888",
     marginTop: 4,
   },
 });

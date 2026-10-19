@@ -15,6 +15,7 @@ import { openExternalUrl } from "@/lib/openExternalUrl";
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
 import { useRouter } from "expo-router";
+import { StatusBar } from "expo-status-bar";
 import React, { useEffect, useState } from "react";
 import {
   ActivityIndicator,
@@ -31,6 +32,7 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { fonts } from "@/constants/typography";
 
 export default function WelcomeScreen() {
   const router = useRouter();
@@ -147,6 +149,11 @@ export default function WelcomeScreen() {
 
   return (
     <SafeAreaView style={styles.safeArea} edges={["bottom"]}>
+      {/* This screen is always light-themed (hero image + white gradient),
+          so the status bar stays dark-content even in system dark mode —
+          otherwise the global reactive one would put white icons over this
+          screen's white background. */}
+      <StatusBar style="dark" />
       <KeyboardAvoidingView
         style={styles.flex}
         behavior={Platform.OS === "ios" ? "padding" : undefined}
@@ -255,10 +262,10 @@ export default function WelcomeScreen() {
                 onPress={() => void handleGoogleSignIn()}
               >
                 {googleLoading ? (
-                  <ActivityIndicator color="#344054" />
+                  <ActivityIndicator color="#222" />
                 ) : (
                   <>
-                    <Ionicons name="logo-google" size={19} color="#344054" />
+                    <Ionicons name="logo-google" size={19} color="#222" />
                     <Text style={styles.secondaryButtonText}>Jatka Googlella</Text>
                   </>
                 )}
@@ -323,7 +330,7 @@ const styles = StyleSheet.create({
   heroContent: { alignItems: "center" },
   welcome: {
     color: "#475467",
-    fontFamily: "Figtree-Medium",
+    ...fonts.medium,
     fontSize: 18,
     letterSpacing: 0.2,
   },
@@ -338,13 +345,13 @@ const styles = StyleSheet.create({
   },
   title: {
     color: "#101828",
-    fontFamily: "Figtree-SemiBold",
+    ...fonts.semiBold,
     fontSize: 25,
     textAlign: "center",
   },
   subtitle: {
-    color: "#667085",
-    fontFamily: "Figtree-Regular",
+    color: "#666",
+    ...fonts.regular,
     fontSize: 14,
     lineHeight: 20,
     marginTop: 5,
@@ -352,8 +359,8 @@ const styles = StyleSheet.create({
     textAlign: "center",
   },
   label: {
-    color: "#344054",
-    fontFamily: "Figtree-Medium",
+    color: "#222",
+    ...fonts.medium,
     fontSize: 14,
     marginBottom: 7,
   },
@@ -363,7 +370,7 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     borderWidth: 1,
     color: "#101828",
-    fontFamily: "Figtree-Regular",
+    ...fonts.regular,
     fontSize: 16,
     marginBottom: 16,
     minHeight: 50,
@@ -372,7 +379,7 @@ const styles = StyleSheet.create({
   },
   error: {
     color: "#B42318",
-    fontFamily: "Figtree-Regular",
+    ...fonts.regular,
     fontSize: 14,
     lineHeight: 20,
     marginBottom: 12,
@@ -386,7 +393,7 @@ const styles = StyleSheet.create({
   },
   primaryButtonText: {
     color: "#FFFFFF",
-    fontFamily: "Figtree-SemiBold",
+    ...fonts.semiBold,
     fontSize: 16,
   },
   dividerRow: {
@@ -397,7 +404,7 @@ const styles = StyleSheet.create({
   divider: { backgroundColor: "#EAECF0", flex: 1, height: 1 },
   dividerText: {
     color: "#98A2B3",
-    fontFamily: "Figtree-Regular",
+    ...fonts.regular,
     fontSize: 12,
     marginHorizontal: 12,
   },
@@ -413,20 +420,20 @@ const styles = StyleSheet.create({
   },
   secondaryButtonPressed: { backgroundColor: "#F9FAFB" },
   secondaryButtonText: {
-    color: "#344054",
-    fontFamily: "Figtree-SemiBold",
+    color: "#222",
+    ...fonts.semiBold,
     fontSize: 15,
   },
   emailButton: { alignItems: "center", paddingVertical: 15 },
   emailButtonPressed: { opacity: 0.6 },
   emailButtonText: {
     color: "#3478F5",
-    fontFamily: "Figtree-Medium",
+    ...fonts.medium,
     fontSize: 14,
   },
   credentialNotice: {
-    color: "#667085",
-    fontFamily: "Figtree-Regular",
+    color: "#666",
+    ...fonts.regular,
     fontSize: 12,
     lineHeight: 18,
     marginTop: 8,
@@ -434,7 +441,7 @@ const styles = StyleSheet.create({
   },
   legal: {
     color: "#98A2B3",
-    fontFamily: "Figtree-Regular",
+    ...fonts.regular,
     fontSize: 12,
     lineHeight: 18,
     marginTop: 14,

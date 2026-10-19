@@ -1,5 +1,6 @@
 import { PlatformSymbol } from "@/components/PlatformSymbol";
 import LessonTitleRow from "@/components/schedule/LessonTitleRow";
+import { LunchPill } from "@/components/schedule/LunchPill";
 import {
   addMinutesClock,
   clockMinutes,
@@ -13,6 +14,7 @@ import {
   Text,
   View,
 } from "react-native";
+import { fonts } from "@/constants/typography";
 
 export type DayScheduleEntry = {
   id: string;
@@ -45,6 +47,8 @@ type Props = {
   isDark: boolean;
   /** Set to false when `entries` belong to a future day, so nothing is marked past/current. */
   isToday?: boolean;
+  /** Banner above the entries, for example when they come from an older week. */
+  noticeText?: string | null;
 };
 
 /**
@@ -62,6 +66,7 @@ export default function DayScheduleSection({
   onRetry,
   isDark,
   isToday = true,
+  noticeText,
 }: Props) {
   const [now, setNow] = useState(currentClock);
   useEffect(() => {
@@ -84,7 +89,7 @@ export default function DayScheduleSection({
 
       {loading ? (
         <View style={[styles.state, isDark && styles.surfaceDark]}>
-          <ActivityIndicator color="#276CE5" />
+          <ActivityIndicator color="#3478F5" />
           <Text style={[styles.stateText, isDark && styles.textMutedDark]}>
             Ladataan lukujärjestystä…
           </Text>
@@ -112,6 +117,21 @@ export default function DayScheduleSection({
           <Text style={[styles.dayTitle, isDark && styles.textPrimaryDark]}>
             {dayLabel}
           </Text>
+          {!!noticeText && (
+            <View style={[styles.notice, isDark && styles.noticeDark]}>
+              <PlatformSymbol
+                ios="clock.arrow.circlepath"
+                android="history"
+                size={14}
+                tintColor={isDark ? "#FBBF24" : "#B45309"}
+              />
+              <Text
+                style={[styles.noticeText, isDark && styles.noticeTextDark]}
+              >
+                {noticeText}
+              </Text>
+            </View>
+          )}
           {entries.length ? (
             entries.map((entry, i) => {
               const isPast = isToday && entry.end <= now;
@@ -168,11 +188,11 @@ export default function DayScheduleSection({
                       isDark={isDark}
                       numberOfLines={2}
                       titleStyle={[
-                        entry.isFreeSlot
+                        entry.isFreeSlot && !isCurrent
                           ? styles.freeSlotTitle
                           : styles.lessonTitle,
                         isDark &&
-                          (entry.isFreeSlot
+                          (entry.isFreeSlot && !isCurrent
                             ? styles.freeSlotTitleDark
                             : styles.textPrimaryDark),
                       ]}
@@ -198,27 +218,11 @@ export default function DayScheduleSection({
                       </Text>
                     )}
                     {!!entry.lunch && (
-                      <View
-                        style={[
-                          styles.lunchChip,
-                          isDark && styles.lunchChipDark,
-                        ]}
-                      >
-                        <PlatformSymbol
-                          ios="fork.knife"
-                          android="restaurant"
-                          size={11}
-                          tintColor={isDark ? "#FBBF24" : "#B45309"}
-                        />
-                        <Text
-                          style={[
-                            styles.lunchChipText,
-                            isDark && styles.lunchChipTextDark,
-                          ]}
-                        >
-                          Lounas {entry.lunch.start}–{entry.lunch.end}
-                        </Text>
-                      </View>
+                      <LunchPill
+                        start={entry.lunch.start}
+                        end={entry.lunch.end}
+                        isDark={isDark}
+                      />
                     )}
                   </View>
                 </View>
@@ -246,13 +250,13 @@ export default function DayScheduleSection({
 const styles = StyleSheet.create({
   sectionHeader: { marginTop: 24, marginBottom: 12 },
   sectionTitle: {
-    color: "#202833",
-    fontFamily: "Figtree-SemiBold",
+    color: "#222",
+    ...fonts.semiBold,
     fontSize: 17,
   },
   sectionCaption: {
-    color: "#77818E",
-    fontFamily: "Figtree-Regular",
+    color: "#888",
+    ...fonts.regular,
     fontSize: 13,
     marginTop: 2,
   },
@@ -267,8 +271,8 @@ const styles = StyleSheet.create({
   },
   stateText: {
     flexShrink: 1,
-    color: "#68717D",
-    fontFamily: "Figtree-Regular",
+    color: "#666",
+    ...fonts.regular,
     fontSize: 14,
     textAlign: "center",
   },
@@ -279,11 +283,30 @@ const styles = StyleSheet.create({
     padding: 14,
   },
   dayTitle: {
-    color: "#202833",
-    fontFamily: "Figtree-SemiBold",
+    color: "#222",
+    ...fonts.semiBold,
     fontSize: 15,
     marginBottom: 8,
   },
+  notice: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 7,
+    backgroundColor: "#FEF3C7",
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    marginBottom: 10,
+  },
+  noticeDark: { backgroundColor: "#78350F55" },
+  noticeText: {
+    flex: 1,
+    color: "#B45309",
+    ...fonts.medium,
+    fontSize: 12,
+    lineHeight: 16,
+  },
+  noticeTextDark: { color: "#FBBF24" },
   lessonRow: { flexDirection: "row", paddingVertical: 7 },
   lessonRowWithLunch: { paddingVertical: 9 },
   freeSlotRow: {
@@ -298,55 +321,37 @@ const styles = StyleSheet.create({
   freeSlotSpaceAbove: { marginVertical: 8 },
   lessonTime: {
     width: 92,
-    color: "#68717D",
-    fontFamily: "Figtree-Medium",
+    color: "#666",
+    ...fonts.medium,
     fontSize: 13,
   },
-  lessonTimeCurrent: { color: "#276CE5", fontFamily: "Figtree-SemiBold" },
+  lessonTimeCurrent: { color: "#3478F5", ...fonts.semiBold },
   lessonDetails: { flex: 1 },
   lessonTitle: {
-    color: "#202833",
-    fontFamily: "Figtree-SemiBold",
+    color: "#222",
+    ...fonts.semiBold,
     fontSize: 14,
   },
   freeSlotTitle: {
-    color: "#8A929D",
-    fontFamily: "Figtree-SemiBold",
+    color: "#888",
+    ...fonts.semiBold,
     fontStyle: "italic",
     fontSize: 14,
   },
-  freeSlotTitleDark: { color: "#9CA3AF" },
+  freeSlotTitleDark: { color: "#AAA" },
   pastOpacity: { opacity: 0.5 },
   lessonSubtitle: {
-    color: "#68717D",
-    fontFamily: "Figtree-Regular",
+    color: "#666",
+    ...fonts.regular,
     fontSize: 13,
     marginTop: 1,
   },
   lessonDetail: {
-    color: "#8A929D",
-    fontFamily: "Figtree-Regular",
+    color: "#888",
+    ...fonts.regular,
     fontSize: 12,
     marginTop: 3,
   },
-  lunchChip: {
-    flexDirection: "row",
-    alignItems: "center",
-    alignSelf: "flex-start",
-    gap: 5,
-    backgroundColor: "#FEF3C7",
-    borderRadius: 7,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    marginTop: 5,
-  },
-  lunchChipDark: { backgroundColor: "#78350F55" },
-  lunchChipText: {
-    color: "#B45309",
-    fontFamily: "Figtree-SemiBold",
-    fontSize: 12,
-  },
-  lunchChipTextDark: { color: "#FBBF24" },
   emptyRow: {
     flexDirection: "row",
     alignItems: "center",
@@ -354,7 +359,7 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
   },
   textPrimaryDark: { color: "#F5F7FA" },
-  textMutedDark: { color: "#ABB3BE" },
+  textMutedDark: { color: "#AAA" },
   surfaceDark: { backgroundColor: "#232427" },
   borderDark: { borderColor: "#3A3D42" },
 });
