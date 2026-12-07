@@ -252,3 +252,135 @@ export const handleRemoveFriend = async (friendId: string) => {
     throw removeError;
   }
 };
+
+/** A person found by friend code, or one who has sent this user a request. */
+export type FriendCandidate = {
+  id: string;
+  name?: string;
+  class?: string;
+  color?: string;
+  code?: string;
+};
+
+/** How the signed-in user already stands with a person found by code. */
+export type FriendCodeRelation = "self" | "none" | "request" | "friends";
+
+async function requireUserId(): Promise<string> {
+  const user = await getUser();
+  if (!user?.id) throw new Error("Käyttäjä ei ole kirjautunut sisään.");
+  return user.id;
+}
+
+/** The `or` filter matching a relation between two people in either direction. */
+function eitherDirection(a: string, b: string): string {
+  return `and(subject.eq.${a},object.eq.${b}),and(subject.eq.${b},object.eq.${a})`;
+}
+
+/**
+ * The people who have sent the signed-in user a friend request. Throws on a
+ * failed read, so the screen can tell "no requests" from "could not load".
+ */
+export const fetchIncomingRequesters = async (): Promise<FriendCandidate[]> => {
+  const userId = await requireUserId();
+
+  const { data: requests, error: requestsError } = await supabase
+    .from("relations")
+    .select("subject")
+    .eq("status", "request")
+    .eq("object", userId);
+  if (requestsError) throw requestsError;
+
+  const ids = Array.from(new Set((requests ?? []).map((row) => row.subject)));
+  if (ids.length === 0) return [];
+
+  const { data: users, error: usersError } = await supabase
+    .from("users_public")
+    .select("*")
+    .in("id", ids)
+    .returns<FriendCandidate[]>();
+  if (usersError) throw usersError;
+  return users ?? [];
+};
+
+/**
+ * Looks a person up by their six-digit friend code. `null` when no one has
+ * the code, or when that person has blocked the signed-in user, which is
+ * deliberately indistinguishable from not found. Throws on a failed read.
+ */
+export const findUserByFriendCode = async (
+  code: string,
+): Promise<{ user: FriendCandidate; relation: FriendCodeRelation } | null> => {
+  const userId = await requireUserId();
+
+  const { data: found, error: findError } = await supabase
+    .from("users_public")
+    .select("*")
+    .eq("code", code)
+    .maybeSingle<FriendCandidate>();
+  if (findError) throw findError;
+  if (!found) return null;
+  if (found.id === userId) return { user: found, relation: "self" };
+
+  const { data: relations, error: relationsError } = await supabase
+    .from("relations")
+    .select("subject,object,status")
+    .or(eitherDirection(userId, found.id));
+  if (relationsError) throw relationsError;
+
+  const rows = relations ?? [];
+  if (rows.some((row) => row.status === "blocked" && row.subject === found.id)) {
+    return null;
+  }
+  const relation: FriendCodeRelation = rows.some((row) => row.status === "friends")
+    ? "friends"
+    : rows.some((row) => row.status === "request")
+      ? "request"
+      : "none";
+  return { user: found, relation };
+};
+
+/**
+ * Sends a friend request. Does nothing when the two already have a relation
+ * of any kind, as before; the database decides whether the insert is allowed.
+ *
+ * Returns whether a request was actually sent. A relation the search did not
+ * show (this user has blocked the other) also stops the send, and the screen
+ * must not then claim "Pyydetty".
+ */
+export const sendFriendRequest = async (friendId: string): Promise<boolean> => {
+  const userId = await requireUserId();
+  if (friendId === userId) return false;
+
+  const { data: relations, error: relationsError } = await supabase
+    .from("relations")
+    .select("status")
+    .or(eitherDirection(userId, friendId));
+  if (relationsError) throw relationsError;
+  if (relations && relations.length > 0) return false;
+
+  const { error } = await supabase.from("relations").insert({
+    subject: userId,
+    object: friendId,
+    status: "request",
+  });
+  if (error) throw error;
+  return true;
+};
+
+export const acceptFriendRequest = async (requesterId: string): Promise<void> => {
+  const userId = await requireUserId();
+  const { error } = await supabase
+    .from("relations")
+    .update({ status: "friends" })
+    .or(eitherDirection(userId, requesterId));
+  if (error) throw error;
+};
+
+export const rejectFriendRequest = async (requesterId: string): Promise<void> => {
+  const userId = await requireUserId();
+  const { error } = await supabase
+    .from("relations")
+    .delete()
+    .or(eitherDirection(userId, requesterId));
+  if (error) throw error;
+};

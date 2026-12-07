@@ -5,6 +5,7 @@ import {
 } from "@/components/sheets/sheetTheme";
 import { fetchOtaniemiMenu, OTANIEMI_MENU_URL } from "@/lib/canteenMenu";
 import type { CanteenDayMenu } from "@/lib/canteenMenuCore";
+import { isTransientNetworkError } from "@/lib/networkErrors";
 import { openExternalUrl } from "@/lib/openExternalUrl";
 import {
   CanteenReportError,
@@ -18,6 +19,7 @@ import {
   QueueStatus,
   recordCanteenQueueReport,
 } from "@/lib/queueService";
+import { reportHandledError } from "@/lib/sentry";
 import { MaterialIcons } from "@expo/vector-icons";
 import { BottomSheetModal, BottomSheetScrollView } from "@gorhom/bottom-sheet";
 import Slider from "@react-native-community/slider";
@@ -196,11 +198,18 @@ function reportErrorText(error: unknown, status: QueueStatus | null): string {
         return "Valittu jonotaso ei kelpaa. Yritä uudelleen.";
       case "unknown_area":
         return "Ruokalinjaston raportointi ei ole juuri nyt käytössä.";
-      default:
-        return error.message;
     }
   }
-  return error instanceof Error ? error.message : "Raportointi epäonnistui.";
+  // Anything else carries Supabase's or fetch's own English text, so it is
+  // not shown: offline that was "TypeError: Network request failed".
+  if (isTransientNetworkError(error)) return "Yhteys ei toimi. Yritä uudelleen.";
+  return "Raportointi epäonnistui.";
+}
+
+/** The rejections the database names are expected; anything else is a fault. */
+function isUnexpectedReportError(error: unknown): boolean {
+  if (error instanceof CanteenReportError && error.reason !== "unknown") return false;
+  return !isTransientNetworkError(error);
 }
 
 export default function CanteenStatusModal({
@@ -278,6 +287,9 @@ export default function CanteenStatusModal({
       await recordCanteenQueueReport(level, status);
       await onReported();
     } catch (error) {
+      if (isUnexpectedReportError(error)) {
+        reportHandledError(error, { area: "queue", operation: "record_report" });
+      }
       Alert.alert(
         "Raporttia ei voitu tallentaa",
         reportErrorText(error, status),
@@ -681,6 +693,7 @@ export default function CanteenStatusModal({
         )}
 
         <Pressable
+          accessibilityRole="link"
           onPress={() => void openExternalUrl(OTANIEMI_MENU_URL)}
           style={({ pressed }) => [
             styles.sourceButton,

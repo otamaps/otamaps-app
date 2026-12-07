@@ -15,6 +15,7 @@ import {
   WilmaMessage,
   WilmaMessageFolder,
 } from "@/lib/wilma/graphqlClient";
+import { wilmaPageErrorText } from "@/lib/wilma/wilmaErrors";
 import { formatLocalISO } from "@/lib/wilma/scheduleDates";
 import { scopeBarIn, SearchScopeBar } from "@/modules/search-scope-bar";
 import { Stack, useRouter } from "expo-router";
@@ -218,7 +219,7 @@ export default function MessagesScreen() {
       try {
         setMessages(await fetchMessages(folder, { forceRefresh: isRefresh }));
       } catch (e: unknown) {
-        setError(e instanceof Error ? e.message : "Lataus epäonnistui");
+        setError(wilmaPageErrorText(e, "Viestien lataus epäonnistui."));
       } finally {
         setLoading(false);
         setRefreshing(false);

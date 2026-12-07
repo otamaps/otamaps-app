@@ -5,7 +5,6 @@ import useBLEScanner, {
   LocalUserLocation,
 } from "@/components/functions/bleScanner";
 import GlobalSearch, { SEARCH_HEIGHT } from "@/components/globalSearch";
-import RoomItem from "@/components/hRoomItem";
 import { FloorStepper } from "@/components/map/FloorStepper";
 import {
   GlassSurface,
@@ -25,6 +24,7 @@ import RoomModalSheet, {
   RoomModalSheetMethods,
 } from "@/components/sheets/roomModalSheet";
 import { nativeListColors, sheetPalette } from "@/components/sheets/sheetTheme";
+import { StateView } from "@/components/ui";
 import { colors, DEFAULT_USER_COLOR } from "@/constants/theme";
 import { BLELocationService } from "@/lib/bleLocationService";
 import { getReadableLabelColor } from "@/lib/color";
@@ -36,6 +36,7 @@ import {
   handleRemoveFriend,
 } from "@/lib/friendsHandler";
 import { getUser } from "@/lib/getUserHandle";
+import { isTransientNetworkError } from "@/lib/networkErrors";
 import {
   formatElapsedSince,
   formatReportingWindow,
@@ -46,6 +47,8 @@ import {
 } from "@/lib/queueService";
 import { Room, useFeatureStore, useRoomStore } from "@/lib/roomService";
 import { supabase } from "@/lib/supabase";
+import { reportHandledError } from "@/lib/sentry";
+import { updateWidgetQueue } from "@/lib/widgetData";
 import {
   BottomSheetFlatList,
   BottomSheetModalProvider,
@@ -81,7 +84,6 @@ import React, {
   useState,
 } from "react";
 import {
-  ActivityIndicator,
   Pressable,
   StyleSheet,
   Text,
@@ -89,7 +91,7 @@ import {
   useColorScheme,
   View,
 } from "react-native";
-import { FlatList, GestureHandlerRootView } from "react-native-gesture-handler";
+import { GestureHandlerRootView } from "react-native-gesture-handler";
 import Animated, {
   useAnimatedReaction,
   useAnimatedStyle,
@@ -136,16 +138,6 @@ type myFeature = {
 // type CustomMapPressEvent = MapPressEvent & {
 //   features?: myFeature[];
 // };
-
-type RoomItemData = {
-  id: string;
-  name: string;
-  floor: number; // Change from string to number to match the database
-  capacity: number;
-  isAvailable: boolean;
-  isFavorite: boolean;
-  room_number: string;
-};
 
 type FriendWithLocation = Friend & {
   location: [number, number] | null; // [longitude, latitude]
@@ -394,8 +386,6 @@ export default function HomeScreen() {
         return new Date(b.lastSeen).getTime() - new Date(a.lastSeen).getTime();
       });
   }, [friends, searchQuery]);
-  const [selectedTab, setSelectedTab] = useState("people");
-  const [showFavoritesOnly, setShowFavoritesOnly] = useState(false);
   const [selectedFloor, setSelectedFloor] = useState<number>(1);
   const friendsWithLocations = friends as FriendWithLocation[];
   const [isDebugMode, setIsDebugMode] = useState(false);
@@ -533,9 +523,12 @@ export default function HomeScreen() {
   const fetchQueueStatus = useCallback(async () => {
     try {
       const statuses = await getQueueStatuses();
-      setQueueStatus(
-        statuses.find((status) => status.slug === "ruokalinjasto") ?? null,
-      );
+      const canteen =
+        statuses.find((status) => status.slug === "ruokalinjasto") ?? null;
+      setQueueStatus(canteen);
+      // The lunch widget cannot read the queue itself; it shows what the app
+      // last saw.
+      void updateWidgetQueue(canteen).catch(() => undefined);
     } catch (queueError) {
       console.warn("Unable to refresh queue status:", queueError);
     }
@@ -552,37 +545,13 @@ export default function HomeScreen() {
       void fetchQueueStatus();
     }, [fetchQueueStatus]),
   );
-  const { rooms, loading, error, fetchRooms } = useRoomStore();
+  const { rooms, fetchRooms } = useRoomStore();
   const {
     features,
     loading: featuresLoading,
     error: featuresError,
     fetchFeatures,
   } = useFeatureStore();
-  const [roomData, setRoomData] = useState<
-    (RoomItemData & { id: string; isFavorite: boolean })[]
-  >([]);
-
-  // Filter rooms by selected floor
-  const filteredRoomData = useMemo(() => {
-    const filtered = roomData.filter((room) => {
-      // Use the actual floor field from the database instead of parsing room number
-      return room.floor === selectedFloor;
-    });
-
-    // Debug logging
-    console.log(`🔍 Filtering rooms for floor ${selectedFloor}:`);
-    console.log(`  Total rooms: ${roomData.length}`);
-    console.log(`  Filtered rooms: ${filtered.length}`);
-    if (filtered.length > 0) {
-      console.log(
-        `  Sample filtered rooms:`,
-        filtered.slice(0, 3).map((r) => `${r.room_number} (floor ${r.floor})`),
-      );
-    }
-
-    return filtered;
-  }, [roomData, selectedFloor]);
   const [selectedRoomId, setSelectedRoomId] = useState<string | null>(null);
   const fetchRoomsRef = useRef(fetchRooms);
   const [friendId, setFriendId] = useState("");
@@ -593,10 +562,33 @@ export default function HomeScreen() {
 
   const [friendsLoading, setFriendsLoading] = useState(true);
 
+  // Set by a failed load and shown only while the list is empty, so a failed
+  // background refresh keeps the friends already on screen. Without it an
+  // empty list read "Kavereita ei löytynyt" when the load had in fact failed.
+  const [friendsError, setFriendsError] = useState(false);
+  // Reported once per run of failures: the 30-second refresh would otherwise
+  // send the same outage again and again.
+  const friendsFailingRef = useRef(false);
+
   const refreshFriends = useCallback(async () => {
-    const refreshedFriends = await getFriends(true);
-    setFriends(refreshedFriends);
+    try {
+      const refreshedFriends = await getFriends(true);
+      setFriends(refreshedFriends);
+      setFriendsError(false);
+      friendsFailingRef.current = false;
+    } catch (error) {
+      setFriendsError(true);
+      if (!friendsFailingRef.current && !isTransientNetworkError(error)) {
+        reportHandledError(error, { area: "friends", operation: "load_friends" });
+      }
+      friendsFailingRef.current = true;
+    }
   }, []);
+
+  const retryFriends = useCallback(() => {
+    setFriendsLoading(true);
+    void refreshFriends().finally(() => setFriendsLoading(false));
+  }, [refreshFriends]);
 
   useEffect(() => {
     const interval = setInterval(() => {
@@ -605,15 +597,6 @@ export default function HomeScreen() {
 
     return () => clearInterval(interval);
   }, [refreshFriends]);
-
-  const handleTabPress = (tab: string) => {
-    if (selectedTab === tab) {
-      setShowFavoritesOnly(!showFavoritesOnly);
-    } else {
-      setSelectedTab(tab);
-      setShowFavoritesOnly(false);
-    }
-  };
 
   useEffect(() => {
     fetchRoomsRef.current = fetchRooms;
@@ -636,45 +619,6 @@ export default function HomeScreen() {
       if (value !== null) setIsDebugMode(value === "true");
     });
   }, []);
-
-  useEffect(() => {
-    if (rooms.length > 0) {
-      // Transform Room[] to RoomItemData[]
-      const transformedRooms = rooms.map((room) => {
-        return {
-          id: room.id,
-          name: room.title || room.room_number,
-          floor: room.floor, // Use the actual floor field
-          capacity: room.seats || 0,
-          isAvailable: room.status !== "occupied",
-          isFavorite: false, // Default to false, this will be managed by local state
-          room_number: room.room_number,
-        };
-      });
-      setRoomData(transformedRooms);
-
-      // Debug logging to verify floor data
-      console.log("🏢 Room floor debug:");
-      console.log("Total rooms:", rooms.length);
-      console.log("Sample rooms with floors:");
-      rooms.slice(0, 5).forEach((room) => {
-        console.log(
-          `  ${room.room_number} -> floor ${room.floor} (from database)`,
-        );
-      });
-
-      const floorCounts = transformedRooms.reduce(
-        (acc, room) => {
-          acc[room.floor] = (acc[room.floor] || 0) + 1;
-          return acc;
-        },
-        {} as Record<number, number>,
-      );
-      console.log("Rooms per floor:", floorCounts);
-    } else {
-      setRoomData([]);
-    }
-  }, [rooms]);
 
   useEffect(() => {
     if (features.length > 0) {
@@ -711,9 +655,7 @@ export default function HomeScreen() {
     useCallback(() => {
       const loadFriends = async () => {
         try {
-          const data = await getFriends(true); // Force refresh
-          setFriends(data);
-          console.log("[HomeScreen] Friends refreshed on focus:", data);
+          await refreshFriends();
         } finally {
           // Only the very first fetch needs a loading state; later focuses
           // just refresh the already-visible list in place.
@@ -725,9 +667,11 @@ export default function HomeScreen() {
         setRequests(data);
         console.log("[HomeScreen] Requests refreshed on focus:", data);
       };
-      loadFriends();
-      loadRequests();
-    }, []),
+      void loadFriends();
+      // Offline this rejects; the requests already on screen are kept, and
+      // the friends list above is what shows the failure.
+      void loadRequests().catch(() => undefined);
+    }, [refreshFriends]),
   );
 
   const handleAddFriend = () => {
@@ -1912,9 +1856,7 @@ export default function HomeScreen() {
             hidden={canteenVisible}
             // The friends list scrolls freely at every height; a swipe down
             // while it is at the top steps the sheet to a smaller size.
-            swipeDownScrollOffset={
-              selectedTab === "people" ? friendsScrollOffset : undefined
-            }
+            swipeDownScrollOffset={friendsScrollOffset}
             animatedPosition={sheetPosition}
             animatedIndex={sheetIndex}
           >
@@ -1985,313 +1927,205 @@ export default function HomeScreen() {
                   </View>
                 )}
 
-                {selectedTab === "people" && (
-                  <BottomSheetFlatList
-                    scrollEventsHandlersHook={friendsScrollHandlers}
-                    keyboardShouldPersistTaps="handled"
-                    ListHeaderComponent={
-                      <>
-                        {/* A native search field — system fill, magnifying
-                            glass, clear button — with adding a friend as a
-                            plain accent glyph beside it, as iOS sets an add
-                            action next to a list's search. */}
-                        <View style={styles.friendsListHeader}>
-                          <View
-                            style={[
-                              styles.friendSearchField,
-                              { backgroundColor: listColors.fill },
-                            ]}
-                          >
-                            <PlatformSymbol
-                              ios="magnifyingglass"
-                              android="search"
-                              size={16}
-                              weight="medium"
-                              tintColor={listColors.secondaryLabel}
-                            />
-                            <TextInput
-                              placeholder="Hae kavereita"
-                              value={searchQuery}
-                              onChangeText={setSearchQuery}
-                              placeholderTextColor={listColors.secondaryLabel}
-                              selectionColor={accentColor}
-                              returnKeyType="search"
-                              onFocus={() => {
-                                mapBottomSheetRef.current?.snapToMax();
-                              }}
-                              style={[
-                                styles.friendSearchInput,
-                                { color: listColors.label },
-                              ]}
-                            />
-                            {!!searchQuery && (
-                              <Pressable
-                                accessibilityRole="button"
-                                accessibilityLabel="Tyhjennä haku"
-                                hitSlop={10}
-                                onPress={() => setSearchQuery("")}
-                              >
-                                <PlatformSymbol
-                                  ios="xmark.circle.fill"
-                                  android="cancel"
-                                  size={16}
-                                  tintColor={listColors.tertiaryLabel}
-                                />
-                              </Pressable>
-                            )}
-                          </View>
-                          <Pressable
-                            onPress={() => router.push("/friends/add")}
-                            accessibilityRole="button"
-                            accessibilityLabel={
-                              requests.length > 0
-                                ? `Lisää kaveri, ${requests.length} kaveripyyntöä`
-                                : "Lisää kaveri"
-                            }
-                            hitSlop={8}
-                            style={({ pressed }) => [
-                              styles.addFriendIconButton,
-                              pressed && { opacity: 0.4 },
-                            ]}
-                          >
-                            <PlatformSymbol
-                              ios="person.badge.plus"
-                              android="person_add"
-                              size={22}
-                              tintColor={accentColor}
-                            />
-                            {requests.length > 0 && (
-                              <View style={styles.friendRequestBadge}>
-                                <Text style={styles.friendRequestBadgeText}>
-                                  {requests.length}
-                                </Text>
-                              </View>
-                            )}
-                          </Pressable>
-                        </View>
-                        {/* You, first — as Find My leads its list with "Me".
-                            Tapping takes the map to you. Out of the way while
-                            searching, where it would only ever be noise. */}
-                        {me && !searchQuery && (
-                          <MeRow
-                            name={me.name}
-                            color={me.color}
-                            location={
-                              recentLocation
-                                ? [
-                                    recentLocation.currentRoom ??
-                                      "Tuntematon tila",
-                                    recentLocation.floor != null
-                                      ? `${recentLocation.floor}. krs`
-                                      : null,
-                                  ]
-                                    .filter(Boolean)
-                                    .join(" · ")
-                                : null
-                            }
-                            onPress={
-                              userCoordinates ? recenterOnUser : undefined
-                            }
-                          />
-                        )}
-                        {me && !searchQuery && <FriendsSectionHeader />}
-                      </>
-                    }
-                    data={filteredFriends}
-                    keyExtractor={(item) => item.id}
-                    renderItem={({ item }) => (
-                      <FriendItem
-                        friend={item}
-                        onPress={() => {
-                          handleFriendOpen(item.id);
-                          if (
-                            item.location &&
-                            Array.isArray(item.location) &&
-                            item.location.length === 2
-                          ) {
-                            if (
-                              typeof item.floor === "number" &&
-                              Number.isFinite(item.floor)
-                            ) {
-                              setSelectedFloor(item.floor);
-                            }
-                            setCameraConfig({
-                              centerCoordinate: [
-                                item.location[0],
-                                item.location[1],
-                              ],
-                              zoomLevel: 20,
-                              animationDuration: 1000,
-                            });
-                          }
-                        }}
-                      />
-                    )}
-                    // Hairlines between rows, inset to start under the
-                    // name as UIKit's are, and never after the last.
-                    ItemSeparatorComponent={() => (
-                      <View
-                        style={[
-                          styles.friendSeparator,
-                          { backgroundColor: listColors.separator },
-                        ]}
-                      />
-                    )}
-                    scrollEnabled={currentSnapIndex === 2}
-                    contentContainerStyle={{ paddingBottom: 80 }}
-                    ListEmptyComponent={
-                      friendsLoading ? (
-                        <FriendListSkeleton />
-                      ) : (
-                        <Text
+                <BottomSheetFlatList
+                  scrollEventsHandlersHook={friendsScrollHandlers}
+                  keyboardShouldPersistTaps="handled"
+                  ListHeaderComponent={
+                    <>
+                      {/* A native search field — system fill, magnifying
+                          glass, clear button — with adding a friend as a
+                          plain accent glyph beside it, as iOS sets an add
+                          action next to a list's search. */}
+                      <View style={styles.friendsListHeader}>
+                        <View
                           style={[
-                            styles.friendsEmpty,
-                            { color: listColors.secondaryLabel },
+                            styles.friendSearchField,
+                            { backgroundColor: listColors.fill },
                           ]}
                         >
-                          Kavereita ei löytynyt
-                        </Text>
-                      )
-                    }
-                    ListFooterComponent={
-                      // A plain accent row, as iOS ends a list with its
-                      // "Add…" action, rather than a boxed button.
-                      <Pressable
-                        accessibilityRole="button"
-                        style={({ pressed }) => [
-                          styles.addFriendRow,
-                          pressed && { backgroundColor: listColors.highlight },
-                        ]}
-                        onPress={() => router.push("/friends/add")}
-                      >
-                        <PlatformSymbol
-                          ios="person.badge.plus"
-                          android="person_add"
-                          size={20}
-                          tintColor={accentColor}
-                        />
-                        <Text
-                          style={[styles.addFriendText, { color: accentColor }]}
-                        >
-                          Lisää kaveri
-                        </Text>
-                      </Pressable>
-                    }
-                  />
-                )}
-                {selectedTab === "rooms" && !showFavoritesOnly && (
-                  <FlatList
-                    data={filteredRoomData}
-                    keyExtractor={(item) => item.id}
-                    renderItem={({ item }) => {
-                      const roomWithFavorite = {
-                        ...item,
-                        title: item.name, // Map name to title for RoomItem component
-                        seats: item.capacity, // Map capacity to seats for RoomItem component
-                        floor: item.floor.toString(), // Convert number to string for RoomItem component
-                        isFavorite: item.isFavorite || false,
-                        onFavoritePress: () => {
-                          setRoomData((prev) =>
-                            prev.map((room) =>
-                              room.id === item.id
-                                ? { ...room, isFavorite: !room.isFavorite }
-                                : room,
-                            ),
-                          );
-                        },
-                      };
-                      return (
-                        <RoomItem
-                          room={roomWithFavorite}
-                          onPress={() => handleRoomPress(item.id)}
-                        />
-                      );
-                    }}
-                    scrollEnabled={currentSnapIndex === 2}
-                    contentContainerStyle={{
-                      paddingTop: 8,
-                      paddingBottom: 20,
-                      flex: currentSnapIndex === 2 ? 1 : 0,
-                      height: currentSnapIndex === 2 ? "100%" : "auto",
-                    }}
-                    ListEmptyComponent={
-                      <View style={{ padding: 20, alignItems: "center" }}>
-                        <Text>No rooms available on floor {selectedFloor}</Text>
-                      </View>
-                    }
-                  />
-                )}
-                {selectedTab === "rooms" &&
-                  showFavoritesOnly &&
-                  (loading ? (
-                    <View
-                      style={{
-                        flex: 1,
-                        justifyContent: "center",
-                        alignItems: "center",
-                      }}
-                    >
-                      <ActivityIndicator size="large" color="#3478F5" />
-                    </View>
-                  ) : error ? (
-                    <View
-                      style={{
-                        flex: 1,
-                        justifyContent: "center",
-                        alignItems: "center",
-                      }}
-                    >
-                      <Text style={{ color: "red", textAlign: "center" }}>
-                        Error loading rooms: {error}
-                      </Text>
-                      <Pressable
-                        onPress={() => fetchRoomsRef.current(true)}
-                        style={{
-                          marginTop: 10,
-                          padding: 10,
-                          backgroundColor: "#3478F5",
-                          borderRadius: 5,
-                        }}
-                      >
-                        <Text style={{ color: "white" }}>Retry</Text>
-                      </Pressable>
-                    </View>
-                  ) : (
-                    <FlatList
-                      data={filteredRoomData.filter((room) => room.isFavorite)}
-                      scrollEnabled={currentSnapIndex === 2}
-                      keyExtractor={(item) => item.id}
-                      renderItem={({ item }) => {
-                        const roomWithTitle = {
-                          ...item,
-                          title: item.name, // Map name to title for RoomItem component
-                          seats: item.capacity, // Map capacity to seats for RoomItem component
-                          floor: item.floor.toString(), // Convert number to string for RoomItem component
-                        };
-                        return (
-                          <RoomItem
-                            room={roomWithTitle}
-                            onPress={() =>
-                              console.log("Selected room:", item.id)
-                            }
+                          <PlatformSymbol
+                            ios="magnifyingglass"
+                            android="search"
+                            size={16}
+                            weight="medium"
+                            tintColor={listColors.secondaryLabel}
                           />
-                        );
-                      }}
-                      contentContainerStyle={{
-                        paddingTop: 8,
-                        paddingBottom: 20,
-                        flex: currentSnapIndex === 2 ? 1 : 0,
-                        height: currentSnapIndex === 2 ? "100%" : "auto",
-                      }}
-                      ListEmptyComponent={
-                        <View style={{ padding: 20, alignItems: "center" }}>
-                          <Text>
-                            No favorite rooms on floor {selectedFloor}
-                          </Text>
+                          <TextInput
+                            placeholder="Hae kavereita"
+                            value={searchQuery}
+                            onChangeText={setSearchQuery}
+                            placeholderTextColor={listColors.secondaryLabel}
+                            selectionColor={accentColor}
+                            returnKeyType="search"
+                            onFocus={() => {
+                              mapBottomSheetRef.current?.snapToMax();
+                            }}
+                            style={[
+                              styles.friendSearchInput,
+                              { color: listColors.label },
+                            ]}
+                          />
+                          {!!searchQuery && (
+                            <Pressable
+                              accessibilityRole="button"
+                              accessibilityLabel="Tyhjennä haku"
+                              hitSlop={10}
+                              onPress={() => setSearchQuery("")}
+                            >
+                              <PlatformSymbol
+                                ios="xmark.circle.fill"
+                                android="cancel"
+                                size={16}
+                                tintColor={listColors.tertiaryLabel}
+                              />
+                            </Pressable>
+                          )}
                         </View>
-                      }
+                        <Pressable
+                          onPress={() => router.push("/friends/add")}
+                          accessibilityRole="button"
+                          accessibilityLabel={
+                            requests.length > 0
+                              ? `Lisää kaveri, ${requests.length} kaveripyyntöä`
+                              : "Lisää kaveri"
+                          }
+                          hitSlop={8}
+                          style={({ pressed }) => [
+                            styles.addFriendIconButton,
+                            pressed && { opacity: 0.4 },
+                          ]}
+                        >
+                          <PlatformSymbol
+                            ios="person.badge.plus"
+                            android="person_add"
+                            size={22}
+                            tintColor={accentColor}
+                          />
+                          {requests.length > 0 && (
+                            <View style={styles.friendRequestBadge}>
+                              <Text style={styles.friendRequestBadgeText}>
+                                {requests.length}
+                              </Text>
+                            </View>
+                          )}
+                        </Pressable>
+                      </View>
+                      {/* You, first — as Find My leads its list with "Me".
+                          Tapping takes the map to you. Out of the way while
+                          searching, where it would only ever be noise. */}
+                      {me && !searchQuery && (
+                        <MeRow
+                          name={me.name}
+                          color={me.color}
+                          location={
+                            recentLocation
+                              ? [
+                                  recentLocation.currentRoom ??
+                                    "Tuntematon tila",
+                                  recentLocation.floor != null
+                                    ? `${recentLocation.floor}. krs`
+                                    : null,
+                                ]
+                                  .filter(Boolean)
+                                  .join(" · ")
+                              : null
+                          }
+                          onPress={
+                            userCoordinates ? recenterOnUser : undefined
+                          }
+                        />
+                      )}
+                      {me && !searchQuery && <FriendsSectionHeader />}
+                    </>
+                  }
+                  data={filteredFriends}
+                  keyExtractor={(item) => item.id}
+                  renderItem={({ item }) => (
+                    <FriendItem
+                      friend={item}
+                      onPress={() => {
+                        handleFriendOpen(item.id);
+                        if (
+                          item.location &&
+                          Array.isArray(item.location) &&
+                          item.location.length === 2
+                        ) {
+                          if (
+                            typeof item.floor === "number" &&
+                            Number.isFinite(item.floor)
+                          ) {
+                            setSelectedFloor(item.floor);
+                          }
+                          setCameraConfig({
+                            centerCoordinate: [
+                              item.location[0],
+                              item.location[1],
+                            ],
+                            zoomLevel: 20,
+                            animationDuration: 1000,
+                          });
+                        }
+                      }}
                     />
-                  ))}
+                  )}
+                  // Hairlines between rows, inset to start under the
+                  // name as UIKit's are, and never after the last.
+                  ItemSeparatorComponent={() => (
+                    <View
+                      style={[
+                        styles.friendSeparator,
+                        { backgroundColor: listColors.separator },
+                      ]}
+                    />
+                  )}
+                  scrollEnabled={currentSnapIndex === 2}
+                  contentContainerStyle={{ paddingBottom: 80 }}
+                  ListEmptyComponent={
+                    friendsLoading ? (
+                      <FriendListSkeleton />
+                    ) : friendsError ? (
+                      <StateView
+                        icon="error-outline"
+                        message="Kavereiden lataus epäonnistui."
+                        actionLabel="Yritä uudelleen"
+                        onAction={retryFriends}
+                      />
+                    ) : (
+                      <Text
+                        style={[
+                          styles.friendsEmpty,
+                          { color: listColors.secondaryLabel },
+                        ]}
+                      >
+                        Kavereita ei löytynyt
+                      </Text>
+                    )
+                  }
+                  ListFooterComponent={
+                    // A plain accent row, as iOS ends a list with its
+                    // "Add…" action, rather than a boxed button.
+                    <Pressable
+                      accessibilityRole="button"
+                      style={({ pressed }) => [
+                        styles.addFriendRow,
+                        pressed && { backgroundColor: listColors.highlight },
+                      ]}
+                      onPress={() => router.push("/friends/add")}
+                    >
+                      <PlatformSymbol
+                        ios="person.badge.plus"
+                        android="person_add"
+                        size={20}
+                        tintColor={accentColor}
+                      />
+                      <Text
+                        style={[styles.addFriendText, { color: accentColor }]}
+                      >
+                        Lisää kaveri
+                      </Text>
+                    </Pressable>
+                  }
+                />
               </BottomSheetView>
             )}
           </MapBottomSheet>

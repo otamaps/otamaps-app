@@ -14,7 +14,6 @@ export default function Layout() {
       // }}
       >
         <Stack.Screen name="add" options={{ title: "Lisää kaveri" }} />
-        <Stack.Screen name="requests" options={{ title: "Kaveripyynnöt" }} />
       </Stack>
     </>
   );

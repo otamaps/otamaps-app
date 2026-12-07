@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- updatePeriodMillis is only a backstop; HomeWidgets sets an alarm for each
+     moment the widget has to change. -->
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+  android:description="@string/otamaps_widget_timetable_description"
+  android:initialLayout="@layout/otamaps_widget_timetable"
+  android:minWidth="250dp"
+  android:minHeight="110dp"
+  android:minResizeHeight="80dp"
+  android:resizeMode="horizontal|vertical"
+  android:targetCellWidth="4"
+  android:targetCellHeight="2"
+  android:updatePeriodMillis="1800000"
+  android:widgetCategory="home_screen" />

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <color name="otamaps_widget_bg">#1C1C1E</color>
+  <color name="otamaps_widget_text">#F2F2F7</color>
+  <color name="otamaps_widget_text_secondary">#9CA3AF</color>
+  <color name="otamaps_widget_text_past">#5B5B62</color>
+  <color name="otamaps_widget_accent">#4A8BFF</color>
+  <color name="otamaps_widget_lunch">#F59E0B</color>
+</resources>

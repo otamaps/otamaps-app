@@ -2,6 +2,7 @@ import {
   AppText,
   Button,
   Row,
+  StateView,
   Surface,
   useNativeHeader,
   useTheme,
@@ -14,10 +15,11 @@ import { generateCode } from "@/components/functions/codeGen";
 import { useUser } from "@/context/UserContext";
 import { formatClassLabel } from "@/lib/classLabel";
 import { getUser } from "@/lib/getUserHandle";
-import { supabase } from "@/lib/supabase";
+import { reportHandledError } from "@/lib/sentry";
 import { getUserPreferences } from "@/lib/userPreferences";
+import { fetchOwnProfile, saveOwnProfile } from "@/lib/userProfile";
 import { router, Stack } from "expo-router";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   ScrollView,
   StyleSheet,
@@ -40,6 +42,11 @@ const Edit = () => {
   const [isLoading, setIsLoading] = useState(false);
   const [classError, setClassError] = useState("");
   const [isWilmaProfile, setIsWilmaProfile] = useState(false);
+  // Without this a failed load left the form blank with Save disabled for
+  // good, since `saved` never got a value to compare against.
+  const [loadState, setLoadState] = useState<"loading" | "error" | "ready">(
+    "loading",
+  );
   const { setUser } = useUser();
 
   const isDirty =
@@ -73,39 +80,34 @@ const Edit = () => {
     }
   };
 
-  useEffect(() => {
-    // Load current user data
-    const loadUserData = async () => {
+  const loadUserData = useCallback(async () => {
+    setLoadState("loading");
+    try {
       const user = await getUser();
-      console.log(`👤 Authenticated user: ${user?.id || "None"} in edit.tsx`);
-      if (user) {
-        const [preferences, profileResult] = await Promise.all([
-          getUserPreferences({ forceRefresh: true }),
-          supabase
-            .from("users")
-            .select("name,class,color")
-            .eq("id", user.id)
-            .maybeSingle(),
-        ]);
-        if (profileResult.error) throw profileResult.error;
-        setIsWilmaProfile(preferences.profile_source === "wilma");
-        const loadedName =
-          profileResult.data?.name || user.user_metadata?.full_name || "";
-        const loadedClass =
-          profileResult.data?.class || user.user_metadata?.class || "";
-        const loadedColor =
-          profileResult.data?.color ||
-          user.user_metadata?.color ||
-          DEFAULT_COLOR;
-        setName(loadedName);
-        setUserClass(loadedClass);
-        setSelectedColor(loadedColor);
-        setSaved({ name: loadedName, userClass: loadedClass, color: loadedColor });
-      }
-    };
-
-    loadUserData();
+      if (!user) throw new Error("No user found");
+      const [preferences, profile] = await Promise.all([
+        getUserPreferences({ forceRefresh: true }),
+        fetchOwnProfile(user.id),
+      ]);
+      setIsWilmaProfile(preferences.profile_source === "wilma");
+      const loadedName = profile?.name || user.user_metadata?.full_name || "";
+      const loadedClass = profile?.class || user.user_metadata?.class || "";
+      const loadedColor =
+        profile?.color || user.user_metadata?.color || DEFAULT_COLOR;
+      setName(loadedName);
+      setUserClass(loadedClass);
+      setSelectedColor(loadedColor);
+      setSaved({ name: loadedName, userClass: loadedClass, color: loadedColor });
+      setLoadState("ready");
+    } catch (error) {
+      reportHandledError(error, { area: "profile", operation: "load_profile" });
+      setLoadState("error");
+    }
   }, []);
+
+  useEffect(() => {
+    void loadUserData();
+  }, [loadUserData]);
 
   const handleSave = async () => {
     if (!isDirty) return;
@@ -132,40 +134,16 @@ const Edit = () => {
       console.log(`👤 Authenticated user: ${user?.id || "None"} in edit.tsx`);
       if (!user) throw new Error("Käyttäjää ei löytynyt");
 
-      // Update user metadata in auth
-      const { error: updateError } = await supabase.auth.updateUser({
-        data: isWilmaProfile
-          ? { color: selectedColor }
+      await saveOwnProfile(user.id, {
+        color: selectedColor,
+        details: isWilmaProfile
+          ? undefined
           : {
-              full_name: name.trim(),
+              name: name.trim(),
               class: userClass.trim(),
-              color: selectedColor,
               code: generateCode(user.email as string),
             },
       });
-
-      if (updateError) throw updateError;
-
-      // Update users table
-
-      const { error: dbError } = await supabase
-        .from("users")
-        .update(
-          isWilmaProfile
-            ? {
-                color: selectedColor,
-                updated_at: new Date().toISOString(),
-              }
-            : {
-                name: name.trim(),
-                class: userClass.trim(),
-                color: selectedColor,
-                updated_at: new Date().toISOString(),
-              },
-        )
-        .eq("id", user.id);
-
-      if (dbError) throw dbError;
 
       setUser({
         name: name.trim(),
@@ -203,105 +181,118 @@ const Edit = () => {
         contentContainerStyle={styles.content}
         keyboardShouldPersistTaps="handled"
       >
-        <Surface title="Tiedot">
-          <Row>
-            <AppText variant="body" style={styles.label}>
-              Nimi
-            </AppText>
-            <TextInput
-              style={[
-                styles.field,
-                { color: isWilmaProfile ? theme.textMuted : theme.text },
-              ]}
-              value={name}
-              onChangeText={setName}
-              editable={!isWilmaProfile}
-              placeholder="Kirjoita nimesi"
-              placeholderTextColor={theme.placeholder}
-              textAlign="right"
-            />
-          </Row>
-          <Row>
-            <AppText variant="body" style={styles.label}>
-              Luokka
-            </AppText>
-            <TextInput
-              style={[
-                styles.field,
-                {
-                  color: classError
-                    ? theme.danger
-                    : isWilmaProfile
-                      ? theme.textMuted
-                      : theme.text,
-                },
-              ]}
-              // Shown capitalised, but `userClass` itself keeps the casing it
-              // was loaded with: every save submits `class`, and for a
-              // Wilma-verified profile the database rejects an update that
-              // changes it at all — including "24k" to "24K".
-              value={isWilmaProfile ? formatClassLabel(userClass) : userClass}
-              onChangeText={validateClass}
-              editable={!isWilmaProfile}
-              placeholder="Esimerkiksi 24Q"
-              placeholderTextColor={theme.placeholder}
-              maxLength={3}
-              autoCapitalize="characters"
-              textAlign="right"
-            />
-          </Row>
-        </Surface>
-
-        {isWilmaProfile ? (
-          <AppText variant="meta" color="textMuted" style={styles.footnote}>
-            Nimi ja luokka tulevat Wilmasta, eikä niitä voi muokata täällä.
-          </AppText>
+        {loadState === "loading" ? <StateView loading /> : null}
+        {loadState === "error" ? (
+          <StateView
+            icon="cloud-off"
+            message="Tietojen lataus epäonnistui."
+            actionLabel="Yritä uudelleen"
+            onAction={() => void loadUserData()}
+          />
         ) : null}
-        {classError ? (
-          <AppText variant="meta" color="danger" style={styles.footnote}>
-            {classError}
-          </AppText>
-        ) : null}
+        {loadState === "ready" ? (
+          <>
+            <Surface title="Tiedot">
+              <Row>
+                <AppText variant="body" style={styles.label}>
+                  Nimi
+                </AppText>
+                <TextInput
+                  style={[
+                    styles.field,
+                    { color: isWilmaProfile ? theme.textMuted : theme.text },
+                  ]}
+                  value={name}
+                  onChangeText={setName}
+                  editable={!isWilmaProfile}
+                  placeholder="Kirjoita nimesi"
+                  placeholderTextColor={theme.placeholder}
+                  textAlign="right"
+                />
+              </Row>
+              <Row>
+                <AppText variant="body" style={styles.label}>
+                  Luokka
+                </AppText>
+                <TextInput
+                  style={[
+                    styles.field,
+                    {
+                      color: classError
+                        ? theme.danger
+                        : isWilmaProfile
+                          ? theme.textMuted
+                          : theme.text,
+                    },
+                  ]}
+                  // Shown capitalised, but `userClass` itself keeps the casing it
+                  // was loaded with: every save submits `class`, and for a
+                  // Wilma-verified profile the database rejects an update that
+                  // changes it at all — including "24k" to "24K".
+                  value={isWilmaProfile ? formatClassLabel(userClass) : userClass}
+                  onChangeText={validateClass}
+                  editable={!isWilmaProfile}
+                  placeholder="Esimerkiksi 24Q"
+                  placeholderTextColor={theme.placeholder}
+                  maxLength={3}
+                  autoCapitalize="characters"
+                  textAlign="right"
+                />
+              </Row>
+            </Surface>
 
-        <Surface title="Profiilin väri">
-          <Row>
-            <View style={styles.sliderWrap}>
-              <HueSlider
-                color={selectedColor}
-                onChange={setSelectedColor}
-                borderColor={theme.border}
+            {isWilmaProfile ? (
+              <AppText variant="meta" color="textMuted" style={styles.footnote}>
+                Nimi ja luokka tulevat Wilmasta, eikä niitä voi muokata täällä.
+              </AppText>
+            ) : null}
+            {classError ? (
+              <AppText variant="meta" color="danger" style={styles.footnote}>
+                {classError}
+              </AppText>
+            ) : null}
+
+            <Surface title="Profiilin väri">
+              <Row>
+                <View style={styles.sliderWrap}>
+                  <HueSlider
+                    color={selectedColor}
+                    onChange={setSelectedColor}
+                    borderColor={theme.border}
+                  />
+                </View>
+              </Row>
+            </Surface>
+
+            <Surface title="Esikatselu">
+              <Row>
+                <View style={[styles.avatar, { backgroundColor: selectedColor }]}>
+                  <AppText
+                    variant="heading3"
+                    style={{ color: getReadableLabelColor(selectedColor) }}
+                  >
+                    {name ? name.charAt(0).toUpperCase() : "?"}
+                  </AppText>
+                </View>
+                <View style={styles.identity}>
+                  <AppText variant="title">{name || "Nimi"}</AppText>
+                  <AppText variant="meta" color="textMuted">
+                    {userClass ? formatClassLabel(userClass) : "Luokka"}
+                  </AppText>
+                </View>
+              </Row>
+            </Surface>
+
+            <View style={styles.saveWrap}>
+              <Button
+                title={isLoading ? "Tallennetaan..." : "Tallenna muutokset"}
+                onPress={handleSave}
+                disabled={!isDirty}
+                loading={isLoading}
               />
             </View>
-          </Row>
-        </Surface>
-
-        <Surface title="Esikatselu">
-          <Row>
-            <View style={[styles.avatar, { backgroundColor: selectedColor }]}>
-              <AppText
-                variant="heading3"
-                style={{ color: getReadableLabelColor(selectedColor) }}
-              >
-                {name ? name.charAt(0).toUpperCase() : "?"}
-              </AppText>
-            </View>
-            <View style={styles.identity}>
-              <AppText variant="title">{name || "Nimi"}</AppText>
-              <AppText variant="meta" color="textMuted">
-                {userClass ? formatClassLabel(userClass) : "Luokka"}
-              </AppText>
-            </View>
-          </Row>
-        </Surface>
-
-        <View style={styles.saveWrap}>
-          <Button
-            title={isLoading ? "Tallennetaan..." : "Tallenna muutokset"}
-            onPress={handleSave}
-            disabled={!isDirty}
-            loading={isLoading}
-          />
-        </View>
+          </>
+        ) : null}
       </ScrollView>
     </>
   );

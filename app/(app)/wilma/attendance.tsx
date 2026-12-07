@@ -14,6 +14,7 @@ import {
   sortMarks,
 } from "@/lib/wilma/attendance";
 import { AttendanceEntry, fetchAttendance } from "@/lib/wilma/graphqlClient";
+import { wilmaPageErrorText } from "@/lib/wilma/wilmaErrors";
 import { parseLocalISO, weekdayLabel } from "@/lib/wilma/scheduleDates";
 import { Stack } from "expo-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -46,7 +47,7 @@ export default function AttendanceScreen() {
       // always somewhere on this page too.
       setEntries(sortMarks(await fetchAttendance(0, { forceRefresh: isRefresh })));
     } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : "Merkintöjen lataus epäonnistui");
+      setError(wilmaPageErrorText(e, "Merkintöjen lataus epäonnistui."));
     } finally {
       setLoading(false);
       setRefreshing(false);

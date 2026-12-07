@@ -10,5 +10,32 @@
     <receiver
       android:name="expo.modules.lessonliveactivity.LessonBoundaryReceiver"
       android:exported="false" />
+
+    <!-- Home Screen widgets. Exported, as the launcher sends the updates. -->
+    <receiver
+      android:name="expo.modules.lessonliveactivity.TimetableWidgetProvider"
+      android:exported="true"
+      android:label="@string/otamaps_widget_timetable_label">
+      <intent-filter>
+        <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+      </intent-filter>
+      <meta-data
+        android:name="android.appwidget.provider"
+        android:resource="@xml/otamaps_widget_timetable_info" />
+    </receiver>
+    <receiver
+      android:name="expo.modules.lessonliveactivity.LunchWidgetProvider"
+      android:exported="true"
+      android:label="@string/otamaps_widget_lunch_label">
+      <intent-filter>
+        <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+      </intent-filter>
+      <meta-data
+        android:name="android.appwidget.provider"
+        android:resource="@xml/otamaps_widget_lunch_info" />
+    </receiver>
+    <receiver
+      android:name="expo.modules.lessonliveactivity.HomeWidgetTickReceiver"
+      android:exported="false" />
   </application>
 </manifest>

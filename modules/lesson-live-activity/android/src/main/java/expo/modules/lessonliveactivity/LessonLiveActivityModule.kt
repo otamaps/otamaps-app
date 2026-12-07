@@ -43,8 +43,16 @@ class LessonLiveActivityModule : Module() {
     Name("LessonLiveActivity")
 
     // 3 can end with a delay and can say whether a card is showing, as on iOS.
-    // 4 adds the exact-alarm functions below, which only Android has.
-    Function("apiVersion") { 4 }
+    // 4 adds the exact-alarm functions below, which only Android has. 5 adds
+    // `setWidgetData` (iOS has it at 4).
+    Function("apiVersion") { 5 }
+
+    // Hands the Home Screen widgets their data — JSON the app has already built
+    // — or clears it, given an empty string, and redraws them.
+    Function("setWidgetData") { json: String ->
+      WidgetData.save(context, json)
+      HomeWidgets.updateAll(context.applicationContext)
+    }
 
     // Whether the card can change on the minute a lesson starts or ends.
     // Without the permission it still changes, a couple of minutes late.

@@ -1,34 +1,44 @@
-import { SegmentedControl, useNativeHeader, useSelectorSwipe } from "@/components/ui";
-import { getUser } from "@/lib/getUserHandle";
-import { supabase } from "@/lib/supabase";
-import { MaterialIcons } from "@expo/vector-icons";
-import { Stack, useLocalSearchParams } from "expo-router";
-import React, { useEffect, useState } from "react";
-import { GestureDetector } from "react-native-gesture-handler";
+import { PlatformSymbol } from "@/components/PlatformSymbol";
 import {
-  ActivityIndicator,
+  AppText,
+  Button,
+  Row,
+  SegmentedControl,
+  StateView,
+  useNativeHeader,
+  useSelectorSwipe,
+  useTheme,
+} from "@/components/ui";
+import { radii } from "@/constants/theme";
+import { fonts } from "@/constants/typography";
+import {
+  acceptFriendRequest,
+  fetchIncomingRequesters,
+  findUserByFriendCode,
+  rejectFriendRequest,
+  sendFriendRequest,
+  type FriendCandidate,
+  type FriendCodeRelation,
+} from "@/lib/friendsHandler";
+import { reportHandledError } from "@/lib/sentry";
+import { Stack, useLocalSearchParams } from "expo-router";
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import {
+  Alert,
   FlatList,
   KeyboardAvoidingView,
   Platform,
   Pressable,
   StyleSheet,
-  Text,
   TextInput,
-  useColorScheme,
   View,
 } from "react-native";
-import { fonts } from "@/constants/typography";
+import { GestureDetector } from "react-native-gesture-handler";
 
-type FriendUser = {
-  id: string;
-  name?: string;
-  email?: string;
-  code: string;
-  class?: string;
-  color?: string;
-};
+type SearchResult = { user: FriendCandidate; relation: FriendCodeRelation };
 
 const AddFriendScreen = () => {
+  const theme = useTheme();
   const { tab: initialTab } = useLocalSearchParams<{ tab?: string }>();
   const [activeTab, setActiveTab] = useState<"add" | "requests">(
     initialTab === "requests" ? "requests" : "add"
@@ -36,165 +46,116 @@ const AddFriendScreen = () => {
 
   const [code, setCode] = useState("");
   const [isSearching, setIsSearching] = useState(false);
-  const [friend, setFriend] = useState<FriendUser | null>(null);
-  const [user, setUser] = useState<any>(null);
-  const [requestSent, setRequestSent] = useState(false);
-  const [buttonLabel, setButtonLabel] = useState("Lisää kaveri");
+  const [result, setResult] = useState<SearchResult | null>(null);
+  const [searchFailed, setSearchFailed] = useState(false);
+  const [isSending, setIsSending] = useState(false);
+  // The code currently in the field. A search that settles after the user
+  // has corrected a digit belongs to the old code and must not be shown
+  // under the new one.
+  const latestCode = useRef("");
 
-  const [requests, setRequests] = useState<any[]>([]);
-  const [requesters, setRequesters] = useState<any[]>([]);
+  const [requesters, setRequesters] = useState<FriendCandidate[]>([]);
   const [isLoadingRequests, setIsLoadingRequests] = useState(true);
+  const [requestsFailed, setRequestsFailed] = useState(false);
+  // The request being accepted or rejected, so its buttons cannot be tapped
+  // twice while the first tap is still on its way.
+  const [pendingId, setPendingId] = useState<string | null>(null);
 
-  const isDark = useColorScheme() === "dark";
-
-  useEffect(() => {
-    const fetchUser = async () => {
-      const u = await getUser();
-      setUser(u);
-    };
-    fetchUser();
+  const loadRequests = useCallback(async () => {
+    setIsLoadingRequests(true);
+    setRequestsFailed(false);
+    try {
+      setRequesters(await fetchIncomingRequesters());
+    } catch (error) {
+      reportHandledError(error, { area: "friends", operation: "load_requests" });
+      setRequestsFailed(true);
+    } finally {
+      setIsLoadingRequests(false);
+    }
   }, []);
 
   useEffect(() => {
-    if (user) loadRequests();
-  }, [user]);
-
-  const loadRequests = async () => {
-    setIsLoadingRequests(true);
-
-    const { data, error } = await supabase
-      .from("relations")
-      .select("*")
-      .eq("status", "request")
-      .eq("object", user?.id);
-
-    if (error || !data || data.length === 0) {
-      setRequests([]);
-      setRequesters([]);
-      setIsLoadingRequests(false);
-      return;
-    }
-
-    setRequests(data);
-
-    const users: any[] = [];
-    for (const requester of data) {
-      const { data: userData, error: userError } = await supabase
-        .from("users_public")
-        .select("*")
-        .eq("id", requester.subject);
-
-      if (!userError && userData && userData.length > 0) {
-        users.push(userData[0]);
-      }
-    }
-    setRequesters(users);
-    setIsLoadingRequests(false);
-  };
+    void loadRequests();
+  }, [loadRequests]);
 
   const handleSearch = async (searchCode: string) => {
-    if (searchCode.length !== 6 || isSearching) return;
-
     setIsSearching(true);
+    setSearchFailed(false);
 
-    const searchPromise = supabase
-      .from("users_public")
-      .select("*")
-      .eq("code", searchCode)
-      .single();
-
+    // At least half a second, so a fast answer does not flash past.
     const delay = new Promise((resolve) => setTimeout(resolve, 500));
-
     try {
-      const [{ data, error }] = await Promise.all([searchPromise, delay]);
+      const [found] = await Promise.all([
+        findUserByFriendCode(searchCode),
+        delay,
+      ]);
+      if (latestCode.current !== searchCode) return;
+      setResult(found);
+    } catch (error) {
+      if (latestCode.current !== searchCode) return;
+      reportHandledError(error, { area: "friends", operation: "find_by_code" });
+      setResult(null);
+      setSearchFailed(true);
+    } finally {
+      if (latestCode.current === searchCode) setIsSearching(false);
+    }
+  };
 
-      setIsSearching(false);
-
-      if (error) {
-        setFriend(null);
-        setRequestSent(false);
-        setButtonLabel("Lisää kaveri");
-        return;
-      }
-
-      const { data: checkIfBlocked, error: blockError } = await supabase
-        .from("relations")
-        .select("*")
-        .eq("object", user?.id)
-        .eq("subject", data.id)
-        .eq("status", "blocked");
-
-      if (!blockError && checkIfBlocked && checkIfBlocked.length > 0) {
-        setFriend(null);
-        setButtonLabel("Lisää kaveri");
-        setRequestSent(false);
-        return;
-      }
-
-      setFriend(data);
-
-      const { data: relations, error: relationsError } = await supabase
-        .from("relations")
-        .select("*")
-        .or(
-          `and(subject.eq.${user?.id},object.eq.${data.id}),and(subject.eq.${data.id},object.eq.${user?.id})`
-        );
-
-      if (!relationsError && relations && relations.length > 0) {
-        const relation = relations[0];
-        if (relation.status === "request") {
-          setRequestSent(true);
-          setButtonLabel("Pyydetty");
-        } else if (relation.status === "friends") {
-          setButtonLabel("Kaverisi");
-        }
-      }
-    } catch (err) {
-      console.log("Unexpected error:", err);
+  const handleChangeCode = (value: string) => {
+    latestCode.current = value;
+    setCode(value);
+    setResult(null);
+    setSearchFailed(false);
+    if (value.length === 6) {
+      void handleSearch(value);
+    } else {
       setIsSearching(false);
     }
   };
 
-  const handleAddFriend = async (userId: string) => {
-    if (userId === user?.id) return;
-
-    const { data: relations, error: relationsError } = await supabase
-      .from("relations")
-      .select("*")
-      .or(
-        `and(subject.eq.${user?.id},object.eq.${userId}),and(subject.eq.${userId},object.eq.${user?.id})`
+  const handleAddFriend = async (friendId: string) => {
+    setIsSending(true);
+    try {
+      const sent = await sendFriendRequest(friendId);
+      if (!sent) return;
+      setResult((prev) =>
+        prev && prev.user.id === friendId ? { ...prev, relation: "request" } : prev
       );
-
-    if (relationsError || (relations && relations.length > 0)) return;
-
-    const { error } = await supabase.from("relations").insert({
-      subject: user?.id,
-      object: userId,
-      status: "request",
-    });
-
-    if (!error) {
-      setRequestSent(true);
-      setButtonLabel("Pyydetty");
+    } catch (error) {
+      reportHandledError(error, { area: "friends", operation: "send_request" });
+      Alert.alert(
+        "Ei onnistunut",
+        "Kaveripyynnön lähetys epäonnistui. Yritä uudelleen."
+      );
+    } finally {
+      setIsSending(false);
     }
   };
 
-  const handleAcceptRequest = async (requestId: string) => {
-    await supabase
-      .from("relations")
-      .update({ status: "friends" })
-      .or(
-        `and(subject.eq.${requestId},object.eq.${user?.id}),and(subject.eq.${user?.id},object.eq.${requestId})`
+  // The row leaves the list only once the database has taken the answer, so
+  // a failed tap offline does not make the request vanish and come back on
+  // the next visit.
+  const handleAnswerRequest = async (requesterId: string, accept: boolean) => {
+    setPendingId(requesterId);
+    try {
+      if (accept) {
+        await acceptFriendRequest(requesterId);
+      } else {
+        await rejectFriendRequest(requesterId);
+      }
+      setRequesters((prev) => prev.filter((r) => r.id !== requesterId));
+    } catch (error) {
+      reportHandledError(error, {
+        area: "friends",
+        operation: accept ? "accept_request" : "reject_request",
+      });
+      Alert.alert(
+        "Ei onnistunut",
+        "Pyynnön käsittely epäonnistui. Yritä uudelleen."
       );
-  };
-
-  const handleRejectRequest = async (requestId: string) => {
-    await supabase
-      .from("relations")
-      .delete()
-      .or(
-        `and(subject.eq.${requestId},object.eq.${user?.id}),and(subject.eq.${user?.id},object.eq.${requestId})`
-      );
+    } finally {
+      setPendingId(null);
+    }
   };
 
   // Compact, not large: there is no scroll view at the root for a large
@@ -220,392 +181,254 @@ const AddFriendScreen = () => {
   ] as const;
   const swipe = useSelectorSwipe(tabOptions, activeTab, setActiveTab);
 
+  const showResult = code.length === 6 && !isSearching;
+  const buttonTitle =
+    result?.relation === "friends"
+      ? "Kaverisi"
+      : result?.relation === "request"
+        ? "Pyydetty"
+        : "Lisää kaveri";
+
   return (
     <GestureDetector gesture={swipe}>
-    <KeyboardAvoidingView
-      style={[styles.container, isDark && { backgroundColor: "#18191B" }]}
-      behavior={Platform.OS === "ios" ? "padding" : "height"}
-      keyboardVerticalOffset={100}
-    >
-      <Stack.Screen options={header} />
+      <KeyboardAvoidingView
+        style={[styles.container, { backgroundColor: theme.bgFlat }]}
+        behavior={Platform.OS === "ios" ? "padding" : "height"}
+        keyboardVerticalOffset={100}
+      >
+        <Stack.Screen options={header} />
 
-      {/* The app's selector: the system segmented control, under the bar. */}
-      <SegmentedControl
-        value={activeTab}
-        onChange={setActiveTab}
-        options={tabOptions}
-      />
+        {/* The app's selector: the system segmented control, under the bar. */}
+        <SegmentedControl
+          value={activeTab}
+          onChange={setActiveTab}
+          options={tabOptions}
+        />
 
-      {activeTab === "add" && (
-        <View
-          style={[
-            styles.content,
-            isDark && { backgroundColor: "#18191B" },
-          ]}
-        >
-          <Text style={[styles.title, isDark && { color: "#fff" }]}>
-            Anna kaverisi koodi
-          </Text>
-          <Text style={[styles.subtitle, isDark && { color: "#AAA" }]}>
-            Kysy ystävältäsi heidän 6-numeroinen koodi
-          </Text>
+        {activeTab === "add" && (
+          <View style={styles.content}>
+            <AppText variant="heading3" style={styles.centred}>
+              Anna kaverisi koodi
+            </AppText>
+            <AppText
+              variant="body"
+              color="textSecondary"
+              style={[styles.centred, styles.subtitle]}
+            >
+              Kysy kaverilta hänen 6-numeroinen koodinsa.
+            </AppText>
 
-          <View style={styles.inputContainer}>
             <TextInput
               style={[
                 styles.input,
-                isDark && {
-                  color: "#fff",
-                  backgroundColor: "#262626",
-                  borderColor: "#404040",
+                {
+                  color: theme.text,
+                  backgroundColor: theme.card,
+                  borderColor: theme.border,
                 },
               ]}
               value={code}
-              onChangeText={(value) => {
-                setCode(value);
-                setFriend(null);
-                setRequestSent(false);
-                setButtonLabel("Lisää kaveri");
-                if (value.length === 6 && !isSearching) {
-                  handleSearch(value);
-                }
-              }}
+              onChangeText={handleChangeCode}
               placeholder="123456"
-              placeholderTextColor="#aaa"
+              placeholderTextColor={theme.placeholder}
               keyboardType="number-pad"
               maxLength={6}
               autoFocus
-              selectionColor="#3478F5"
+              selectionColor={theme.accent}
+              accessibilityLabel="Kaverin koodi"
             />
-          </View>
 
-          {code.length === 6 && !isSearching && friend === null && (
-            <View style={styles.resultContainer}>
-              <MaterialIcons name="travel-explore" size={48} color="#999" />
-              <Text style={[styles.resultText, isDark && { color: "#e5e5e5" }]}>
-                Kaveria ei löytynyt
-              </Text>
-              <Text
-                style={[
-                  styles.hintText,
-                  { marginTop: 6 },
-                  isDark && { color: "#AAA" },
-                ]}
-              >
-                Tarkista koodi ja kokeile uudelleen
-              </Text>
-            </View>
-          )}
+            {code.length === 6 && isSearching ? (
+              <View style={styles.result}>
+                <StateView loading />
+              </View>
+            ) : null}
 
-          {code.length === 6 &&
-            !isSearching &&
-            friend !== null &&
-            friend.id !== user?.id && (
-              <View style={styles.resultContainer}>
-                <MaterialIcons
-                  name="person"
-                  size={48}
-                  color={isDark ? "#fff" : "#3478F5"}
+            {showResult && searchFailed ? (
+              <View style={styles.result}>
+                <StateView
+                  icon="cloud-off"
+                  message="Haku epäonnistui."
+                  actionLabel="Yritä uudelleen"
+                  onAction={() => void handleSearch(code)}
                 />
-                <Text style={[styles.resultText, isDark && { color: "#fff" }]}>
-                  {friend.name}
-                </Text>
-                {friend.class && (
-                  <Text
-                    style={[styles.hintText, isDark && { color: "#AAA" }]}
-                  >
-                    {friend.class}
-                  </Text>
-                )}
-                <Pressable
-                  style={({ pressed }) => [
-                    styles.addFriendButton,
-                    requestSent && styles.addFriendButtonSent,
-                    buttonLabel === "Kaverisi" && {
-                      backgroundColor: "#2b7fff",
-                    },
-                    buttonLabel === "Pyydetty" && {
-                      backgroundColor: "#e5e5e5",
-                    },
-                    pressed && styles.addFriendButtonPressed,
-                  ]}
-                  onPress={() => handleAddFriend(friend.id)}
-                  disabled={requestSent || buttonLabel === "Kaverisi"}
-                >
-                  <Text
-                    style={[
-                      styles.addFriendText,
-                      requestSent && styles.addFriendTextSent,
+              </View>
+            ) : null}
+
+            {showResult && !searchFailed && result === null ? (
+              <View style={styles.result}>
+                <StateView
+                  icon="travel-explore"
+                  message={"Kaveria ei löytynyt.\nTarkista koodi ja kokeile uudelleen."}
+                />
+              </View>
+            ) : null}
+
+            {showResult && result && result.relation !== "self" ? (
+              <View style={styles.result}>
+                <PlatformSymbol
+                  ios="person.crop.circle.fill"
+                  android="account_circle"
+                  size={48}
+                  tintColor={theme.accent}
+                />
+                <AppText variant="title" style={[styles.centred, styles.name]}>
+                  {result.user.name}
+                </AppText>
+                {result.user.class ? (
+                  <AppText variant="bodySmall" color="textMuted">
+                    {result.user.class}
+                  </AppText>
+                ) : null}
+                <View style={styles.button}>
+                  <Button
+                    title={buttonTitle}
+                    onPress={() => void handleAddFriend(result.user.id)}
+                    disabled={result.relation !== "none"}
+                    loading={isSending}
+                  />
+                </View>
+              </View>
+            ) : null}
+
+            {showResult && result?.relation === "self" ? (
+              <View style={styles.result}>
+                <PlatformSymbol
+                  ios="heart.fill"
+                  android="favorite"
+                  size={48}
+                  tintColor={theme.accent}
+                />
+                <AppText variant="heading3" style={[styles.centred, styles.name]}>
+                  Tämä on sinun koodisi!
+                </AppText>
+              </View>
+            ) : null}
+          </View>
+        )}
+
+        {activeTab === "requests" && (
+          <FlatList
+            data={isLoadingRequests || requestsFailed ? [] : requesters}
+            keyExtractor={(item) => item.id}
+            contentContainerStyle={styles.requestsContent}
+            ListEmptyComponent={
+              isLoadingRequests ? (
+                <StateView loading />
+              ) : requestsFailed ? (
+                <StateView
+                  icon="cloud-off"
+                  message="Kaveripyyntöjen lataus epäonnistui."
+                  actionLabel="Yritä uudelleen"
+                  onAction={() => void loadRequests()}
+                />
+              ) : (
+                <StateView
+                  icon="group-add"
+                  message={"Ei kaveripyyntöjä.\nJaa koodisi kavereillesi."}
+                />
+              )
+            }
+            renderItem={({ item }) => {
+              const name = item.name || "Tuntematon";
+              const busy = pendingId !== null;
+              return (
+                <Row>
+                  <View style={styles.requestInfo}>
+                    <AppText variant="rowTitle" numberOfLines={1}>
+                      {name}
+                    </AppText>
+                    <AppText variant="meta" color="textMuted">
+                      {item.class || "Luokka ei tiedossa"}
+                    </AppText>
+                  </View>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`Hyväksy pyyntö: ${name}`}
+                    accessibilityState={{ disabled: busy }}
+                    disabled={busy}
+                    hitSlop={6}
+                    onPress={() => void handleAnswerRequest(item.id, true)}
+                    style={({ pressed }) => [
+                      styles.answerButton,
+                      { backgroundColor: theme.accentTint },
+                      (pressed || pendingId === item.id) && styles.pressed,
                     ]}
                   >
-                    {buttonLabel}
-                  </Text>
-                </Pressable>
-              </View>
-            )}
-
-          {code.length === 6 &&
-            !isSearching &&
-            friend !== null &&
-            friend.id === user?.id && (
-              <View style={styles.resultContainer}>
-                <MaterialIcons
-                  name="favorite"
-                  size={48}
-                  color={isDark ? "#ff2056" : "#ec003f"}
-                />
-                <Text
-                  style={[
-                    styles.resultText,
-                    { fontSize: 24, ...fonts.semiBold },
-                    isDark && { color: "#fff" },
-                  ]}
-                >
-                  Tämä on sinun koodisi!
-                </Text>
-              </View>
-            )}
-        </View>
-      )}
-
-      {activeTab === "requests" && (
-        <View
-          style={[
-            styles.requestsContent,
-            isDark && { backgroundColor: "#18191B" },
-          ]}
-        >
-          {isLoadingRequests ? (
-            <View style={styles.noRequestsContainer}>
-              <ActivityIndicator size="large" color="#3478F5" />
-            </View>
-          ) : requesters.length === 0 ? (
-            <View style={styles.noRequestsContainer}>
-              <Text
-                style={[styles.noRequestsText, isDark && { color: "#e5e5e5" }]}
-              >
-                Ei kaveripyyntöjä
-              </Text>
-              <Text
-                style={[styles.noRequestsHint, isDark && { color: "#AAA" }]}
-              >
-                Jaa koodisi ystävillesi
-              </Text>
-            </View>
-          ) : (
-            <FlatList
-              data={requesters}
-              renderItem={({ item }) => (
-                <View style={styles.requestItem}>
-                  <View style={styles.requestInfo}>
-                    <Text
-                      style={[
-                        styles.requestName,
-                        isDark && { color: "#fff" },
-                      ]}
-                    >
-                      {item.name}
-                    </Text>
-                    <Text
-                      style={[
-                        styles.requestClass,
-                        isDark && { color: "#ffffff80" },
-                      ]}
-                    >
-                      {item.class || "Luokka ei tiedossa"}
-                    </Text>
-                  </View>
-                  <View style={styles.requestButtons}>
-                    <Pressable
-                      style={({ pressed }) => [
-                        styles.acceptButton,
-                        pressed && styles.acceptButtonPressed,
-                      ]}
-                      onPress={() => {
-                        handleAcceptRequest(item.id);
-                        setRequesters(
-                          requesters.filter((r: any) => r.id !== item.id)
-                        );
-                      }}
-                    >
-                      <MaterialIcons name="check" size={24} color="#fff" />
-                    </Pressable>
-                    <Pressable
-                      style={({ pressed }) => [
-                        styles.rejectButton,
-                        pressed && styles.rejectButtonPressed,
-                      ]}
-                      onPress={() => {
-                        handleRejectRequest(item.id);
-                        setRequesters(
-                          requesters.filter((r: any) => r.id !== item.id)
-                        );
-                      }}
-                    >
-                      <MaterialIcons name="clear" size={24} color="#fff" />
-                    </Pressable>
-                  </View>
-                </View>
-              )}
-              keyExtractor={(item) => item.id}
-            />
-          )}
-        </View>
-      )}
-    </KeyboardAvoidingView>
+                    <PlatformSymbol
+                      ios="checkmark"
+                      android="check"
+                      size={20}
+                      tintColor={theme.accent}
+                    />
+                  </Pressable>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`Hylkää pyyntö: ${name}`}
+                    accessibilityState={{ disabled: busy }}
+                    disabled={busy}
+                    hitSlop={6}
+                    onPress={() => void handleAnswerRequest(item.id, false)}
+                    style={({ pressed }) => [
+                      styles.answerButton,
+                      { backgroundColor: theme.dangerTint },
+                      (pressed || pendingId === item.id) && styles.pressed,
+                    ]}
+                  >
+                    <PlatformSymbol
+                      ios="xmark"
+                      android="close"
+                      size={20}
+                      tintColor={theme.danger}
+                    />
+                  </Pressable>
+                </Row>
+              );
+            }}
+          />
+        )}
+      </KeyboardAvoidingView>
     </GestureDetector>
   );
 };
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: "#fff",
-  },
+  container: { flex: 1 },
   content: {
     flex: 1,
     padding: 24,
     alignItems: "center",
     justifyContent: "center",
   },
-  requestsContent: {
-    flex: 1,
-    padding: 18,
-  },
-  title: {
-    fontSize: 24,
-    ...fonts.semiBold,
-    color: "#222",
-    marginBottom: 8,
-    textAlign: "center",
-  },
-  subtitle: {
-    fontSize: 16,
-    color: "#666",
-    marginBottom: 32,
-    textAlign: "center",
-  },
-  inputContainer: {
-    flexDirection: "row",
-    alignItems: "center",
-    width: "50%",
-    marginBottom: 32,
-  },
+  centred: { textAlign: "center" },
+  subtitle: { marginTop: 8, marginBottom: 32 },
   input: {
-    flex: 1,
+    width: "50%",
     height: 56,
     borderWidth: 1,
-    borderColor: "#e0e0e0",
-    borderRadius: 12,
+    borderRadius: radii.lg,
     paddingHorizontal: 16,
+    marginBottom: 8,
     fontSize: 24,
     ...fonts.medium,
-    backgroundColor: "#f8f9fa",
     textAlign: "center",
     letterSpacing: 3,
   },
-  resultContainer: {
-    alignItems: "center",
-    padding: 24,
-  },
-  resultText: {
-    fontSize: 18,
-    ...fonts.semiBold,
-    color: "#333",
-    marginTop: 16,
-    textAlign: "center",
-  },
-  hintText: {
-    fontSize: 14,
-    color: "#999",
-    textAlign: "center",
-  },
-  addFriendButton: {
-    backgroundColor: "#3478F5",
-    padding: 12,
-    borderRadius: 12,
-    marginTop: 24,
-    alignItems: "center",
-    width: 180,
-  },
-  addFriendButtonPressed: {
-    opacity: 0.8,
-  },
-  addFriendButtonSent: {
-    backgroundColor: "#e5e5e5",
-  },
-  addFriendText: {
-    fontSize: 16,
-    ...fonts.semiBold,
-    color: "#fff",
-    textAlign: "center",
-  },
-  addFriendTextSent: {
-    color: "#525252",
-  },
-  requestItem: {
-    padding: 12,
-    borderRadius: 12,
-    marginBottom: 8,
-    alignItems: "center",
-    flexDirection: "row",
-    justifyContent: "space-between",
-    width: "100%",
-  },
-  requestInfo: {
-    flex: 1,
-  },
-  requestName: {
-    fontSize: 20,
-    ...fonts.semiBold,
-    color: "#333",
-    marginBottom: 4,
-  },
-  requestClass: {
-    fontSize: 16,
-    color: "#666",
-  },
-  requestButtons: {
-    flexDirection: "row",
-    alignItems: "center",
-    width: "32%",
-    justifyContent: "space-between",
-  },
-  acceptButton: {
-    backgroundColor: "#3478F5",
-    padding: 12,
-    borderRadius: 12,
-    alignItems: "center",
-  },
-  acceptButtonPressed: {
-    opacity: 0.8,
-  },
-  rejectButtonPressed: {
-    opacity: 0.8,
-  },
-  rejectButton: {
-    backgroundColor: "#ec003f",
-    padding: 12,
-    borderRadius: 12,
-    alignItems: "center",
-  },
-  noRequestsContainer: {
-    flex: 1,
+  result: { alignItems: "center", alignSelf: "stretch", padding: 16 },
+  name: { marginTop: 12 },
+  // Button stretches to its parent; the result column is centred, so give
+  // it a width of its own rather than letting it shrink to its label.
+  button: { width: 220, marginTop: 24 },
+  requestsContent: { flexGrow: 1 },
+  requestInfo: { flex: 1 },
+  answerButton: {
+    width: 40,
+    height: 40,
+    borderRadius: radii.pill,
     alignItems: "center",
     justifyContent: "center",
-    padding: 18,
   },
-  noRequestsText: {
-    fontSize: 22,
-    ...fonts.semiBold,
-    color: "#444",
-    marginBottom: 12,
-  },
-  noRequestsHint: {
-    fontSize: 16,
-    color: "#666",
-    textAlign: "center",
-  },
+  pressed: { opacity: 0.6 },
 });
 
 export default AddFriendScreen;

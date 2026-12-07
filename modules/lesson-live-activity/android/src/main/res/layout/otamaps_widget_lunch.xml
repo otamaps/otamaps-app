@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+  android:id="@+id/widget_root"
+  android:layout_width="match_parent"
+  android:layout_height="match_parent"
+  android:background="@drawable/otamaps_widget_background"
+  android:orientation="vertical"
+  android:padding="14dp">
+
+  <TextView
+    android:id="@+id/lunch_header"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:ellipsize="end"
+    android:fontFamily="sans-serif-medium"
+    android:singleLine="true"
+    android:text="@string/otamaps_widget_lunch_label"
+    android:textColor="@color/otamaps_widget_lunch"
+    android:textSize="12sp" />
+
+  <TextView
+    android:id="@+id/lunch_time"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:fontFamily="sans-serif-medium"
+    android:singleLine="true"
+    android:textColor="@color/otamaps_widget_text"
+    android:textSize="20sp"
+    android:visibility="gone" />
+
+  <TextView
+    android:id="@+id/lunch_shift"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:textColor="@color/otamaps_widget_text_secondary"
+    android:textSize="12sp"
+    android:visibility="gone" />
+
+  <LinearLayout
+    android:id="@+id/lunch_queue_row"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:layout_marginTop="4dp"
+    android:gravity="center_vertical"
+    android:orientation="horizontal"
+    android:visibility="gone">
+
+    <ImageView
+      android:id="@+id/lunch_queue_dot"
+      android:layout_width="8dp"
+      android:layout_height="8dp"
+      android:layout_marginEnd="6dp"
+      android:importantForAccessibility="no"
+      android:src="@drawable/otamaps_widget_dot" />
+
+    <TextView
+      android:id="@+id/lunch_queue"
+      android:layout_width="wrap_content"
+      android:layout_height="wrap_content"
+      android:fontFamily="sans-serif-medium"
+      android:singleLine="true"
+      android:textColor="@color/otamaps_widget_text"
+      android:textSize="12sp" />
+  </LinearLayout>
+
+  <TextView
+    android:id="@+id/lunch_menu"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:layout_marginTop="6dp"
+    android:ellipsize="end"
+    android:maxLines="4"
+    android:text="@string/otamaps_widget_loading"
+    android:textColor="@color/otamaps_widget_text_secondary"
+    android:textSize="12sp" />
+</LinearLayout>

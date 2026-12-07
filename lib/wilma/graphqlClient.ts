@@ -773,6 +773,7 @@ export async function fetchMessage(
       { id },
       options,
     );
+    forgetInbox();
     return {
       ...legacy.message,
       timestamp: "",
@@ -794,7 +795,19 @@ export async function fetchMessage(
     { id },
     options,
   );
+  forgetInbox();
   return data.message;
+}
+
+/**
+ * Opening a message marks it read in Wilma, but the cached inbox still lists
+ * it as unread for minutes after. It is dropped so the Wilma tab's unread
+ * badge, which reads the inbox on the way back, shows the change.
+ */
+function forgetInbox(): void {
+  void invalidateWilmaCache(["messages:"]).catch(() => {
+    // Only a stale badge is at stake; the cache runs out on its own.
+  });
 }
 
 export type WilmaMessageRecipient = {

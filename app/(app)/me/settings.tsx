@@ -389,13 +389,19 @@ function ErrorBanner({
   onAction?: () => void;
   onDismiss: () => void;
 }) {
+  const theme = useTheme();
   return (
-    <View style={styles.errorBanner}>
+    <View
+      style={[
+        styles.errorBanner,
+        { backgroundColor: theme.dangerTint, borderColor: theme.dangerBorder },
+      ]}
+    >
       <PlatformSymbol
         ios="exclamationmark.triangle.fill"
         android="error"
         size={18}
-        tintColor="#D92D20"
+        tintColor={theme.danger}
         style={styles.errorIcon}
       />
       <View style={styles.errorTextContainer}>
@@ -403,15 +409,20 @@ function ErrorBanner({
           {message}
         </AppText>
         {actionLabel && onAction ? (
-          <Pressable onPress={onAction} hitSlop={8}>
+          <Pressable onPress={onAction} hitSlop={8} accessibilityRole="button">
             <AppText variant="rowTitle" color="danger" style={styles.errorAction}>
               {actionLabel}
             </AppText>
           </Pressable>
         ) : null}
       </View>
-      <Pressable onPress={onDismiss} hitSlop={8} accessibilityLabel="Piilota">
-        <PlatformSymbol ios="xmark" android="close" size={16} tintColor="#D92D20" />
+      <Pressable
+        onPress={onDismiss}
+        hitSlop={8}
+        accessibilityRole="button"
+        accessibilityLabel="Piilota ilmoitus"
+      >
+        <PlatformSymbol ios="xmark" android="close" size={16} tintColor={theme.danger} />
       </Pressable>
     </View>
   );
@@ -468,8 +479,6 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "flex-start",
     gap: 10,
-    backgroundColor: "#FEF3F2",
-    borderColor: "#FEE4E2",
     borderWidth: 1,
     borderRadius: radii.lg,
     padding: 12,

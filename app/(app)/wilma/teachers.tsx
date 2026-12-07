@@ -6,6 +6,7 @@ import {
   fetchWilmaQueryCapabilities,
   WilmaMessageRecipient,
 } from "@/lib/wilma/graphqlClient";
+import { wilmaPageErrorText } from "@/lib/wilma/wilmaErrors";
 import { MaterialIcons } from "@expo/vector-icons";
 import { Stack, useRouter } from "expo-router";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -210,11 +211,7 @@ export default function TeachersScreen() {
         setScheduleSupported(false);
       }
     } catch (caught: unknown) {
-      setError(
-        caught instanceof Error
-          ? caught.message
-          : "Vastaanottajien lataus epäonnistui",
-      );
+      setError(wilmaPageErrorText(caught, "Vastaanottajien lataus epäonnistui."));
     } finally {
       setLoading(false);
       setRefreshing(false);

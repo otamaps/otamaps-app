@@ -15,6 +15,36 @@ export const colors = {
   /** Fill behind an accent icon or a quiet accent button. */
   accentTint: "#EEF4FF",
   accentTintDark: "#51A2FF1F",
+  /**
+   * A lesson block on the timetable grid: the accent already blended over
+   * the page (about 15% light, 26% dark), as Apple Calendar fills an event.
+   * Opaque on purpose. The earlier see-through tint over an ultra-thin blur
+   * went grey-slate in dark mode, let the hour lines run through every block
+   * on Android, and cost a blur view per lesson; a solid fill hides the
+   * lines the same way on both platforms.
+   */
+  event: "#E1EBFE",
+  eventDark: "#233A57",
+  /** A lesson's title on `event`: a deep accent that reads on the pale fill. */
+  eventText: "#1D4FA8",
+  eventTextDark: "#CFE3FF",
+  /**
+   * The lunch break — iOS's systemYellow at about 22% over the page,
+   * pre-blended so it stays yellow when it sits on a lesson block instead of
+   * mixing with the blue into olive. The text is a deeper shade so it stays
+   * legible in light mode.
+   */
+  lunchFill: "#FFF4C7",
+  lunchFillDark: "#463F18",
+  lunchText: "#8A6100",
+  lunchTextDark: "#FFD60A",
+  /**
+   * The faint wash over a day with no school on it — a weekend in the
+   * timetable — so it reads as a different kind of day at a glance without
+   * competing with the lessons on the days around it.
+   */
+  offDay: "rgba(0,0,0,0.035)",
+  offDayDark: "rgba(255,255,255,0.045)",
 
   /** Titles and anything the eye should land on first. */
   text: "#222",
@@ -64,6 +94,16 @@ export const colors = {
 
   /** Destructive actions — removing, blocking, reporting. */
   danger: "#D92D20",
+  /**
+   * The fill and edge of a block that carries `danger` text or a `danger`
+   * glyph, such as an error banner or a reject button. A pair rather than
+   * the pale light value alone: that pastel pink showed as a bright box on
+   * the dark grouped page.
+   */
+  dangerTint: "#FEF3F2",
+  dangerTintDark: "#3A1E1C",
+  dangerBorder: "#FEE4E2",
+  dangerBorderDark: "#5C2924",
 } as const;
 
 /**
@@ -122,6 +162,27 @@ export const tint = {
   lunch: "#FF9500",
   /** Queue and canteen state. systemMint. */
   queue: "#00C7BE",
+  // The Wilma destinations, in the iOS dropdown and on Android's "more" page.
+  // Named by destination rather than by hue, so a destination can change
+  // colour here without its neighbours following.
+  /** The day's timetable. systemBlue. */
+  timetable: "#007AFF",
+  /** Grades. systemPurple. */
+  grades: "#AF52DE",
+  /** Attendance marks. systemOrange, as lunch. */
+  attendance: "#FF9500",
+  /** Courses and assignments. systemBlue. */
+  coursework: "#007AFF",
+  /** Course selections. systemIndigo. */
+  courseSelections: "#5856D6",
+  /** Past exams. systemRed. A tile fill, not the destructive `danger` role. */
+  exams: "#FF3B30",
+  /** School news. systemRed. */
+  news: "#FF3B30",
+  /** Teachers and staff. systemGreen. */
+  people: "#34C759",
+  /** Room timetables. systemOrange. */
+  rooms: "#FF9500",
 } as const;
 
 /**

@@ -18,6 +18,7 @@ import {
 } from "@/lib/bleTrackingRuntime";
 import { supabase } from "@/lib/supabase";
 import { getTrackingConsentChoices } from "@/lib/userPreferences";
+import { clearWidgetData } from "@/lib/widgetData";
 import { liteClient as algoliasearch } from "algoliasearch/lite";
 import { useFonts } from "expo-font";
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from "expo-router";
@@ -151,6 +152,7 @@ export default Sentry.wrap(function RootLayout() {
         });
       } else if (event === "SIGNED_OUT") {
         void stopBLETrackingForSignOut();
+        void clearWidgetData();
       }
     });
 

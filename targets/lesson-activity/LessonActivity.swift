@@ -407,5 +407,9 @@ struct LessonActivity: Widget {
 struct LessonActivityBundle: WidgetBundle {
   var body: some Widget {
     LessonActivity()
+    // The Home Screen widgets live in this extension too: they share its
+    // bundle, its fonts and the App Group the app writes to.
+    TimetableWidget()
+    LunchWidget()
   }
 }

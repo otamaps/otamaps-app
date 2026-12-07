@@ -11,6 +11,7 @@ import {
   resolveBeaconObservations,
 } from "./blePositionEstimator";
 import { refreshLessonLiveActivityFromCache } from "./lessonLiveActivity";
+import { refreshWidgetQueueInBackground } from "./widgetData";
 import { supabase } from "./supabase";
 import {
   BeaconCatalogEntry,
@@ -297,6 +298,9 @@ export class BLELocationService {
       // bring the Lock Screen lesson card up to date. Best effort, and never
       // allowed to turn a good upload into a failed one.
       void refreshLessonLiveActivityFromCache().catch(() => undefined);
+      // The same moment is the only chance to bring the lunch widget's queue
+      // reading up to date without the app open. Throttled inside.
+      void refreshWidgetQueueInBackground().catch(() => undefined);
 
       const currentRoom = await getRoomNumber(selected);
       bleLog("BLE location updated", {

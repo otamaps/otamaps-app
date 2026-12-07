@@ -14,6 +14,7 @@ import {
   WilmaGradebook,
   WilmaMatriculationResult,
 } from "@/lib/wilma/graphqlClient";
+import { wilmaPageErrorText } from "@/lib/wilma/wilmaErrors";
 import { scopeBarIn, SearchScopeBar } from "@/modules/search-scope-bar";
 import { Stack, useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -68,11 +69,7 @@ export default function WilmaGradesScreen() {
       setGradebook(nextGradebook);
       setMatriculation(nextMatriculation);
     } catch (cause) {
-      setError(
-        cause instanceof Error
-          ? cause.message
-          : "Arvosanojen lataaminen epäonnistui.",
-      );
+      setError(wilmaPageErrorText(cause, "Arvosanojen lataaminen epäonnistui."));
     } finally {
       setLoading(false);
       setRefreshing(false);

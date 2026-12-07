@@ -1,6 +1,7 @@
 import { AppText, useNativeHeader, useTheme } from "@/components/ui";
 import { typography } from "@/constants/typography";
 import { sendWilmaMessage } from "@/lib/wilma/graphqlClient";
+import { wilmaErrorText } from "@/lib/wilma/wilmaErrors";
 import { PlatformSymbol } from "@/components/PlatformSymbol";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
@@ -54,7 +55,10 @@ export default function ComposeMessageScreen() {
           } catch (caught: unknown) {
             Alert.alert(
               "Lähetys epäonnistui",
-              caught instanceof Error ? caught.message : "Yritä myöhemmin uudelleen.",
+              // Left on this page when the session has expired, so the text
+              // typed so far is not lost on the way to the login form.
+              wilmaErrorText(caught, "Yritä myöhemmin uudelleen.") ??
+                "Wilma-istunto on vanhentunut. Kirjaudu uudelleen Wilma-välilehdellä.",
             );
           } finally {
             setSending(false);

@@ -1,6 +1,7 @@
 import { AppText, Row, StateView, useNativeHeader, useTheme } from "@/components/ui";
 import { PlatformSymbol } from "@/components/PlatformSymbol";
 import { fetchNews, WilmaNewsItem } from "@/lib/wilma/graphqlClient";
+import { wilmaPageErrorText } from "@/lib/wilma/wilmaErrors";
 import { Stack, useRouter } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
 import { FlatList, RefreshControl, StyleSheet, View } from "react-native";
@@ -18,7 +19,7 @@ export default function WilmaNewsScreen() {
     try {
       setItems(await fetchNews({ forceRefresh: refresh }));
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Tiedotteiden lataaminen epäonnistui.");
+      setError(wilmaPageErrorText(cause, "Tiedotteiden lataaminen epäonnistui."));
     } finally {
       setLoading(false);
       setRefreshing(false);

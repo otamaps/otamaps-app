@@ -3,8 +3,20 @@ import { Stack, useRouter } from "expo-router";
 import type { AndroidSymbol, SFSymbol } from "expo-symbols";
 import { Platform, Pressable } from "react-native";
 import type { ScrollEdgeEffect } from "react-native-screens";
-import { useMemo, type ComponentProps } from "react";
+import { createContext, useContext, useMemo, type ComponentProps, type ReactNode } from "react";
 import { BACKGROUND_KEY, useTheme, type Background } from "./theme";
+
+/**
+ * What a screen shows at the leading end of its bar in place of the back
+ * button, when it is shown as one page of a tab rather than pushed onto it.
+ *
+ * The Wilma tab swaps its pages in place from a dropdown in that spot, using
+ * the very screens that are also pushed from elsewhere with a back button.
+ * A context rather than a prop, so those screens need not know which way
+ * they were reached.
+ */
+const HeaderLeadContext = createContext<(() => ReactNode) | null>(null);
+export const HeaderLeadProvider = HeaderLeadContext.Provider;
 
 type HeaderOptions = NonNullable<ComponentProps<typeof Stack.Screen>["options"]>;
 
@@ -100,23 +112,28 @@ type Args = {
 export function useNativeHeader({
   title,
   background = "page",
-  back = true,
   large = true,
   swipeBack = true,
   searchPlaceholder,
   onSearch,
   action,
   edgeEffect,
+  back: backArg = true,
 }: Args): HeaderOptions {
   const theme = useTheme();
   const router = useRouter();
+  const lead = useContext(HeaderLeadContext);
+  const back = backArg && !lead;
 
   return useMemo(
     () => ({
       headerShown: true,
       title,
       headerLargeTitle: large,
-      gestureEnabled: swipeBack,
+      // A screen given a lead in place of its back button (the Wilma tab's
+      // pages) is a view switched in place, not a page pushed on a stack, so
+      // a swipe from the edge must not take it back either.
+      gestureEnabled: swipeBack && !lead,
       headerBackButtonDisplayMode: "minimal" as const,
       // The system's 1px hairline under the bar is its own hard edge no
       // matter how well `contentStyle` matches the content's color — every
@@ -192,6 +209,8 @@ export function useNativeHeader({
           }
         : {}),
 
+      ...(lead ? { headerLeft: lead } : {}),
+
       ...(searchPlaceholder && onSearch
         ? {
             headerSearchBarOptions: {
@@ -246,6 +265,6 @@ export function useNativeHeader({
           }
         : {}),
     }),
-    [title, background, back, large, swipeBack, searchPlaceholder, onSearch, action, edgeEffect, theme, router],
+    [title, background, back, lead, large, swipeBack, searchPlaceholder, onSearch, action, edgeEffect, theme, router],
   );
 }

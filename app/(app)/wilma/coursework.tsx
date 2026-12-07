@@ -11,6 +11,7 @@ import {
 import { GestureDetector } from "react-native-gesture-handler";
 import { radii } from "@/constants/theme";
 import { fetchCoursework, WilmaCourse } from "@/lib/wilma/graphqlClient";
+import { wilmaPageErrorText } from "@/lib/wilma/wilmaErrors";
 import { formatLocalISO, weekdayLabel } from "@/lib/wilma/scheduleDates";
 import { scopeBarIn, SearchScopeBar } from "@/modules/search-scope-bar";
 import { Stack } from "expo-router";
@@ -187,11 +188,7 @@ export default function WilmaCourseworkScreen() {
     try {
       setCourses(await fetchCoursework(undefined, { forceRefresh: refresh }));
     } catch (cause) {
-      setError(
-        cause instanceof Error
-          ? cause.message
-          : "Kurssitietojen lataaminen epäonnistui.",
-      );
+      setError(wilmaPageErrorText(cause, "Kurssitietojen lataaminen epäonnistui."));
     } finally {
       setLoading(false);
       setRefreshing(false);

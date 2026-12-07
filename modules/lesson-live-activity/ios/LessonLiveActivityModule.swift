@@ -1,5 +1,6 @@
 import ActivityKit
 import ExpoModulesCore
+import WidgetKit
 
 /// The JS-facing payload. Mirrors `LessonActivitySnapshot` in `index.ts`.
 struct LessonSegmentInput: Record {
@@ -32,9 +33,23 @@ public class LessonLiveActivityModule: Module {
     /// What this build of the module can do, so JavaScript — which can be
     /// updated over the air to an app with an older module — only asks for what
     /// is there. 1 is the module before it had a version: no delayed `end`.
-    /// 2 adds `end(dismissAt)`. 3 adds `isActive`.
+    /// 2 adds `end(dismissAt)`. 3 adds `isActive`. 4 adds `setWidgetData`.
     Function("apiVersion") { () -> Int in
-      return 3
+      return 4
+    }
+
+    /// Hands the Home Screen widgets their data — JSON the app has already
+    /// built, read as it is by the widget extension — or clears it, given an
+    /// empty string, and has them redrawn. The two processes share nothing but
+    /// the App Group, so that is where it goes.
+    Function("setWidgetData") { (json: String) in
+      guard let defaults = UserDefaults(suiteName: Self.appGroup) else { return }
+      if json.isEmpty {
+        defaults.removeObject(forKey: Self.widgetDataKey)
+      } else {
+        defaults.set(json, forKey: Self.widgetDataKey)
+      }
+      WidgetCenter.shared.reloadAllTimelines()
     }
 
     /// Whether a lesson card is on the Lock Screen right now. An activity that
@@ -114,6 +129,16 @@ public class LessonLiveActivityModule: Module {
         await activity.end(nil, dismissalPolicy: policy)
       }
     }
+  }
+
+  /// Where the widgets look for their data. Must match `widgetDataKey` and the
+  /// group in `targets/lesson-activity/HomeWidgets.swift`.
+  private static let widgetDataKey = "homeWidgetData"
+
+  /// "group." plus the app's bundle ID, the group `app.json` and
+  /// `app.config.js` give the app, so each build variant has its own.
+  private static var appGroup: String {
+    "group." + (Bundle.main.bundleIdentifier ?? "fi.otamaps.ios")
   }
 
   /// The activity goes stale when the thing it is counting down to has passed,

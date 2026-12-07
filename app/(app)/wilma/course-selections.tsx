@@ -21,6 +21,7 @@ import {
   WilmaCourseTrayDetail,
   WilmaSelectedCourse,
 } from "@/lib/wilma/graphqlClient";
+import { wilmaPageErrorText } from "@/lib/wilma/wilmaErrors";
 import {
   findCurrentCourseTray,
   groupCoursesByPeriodParts,
@@ -105,11 +106,7 @@ export default function WilmaCourseSelectionsScreen() {
         setTrayDetailError({});
       }
     } catch (cause) {
-      setError(
-        cause instanceof Error
-          ? cause.message
-          : "Kurssivalintojen lataaminen epäonnistui.",
-      );
+      setError(wilmaPageErrorText(cause, "Kurssivalintojen lataaminen epäonnistui."));
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -120,6 +117,9 @@ export default function WilmaCourseSelectionsScreen() {
   }, [load]);
 
   const loadTrayDetail = useCallback(async (tray: WilmaCourseTray) => {
+    // Thrown below in Finnish for the student, so it is shown as it is.
+    const TRAY_GONE =
+      "Kurssitarjotin ei ole enää saatavilla. Päivitä näkymä ja yritä uudelleen.";
     let targetId = tray.id;
     setTrayDetailLoading(targetId);
     setTrayDetailError((current) => ({ ...current, [targetId]: "" }));
@@ -128,9 +128,7 @@ export default function WilmaCourseSelectionsScreen() {
       setTrays(currentTrays);
       const currentTray = findCurrentCourseTray(tray, currentTrays);
       if (!currentTray) {
-        throw new Error(
-          "Kurssitarjotin ei ole enää saatavilla. Päivitä näkymä ja yritä uudelleen.",
-        );
+        throw new Error(TRAY_GONE);
       }
 
       targetId = currentTray.id;
@@ -140,13 +138,13 @@ export default function WilmaCourseSelectionsScreen() {
       const detail = await fetchCourseTray(targetId, { forceRefresh: true });
       setTrayDetails((current) => ({ ...current, [targetId]: detail }));
     } catch (cause) {
-      setTrayDetailError((current) => ({
-        ...current,
-        [targetId]:
-          cause instanceof Error
-            ? cause.message
-            : "Kurssitarjottimen sisältöä ei voitu ladata.",
-      }));
+      // Worked out outside the state updater: on an expired session the
+      // helper navigates, and React may run an updater twice.
+      const message =
+        cause instanceof Error && cause.message === TRAY_GONE
+          ? TRAY_GONE
+          : wilmaPageErrorText(cause, "Kurssitarjottimen sisältöä ei voitu ladata.");
+      setTrayDetailError((current) => ({ ...current, [targetId]: message }));
     } finally {
       setTrayDetailLoading(null);
     }

@@ -42,6 +42,11 @@ type LessonLiveActivityNativeModule = {
   canScheduleExactAlarms?: () => boolean;
   /** Android, version 4 and later. */
   openExactAlarmSettings?: () => void;
+  /**
+   * iOS version 4, Android version 5. Hands the Home Screen widgets their data
+   * as JSON, or clears it with an empty string, and redraws them.
+   */
+  setWidgetData?: (json: string) => void;
 };
 
 // Optional so a build without the module — an iOS or Android build made before
@@ -91,7 +96,8 @@ export async function startLessonActivity(
  * the air to an app built with an older module, so anything newer than
  * version 1 is only used once the module says it is there: 0 for no module,
  * 1 for one without a version, 2 for one that can `end` with a delay, 3 for
- * one that can say whether a card is showing.
+ * one that can say whether a card is showing. On iOS 4 adds the Home Screen
+ * widgets; Android used 4 for its exact-alarm functions and adds them at 5.
  */
 export function lessonActivityApiVersion(): number {
   if (!native || !isSupportedPlatform) return 0;
@@ -165,5 +171,32 @@ export function openExactAlarmSettings(): void {
     native.openExactAlarmSettings();
   } catch {
     // The page is a convenience; the user can find the setting themselves.
+  }
+}
+
+/** The module version that first carries `setWidgetData` on this platform. */
+const WIDGET_API_VERSION = Platform.OS === "android" ? 5 : 4;
+
+/**
+ * Whether this build has the Home Screen widgets. An over-the-air update can
+ * bring this JavaScript to a build made before they existed.
+ */
+export function supportsHomeWidgets(): boolean {
+  return (
+    lessonActivityApiVersion() >= WIDGET_API_VERSION &&
+    typeof native?.setWidgetData === "function"
+  );
+}
+
+/**
+ * Hands the widgets their data, already encoded, and asks the system to redraw
+ * them. An empty string clears it, which the widgets show as signed out.
+ */
+export function setHomeWidgetData(json: string): void {
+  if (!native || !supportsHomeWidgets()) return;
+  try {
+    native.setWidgetData?.(json);
+  } catch {
+    // A widget left as it was is not worth an error the user cannot act on.
   }
 }

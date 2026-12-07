@@ -13,6 +13,10 @@ expo-env.d.ts
 /android/
 /ios/
 .kotlin/
+# Gradle output of the local native modules. The root rules above do not
+# reach inside modules/, and a tracked build folder churns on every build.
+modules/*/android/build/
+modules/*/android/.cxx/
 *.orig.*
 *.jks
 *.p8

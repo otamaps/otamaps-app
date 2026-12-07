@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="otamaps_widget_timetable_label">Lukujärjestys</string>
+  <string name="otamaps_widget_timetable_description">Päivän tunnit ja luokat.</string>
+  <string name="otamaps_widget_lunch_label">Lounas</string>
+  <string name="otamaps_widget_lunch_description">Oma lounasvuoro, ruokalan jono ja päivän ruoka.</string>
+  <string name="otamaps_widget_loading">Avaa OtaMaps päivittääksesi.</string>
+</resources>

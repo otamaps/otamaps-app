@@ -1,9 +1,10 @@
 import { AppText, StateView, useNativeHeader, useTheme } from "@/components/ui";
 import { fetchMessage, MessageDetail } from "@/lib/wilma/graphqlClient";
+import { wilmaPageErrorText } from "@/lib/wilma/wilmaErrors";
 import { buildMessageThreadHtml, messageReplyCountLabel } from "@/lib/wilma/messageThread";
 import { openExternalUrl } from "@/lib/openExternalUrl";
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { WebView } from "react-native-webview";
 
@@ -20,32 +21,49 @@ export default function MessageScreen() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  // Bumped by every load and by leaving the screen, so an answer that
+  // arrives after either is dropped rather than written over newer state.
+  const generation = useRef(0);
+
+  // Fetched again on every focus so a reply just sent shows in the thread.
+  // The spinner is only for the first load: coming back from the reply
+  // screen refreshes the thread in place instead of blanking it.
+  const load = useCallback(() => {
+    const current = ++generation.current;
+    const messageId = Number(id);
+    if (!Number.isInteger(messageId) || messageId <= 0) {
+      setError("Virheellinen viestin tunniste.");
+      setLoading(false);
+      return;
+    }
+    setError(null);
+    fetchMessage(messageId)
+      .then((nextDetail) => {
+        if (current === generation.current) setDetail(nextDetail);
+      })
+      .catch((caught: unknown) => {
+        if (current === generation.current) {
+          setError(wilmaPageErrorText(caught, "Viestin lataus epäonnistui."));
+        }
+      })
+      .finally(() => {
+        if (current === generation.current) setLoading(false);
+      });
+  }, [id]);
+
   useFocusEffect(
     useCallback(() => {
-      const messageId = Number(id);
-      if (!Number.isInteger(messageId) || messageId <= 0) {
-        setError("Virheellinen viestin tunniste");
-        setLoading(false);
-        return undefined;
-      }
-      let active = true;
-      setLoading(true);
-      setError(null);
-      fetchMessage(messageId)
-        .then((nextDetail) => {
-          if (active) setDetail(nextDetail);
-        })
-        .catch((caught: unknown) => {
-          if (active) setError(caught instanceof Error ? caught.message : "Lataus epäonnistui");
-        })
-        .finally(() => {
-          if (active) setLoading(false);
-        });
+      load();
       return () => {
-        active = false;
+        generation.current += 1;
       };
-    }, [id]),
+    }, [load]),
   );
+
+  const retry = useCallback(() => {
+    setLoading(true);
+    load();
+  }, [load]);
 
   const headerTitle = detail?.subject ?? subject ?? "Viesti";
   const threadSender = detail?.sender || sender || "";
@@ -57,7 +75,7 @@ export default function MessageScreen() {
     background: "flat",
     large: false,
     action:
-      !loading && !error && id
+      detail && id
         ? {
             icon: "arrowshape.turn.up.left",
             androidIcon: "reply",
@@ -75,11 +93,9 @@ export default function MessageScreen() {
     <>
       <Stack.Screen options={header} />
       <View style={styles.body}>
-        {loading ? (
-          <StateView loading />
-        ) : error ? (
-          <StateView icon="error-outline" message={error} />
-        ) : detail ? (
+        {/* A thread already on screen stays there when a refresh on focus
+            fails; the error replaces only a thread that never loaded. */}
+        {detail ? (
           <>
             {!!headerSubtitle && (
               // The native bar has room for one line, and the subject already
@@ -113,6 +129,15 @@ export default function MessageScreen() {
               }}
             />
           </>
+        ) : loading ? (
+          <StateView loading />
+        ) : error ? (
+          <StateView
+            icon="error-outline"
+            message={error}
+            actionLabel="Yritä uudelleen"
+            onAction={retry}
+          />
         ) : null}
       </View>
     </>

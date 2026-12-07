@@ -1,5 +1,6 @@
 import { AppText, Row, StateView, useNativeHeader, useTheme } from "@/components/ui";
 import { fetchPastExams, WilmaPastExam } from "@/lib/wilma/graphqlClient";
+import { wilmaPageErrorText } from "@/lib/wilma/wilmaErrors";
 import { Stack } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
 import { FlatList, RefreshControl, StyleSheet, View } from "react-native";
@@ -16,7 +17,7 @@ export default function WilmaPastExamsScreen() {
     try {
       setItems(await fetchPastExams({ forceRefresh: refresh }));
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Arvosanojen lataaminen epäonnistui.");
+      setError(wilmaPageErrorText(cause, "Kokeiden lataaminen epäonnistui."));
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -27,7 +28,7 @@ export default function WilmaPastExamsScreen() {
     void load();
   }, [load]);
 
-  const header = useNativeHeader({ title: "Arvosanat", background: "card" });
+  const header = useNativeHeader({ title: "Menneet kokeet", background: "card" });
 
   return (
     <>

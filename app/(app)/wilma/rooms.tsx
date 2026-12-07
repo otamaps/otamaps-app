@@ -1,5 +1,6 @@
 import { AppText, Row, StateView, useNativeHeader, useTheme } from "@/components/ui";
 import { fetchWilmaRooms, WilmaRoomProfile } from "@/lib/wilma/graphqlClient";
+import { wilmaPageErrorText } from "@/lib/wilma/wilmaErrors";
 import { Stack, useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { FlatList, RefreshControl, StyleSheet, View } from "react-native";
@@ -18,11 +19,7 @@ export default function WilmaRoomsScreen() {
     try {
       setRooms(await fetchWilmaRooms({ forceRefresh: refresh }));
     } catch (cause) {
-      setError(
-        cause instanceof Error
-          ? cause.message
-          : "Tilojen lataaminen epäonnistui.",
-      );
+      setError(wilmaPageErrorText(cause, "Tilojen lataaminen epäonnistui."));
     } finally {
       setLoading(false);
       setRefreshing(false);

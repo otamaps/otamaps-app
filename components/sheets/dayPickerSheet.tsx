@@ -3,6 +3,7 @@ import {
   sheetPalette,
   sheetShadow,
 } from "@/components/sheets/sheetTheme";
+import { useTheme } from "@/components/ui";
 import { MaterialIcons } from "@expo/vector-icons";
 import { BottomSheetModal, BottomSheetView } from "@gorhom/bottom-sheet";
 import {
@@ -73,6 +74,7 @@ const DayPickerSheet = forwardRef<DayPickerSheetRef, DayPickerSheetProps>(
     const sheetRef = useRef<BottomSheetModal>(null);
     const isDark = useColorScheme() === "dark";
     const { surface } = sheetPalette(isDark);
+    const { accent } = useTheme();
 
     const todayISO = useMemo(() => {
       const d = new Date();
@@ -153,6 +155,8 @@ const DayPickerSheet = forwardRef<DayPickerSheetRef, DayPickerSheetProps>(
         <BottomSheetView style={[styles.content, { backgroundColor: surface }]}>
           <View style={styles.monthNav}>
             <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ disabled: isViewingCurrentMonth }}
               onPress={goToToday}
               disabled={isViewingCurrentMonth}
               hitSlop={8}
@@ -161,7 +165,7 @@ const DayPickerSheet = forwardRef<DayPickerSheetRef, DayPickerSheetProps>(
               <Text
                 style={[
                   styles.todayBtnText,
-                  { color: isDark ? "#51a2ff" : "#3478F5" },
+                  { color: accent },
                   isViewingCurrentMonth && styles.todayBtnTextDisabled,
                   isViewingCurrentMonth && isDark && { color: "#555" },
                 ]}
@@ -177,6 +181,8 @@ const DayPickerSheet = forwardRef<DayPickerSheetRef, DayPickerSheetProps>(
             </Text>
             <View style={styles.monthNavArrows}>
               <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Edellinen kuukausi"
                 onPress={() => goToMonth(-1)}
                 hitSlop={12}
                 style={styles.monthNavBtn}
@@ -184,10 +190,12 @@ const DayPickerSheet = forwardRef<DayPickerSheetRef, DayPickerSheetProps>(
                 <MaterialIcons
                   name="chevron-left"
                   size={26}
-                  color={isDark ? "#51a2ff" : "#3478F5"}
+                  color={accent}
                 />
               </Pressable>
               <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Seuraava kuukausi"
                 onPress={() => goToMonth(1)}
                 hitSlop={12}
                 style={styles.monthNavBtn}
@@ -195,7 +203,7 @@ const DayPickerSheet = forwardRef<DayPickerSheetRef, DayPickerSheetProps>(
                 <MaterialIcons
                   name="chevron-right"
                   size={26}
-                  color={isDark ? "#51a2ff" : "#3478F5"}
+                  color={accent}
                 />
               </Pressable>
             </View>
@@ -230,6 +238,12 @@ const DayPickerSheet = forwardRef<DayPickerSheetRef, DayPickerSheetProps>(
                 return (
                   <Pressable
                     key={colIndex}
+                    accessibilityRole="button"
+                    accessibilityLabel={`${day}.${visibleMonth + 1}.${visibleYear}`}
+                    accessibilityState={{
+                      selected: isSelected,
+                      disabled: isWeekend,
+                    }}
                     disabled={isWeekend}
                     onPress={() => {
                       setSelectedDay(iso);
@@ -244,10 +258,10 @@ const DayPickerSheet = forwardRef<DayPickerSheetRef, DayPickerSheetProps>(
                         isToday && !isSelected && styles.dayCellInnerToday,
                         isToday &&
                           !isSelected &&
-                          isDark && { borderColor: "#51a2ff" },
+                          { borderColor: accent },
                         isSelected && [
                           styles.dayCellInnerSelected,
-                          { backgroundColor: isDark ? "#51a2ff" : "#3478F5" },
+                          { backgroundColor: accent },
                         ],
                       ]}
                     >
@@ -259,7 +273,7 @@ const DayPickerSheet = forwardRef<DayPickerSheetRef, DayPickerSheetProps>(
                           isWeekend && isDark && { color: "#555" },
                           isToday &&
                             !isSelected && {
-                              color: isDark ? "#51a2ff" : "#3478F5",
+                              color: accent,
                               ...fonts.semiBold,
                             },
                           isSelected && styles.dayCellTextSelected,

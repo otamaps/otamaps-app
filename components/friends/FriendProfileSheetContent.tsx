@@ -575,6 +575,7 @@ export default function FriendProfileSheetContent({
             />
             <View style={styles.reportActions}>
               <Pressable
+                accessibilityRole="button"
                 disabled={actionPending}
                 onPress={() => setReportVisible(false)}
                 style={({ pressed }) => [
@@ -588,6 +589,11 @@ export default function FriendProfileSheetContent({
                 </Text>
               </Pressable>
               <Pressable
+                accessibilityRole="button"
+                accessibilityState={{
+                  disabled: !reportReason.trim() || actionPending,
+                  busy: actionPending,
+                }}
                 disabled={!reportReason.trim() || actionPending}
                 onPress={() => void submitReport()}
                 style={({ pressed }) => [

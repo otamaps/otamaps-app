@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Home Screen widgets' colours. Resources rather than values set from code,
+     so the launcher picks the light or dark set itself when it draws them.
+     Accent repeated from constants/theme.ts, which the widget cannot read. -->
+<resources>
+  <color name="otamaps_widget_bg">#FFFFFF</color>
+  <color name="otamaps_widget_text">#1C1C1E</color>
+  <color name="otamaps_widget_text_secondary">#6B7280</color>
+  <color name="otamaps_widget_text_past">#B0B0B8</color>
+  <color name="otamaps_widget_accent">#3478F5</color>
+  <!-- A darker amber than the lesson card's, so lunch text reads on white. -->
+  <color name="otamaps_widget_lunch">#B45309</color>
+</resources>

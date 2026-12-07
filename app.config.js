@@ -40,6 +40,15 @@ module.exports = () => {
         ...base.ios,
         bundleIdentifier: `${base.ios.bundleIdentifier}.${variant.suffix}`,
         buildNumber: "1",
+        // The widgets find the app's data in "group." plus the app's bundle
+        // ID, so a variant needs its own group to match its own ID — and so
+        // its widgets never show the store app's data.
+        entitlements: {
+          ...base.ios.entitlements,
+          "com.apple.security.application-groups": [
+            `group.${base.ios.bundleIdentifier}.${variant.suffix}`,
+          ],
+        },
       },
       android: {
         ...base.android,

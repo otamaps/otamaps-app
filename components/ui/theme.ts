@@ -36,8 +36,22 @@ export type Palette = {
   /** Fill behind an accent icon or a quiet accent button. */
   accentTint: string;
   placeholder: string;
+  /** The wash over a day with no school on it, such as a weekend. */
+  offDay: string;
+  /** A lesson block on the timetable grid: opaque, the accent blended over the page. */
+  event: string;
+  /** A lesson's title on `event`. */
+  eventText: string;
+  /** The lunch break, opaque so it stays yellow on a lesson block. */
+  lunchFill: string;
+  /** Text and the fork icon on `lunchFill`. */
+  lunchText: string;
   /** Destructive actions — removing, blocking, reporting. */
   danger: string;
+  /** Fill behind `danger` text or a `danger` glyph: an error banner, a reject button. */
+  dangerTint: string;
+  /** The edge of a block filled with `dangerTint`. */
+  dangerBorder: string;
 };
 
 const LIGHT: Palette = {
@@ -52,7 +66,14 @@ const LIGHT: Palette = {
   accent: colors.accent,
   accentTint: colors.accentTint,
   placeholder: colors.placeholder,
+  offDay: colors.offDay,
+  event: colors.event,
+  eventText: colors.eventText,
+  lunchFill: colors.lunchFill,
+  lunchText: colors.lunchText,
   danger: colors.danger,
+  dangerTint: colors.dangerTint,
+  dangerBorder: colors.dangerBorder,
 };
 
 const DARK: Palette = {
@@ -71,7 +92,14 @@ const DARK: Palette = {
   accent: colors.accentDark,
   accentTint: colors.accentTintDark,
   placeholder: colors.placeholderDark,
+  offDay: colors.offDayDark,
+  event: colors.eventDark,
+  eventText: colors.eventTextDark,
+  lunchFill: colors.lunchFillDark,
+  lunchText: colors.lunchTextDark,
   danger: colors.danger,
+  dangerTint: colors.dangerTintDark,
+  dangerBorder: colors.dangerBorderDark,
 };
 
 export type Theme = Palette & { isDark: boolean };

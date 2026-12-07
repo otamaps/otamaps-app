@@ -2,20 +2,21 @@ import { PlatformSymbol } from "@/components/PlatformSymbol";
 import {
   AppText,
   Row,
+  RowIcon,
   Screen,
   StateView,
   Surface,
   useTheme,
 } from "@/components/ui";
 import { FABLAB_VISIBLE } from "@/constants/features";
-import { DEFAULT_USER_COLOR, colors, radii, tint } from "@/constants/theme";
+import { DEFAULT_USER_COLOR, radii, tint } from "@/constants/theme";
 import {fonts } from "@/constants/typography";
 import { formatClassLabel } from "@/lib/classLabel";
 import { getReadableLabelColor } from "@/lib/color";
 import { clearUserCache, getUser } from "@/lib/getUserHandle";
 import { signOutGoogleAndSupabase } from "@/lib/googleAuth";
-import { supabase } from "@/lib/supabase";
 import { getUserPreferences } from "@/lib/userPreferences";
+import { fetchOwnProfile, subscribeToOwnProfile } from "@/lib/userProfile";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
@@ -35,32 +36,6 @@ const copyToClipboard = async (value: string | undefined) => {
   const Clipboard = await import("expo-clipboard");
   await Clipboard.setStringAsync(value);
 };
-
-/**
- * The filled, rounded glyph iOS sets at the head of a settings row. White on
- * a colour, so it reads as a badge for the row rather than an icon floating
- * beside the label.
- */
-function RowIcon({
-  ios,
-  android,
-  color,
-}: {
-  ios: React.ComponentProps<typeof PlatformSymbol>["ios"];
-  android: React.ComponentProps<typeof PlatformSymbol>["android"];
-  color: string;
-}) {
-  return (
-    <View style={[styles.rowIcon, { backgroundColor: color }]}>
-      <PlatformSymbol
-        ios={ios}
-        android={android}
-        size={17}
-        tintColor={colors.textOnDark}
-      />
-    </View>
-  );
-}
 
 /** A short neutral tag at the end of a row: "Yhdistetty", "Uusi!". */
 function Badge({ label }: { label: string }) {
@@ -125,20 +100,21 @@ export default function MeScreen() {
         email: user.email,
       };
 
-      const { data, error } = await supabase
-        .from("users")
-        .select("name, class, color, code, role")
-        .eq("id", user.id)
-        .maybeSingle();
+      // A failed read still shows the auth metadata rather than nothing.
+      const data = await fetchOwnProfile(user.id).catch((caught) => {
+        console.error("Error fetching profile row:", caught);
+        return null;
+      });
 
-      if (!error && data) {
+      if (data) {
         setIsAdmin(data.role === "admin");
         setProfile({
           ...fromAuth,
-          ...data,
           name: data.name || fromAuth.name,
           class: data.class || fromAuth.class,
           color: data.color || fromAuth.color,
+          code: data.code ?? undefined,
+          role: data.role ?? undefined,
         });
       } else {
         setProfile(fromAuth);
@@ -153,29 +129,34 @@ export default function MeScreen() {
   useEffect(() => {
     void loadProfile();
 
-    const channel = supabase
-      .channel("profile_changes")
-      .on(
-        "postgres_changes",
-        { event: "UPDATE", schema: "public", table: "users" },
-        (payload) => {
-          if (!payload.new) return;
-          setProfile((prev) => ({
-            ...prev,
-            ...payload.new,
-            name: payload.new.name || prev?.name,
-            class: payload.new.class || prev?.class,
-            color: payload.new.color || prev?.color,
-          }));
-          if (typeof payload.new.role === "string") {
-            setIsAdmin(payload.new.role === "admin");
-          }
-        },
-      )
-      .subscribe();
+    // The user is resolved first so the subscription can be filtered to this
+    // user's own row; see `subscribeToOwnProfile` for why that matters.
+    let cancelled = false;
+    let unsubscribe: (() => void) | undefined;
+    void getUser().then((user) => {
+      if (!user || cancelled) return;
+      unsubscribe = subscribeToOwnProfile(user.id, (row) => {
+        setProfile((prev) =>
+          prev
+            ? {
+                ...prev,
+                name: row.name || prev.name,
+                class: row.class || prev.class,
+                color: row.color || prev.color,
+                code: row.code ?? prev.code,
+                role: row.role ?? prev.role,
+              }
+            : prev,
+        );
+        if (typeof row.role === "string") {
+          setIsAdmin(row.role === "admin");
+        }
+      });
+    });
 
     return () => {
-      void supabase.removeChannel(channel);
+      cancelled = true;
+      unsubscribe?.();
     };
   }, [loadProfile]);
 
@@ -205,7 +186,10 @@ export default function MeScreen() {
       .catch((caught) => console.error("Sign-out failed:", caught))
       .finally(() => {
         clearUserCache();
-        router.push("/");
+        // Replace, not push: a pushed "/" leaves the signed-in tabs beneath
+        // it, and Android's back button or an iOS back swipe would return a
+        // signed-out user to this screen with the old profile on it.
+        router.replace("/");
       });
   };
 
@@ -220,7 +204,7 @@ export default function MeScreen() {
           <StateView loading />
         ) : (
           <>
-            <Surface style={{ borderRadius: radii.xl }}>
+            <Surface>
               <Row onPress={() => router.push("/me/edit")}>
                 <View
                   style={[
@@ -277,7 +261,7 @@ export default function MeScreen() {
             </Surface>
 
             {showBackgroundNudge ? (
-              <Surface style={{ borderRadius: radii.xl }}>
+              <Surface>
                 <Row onPress={() => router.push("/me/settings")}>
                   <RowIcon
                     ios="dot.radiowaves.left.and.right"
@@ -298,7 +282,7 @@ export default function MeScreen() {
             ) : null}
 
             {isAdmin ? (
-              <Surface title="Hallinta" style={{ borderRadius: radii.xl }}>
+              <Surface title="Hallinta">
                 <Row onPress={() => router.push("/me/admin/queue")}>
                   <RowIcon
                     ios="checkmark.shield"
@@ -323,7 +307,6 @@ export default function MeScreen() {
             ) : null}
 
             <Surface
-              style={{ borderRadius: radii.xl }}
               // title="Asetukset ja ohjeet"
             >
               <Row onPress={() => router.push("/me/wilma")}>
@@ -363,7 +346,7 @@ export default function MeScreen() {
             </Surface>
 
             {isDebugMode ? (
-              <Surface style={{ borderRadius: radii.xl }}>
+              <Surface>
                 <Row onPress={() => router.push("/(app)/debug2/ble")}>
                   <AppText variant="body" style={styles.rowLabel}>
                     Debug
@@ -372,7 +355,7 @@ export default function MeScreen() {
               </Surface>
             ) : null}
 
-            <Surface style={{ borderRadius: radii.xl }}>
+            <Surface>
               <Row onPress={signOut} chevron={false}>
                 <AppText variant="body" color="danger" style={styles.rowLabel}>
                   Kirjaudu ulos
@@ -400,13 +383,6 @@ const styles = StyleSheet.create({
   // than let a numeric weight be synthesised from the regular one.
   name: { ...fonts.semiBold, fontSize: 21 },
   rowLabel: { flex: 1, fontSize: 15, ...fonts.medium },
-  rowIcon: {
-    width: 29,
-    height: 29,
-    borderRadius: radii.sm,
-    alignItems: "center",
-    justifyContent: "center",
-  },
   badge: {
     paddingHorizontal: 8,
     paddingVertical: 3,
