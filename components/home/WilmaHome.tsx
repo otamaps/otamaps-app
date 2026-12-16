@@ -101,7 +101,7 @@ function cardLessons(day: SchoolDay) {
  * moves out of it: on iOS into the "Wilma ⌄" dropdown at the bar's leading
  * end (`WilmaMenu`, given by the tab's layout), on Android behind the ⋮
  * button, which opens the `/wilma/more` page. Unread messages are a badge on
- * the envelope at the trailing end.
+ * the speech bubbles at the trailing end.
  *
  * Opens on today, or on the next school day once today's lessons are over.
  * The Lock Screen card, the widgets and the shared timetable are fed from
@@ -470,7 +470,9 @@ export function WilmaHome({ onLogout }: { onLogout: () => void }) {
           {
             type: "button" as const,
             label: "",
-            icon: { type: "sfSymbol" as const, name: "envelope" as const },
+            // Speech bubbles rather than an envelope: an envelope read as
+            // "write an email", where this opens the conversations in Wilma.
+            icon: { type: "sfSymbol" as const, name: "bubble.left.and.bubble.right" as const },
             tintColor: theme.text,
             onPress: openMessages,
             accessibilityLabel: unread > 0 ? `Viestit, ${unread} lukematonta` : "Viestit",
@@ -503,7 +505,7 @@ export function WilmaHome({ onLogout }: { onLogout: () => void }) {
             accessibilityLabel={unread > 0 ? `Viestit, ${unread} lukematonta` : "Viestit"}
             hitSlop={8}
           >
-            <PlatformSymbol ios="envelope" android="mail" size={24} tintColor={theme.text} />
+            <PlatformSymbol ios="bubble.left.and.bubble.right" android="forum" size={24} tintColor={theme.text} />
             {unread > 0 ? (
               <View style={[styles.androidBadge, { backgroundColor: theme.accent }]}>
                 <AppText variant="caption" style={styles.androidBadgeText}>

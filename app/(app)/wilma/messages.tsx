@@ -9,12 +9,14 @@ import {
   useSelectorSwipe,
 } from "@/components/ui";
 import { GestureDetector } from "react-native-gesture-handler";
-import { PlatformSymbol } from "@/components/PlatformSymbol";
+import { radii } from "@/constants/theme";
+import { fonts } from "@/constants/typography";
 import {
   fetchMessages,
   WilmaMessage,
   WilmaMessageFolder,
 } from "@/lib/wilma/graphqlClient";
+import { messageStatus } from "@/lib/wilma/messageStatusCore";
 import { wilmaPageErrorText } from "@/lib/wilma/wilmaErrors";
 import { formatLocalISO } from "@/lib/wilma/scheduleDates";
 import { scopeBarIn, SearchScopeBar } from "@/modules/search-scope-bar";
@@ -85,21 +87,14 @@ function fullTimestamp(ts: string): string {
   return `${date} klo ${time}`;
 }
 
-// Applying status → chip label. Colour comes from the theme: present reads
-// as an ordinary quiet chip, the other two lean on the app's one accent and
-// its danger red rather than inventing an amber/green scale for one field.
-const APPLYING_LABELS: Record<string, string> = {
-  present: "Osallistuu",
-  absent: "Poissa",
-  unknown: "Ei vastattu",
-};
-
-function applyingLabel(status: string): string {
-  return APPLYING_LABELS[status] ?? status;
-}
-
 // ── Message row ───────────────────────────────────────────────────────────────
 
+/**
+ * One message, laid out as Mail lays out the inbox: the sender and the time
+ * on the first line, the subject under them, and a blue dot in the leading
+ * margin while it is unread. An invitation's sign-up status is a line of
+ * text under the subject, in the accent while there is something to do.
+ */
 function MessageRow({
   msg,
   theme,
@@ -115,87 +110,71 @@ function MessageRow({
         msg.recipient ||
         "Vastaanottaja piilotettu"
       : msg.senders.map((sender) => sender.name).join(", ") || msg.sender;
-  const ts = formatTimestamp(msg.timestamp);
-  const full = fullTimestamp(msg.timestamp);
-  const applyingColor =
-    msg.applying?.status === "absent" ? theme.danger : theme.accent;
+  const status = messageStatus(msg.applying);
+  const replies =
+    msg.replies > 0
+      ? `${msg.replies} ${msg.replies === 1 ? "vastaus" : "vastausta"}`
+      : "";
 
   return (
-    <Row style={styles.row} onPress={onPress} chevron={false}>
-      <PlatformSymbol
-        ios={msg.isEvent ? "calendar" : "envelope"}
-        android={msg.isEvent ? "event" : "mail"}
-        size={18}
-        tintColor={theme.textFaint}
-        style={styles.icon}
-      />
-
-      <View style={styles.text}>
-        <AppText
-          variant="rowTitle"
-          color={msg.isUnread ? "text" : "textSecondary"}
-          numberOfLines={1}
-        >
-          {msg.subject}
-        </AppText>
-        <AppText
-          variant="meta"
-          color="textMuted"
-          style={styles.sender}
-          numberOfLines={1}
-        >
-          {senderLine}
-        </AppText>
-        <AppText
-          variant="caption"
-          color="textFaint"
-          style={styles.fullTs}
-          numberOfLines={1}
-        >
-          {full}
-        </AppText>
-
-        {msg.isEvent || msg.applying || msg.replies > 0 ? (
-          <View style={styles.chipRow}>
-            {msg.isEvent && (
-              <View
-                style={[styles.chip, { backgroundColor: theme.accentTint }]}
-              >
-                <AppText variant="micro" color="accent">
-                  Tapahtuma
-                </AppText>
-              </View>
-            )}
-            {msg.applying && (
-              <View
-                style={[styles.chip, { backgroundColor: theme.accentTint }]}
-              >
-                <AppText variant="micro" style={{ color: applyingColor }}>
-                  {applyingLabel(msg.applying.status)}
-                </AppText>
-              </View>
-            )}
-            {msg.replies > 0 && (
-              <View style={[styles.chip, { backgroundColor: theme.border }]}>
-                <PlatformSymbol
-                  ios="arrowshape.turn.up.left"
-                  android="reply"
-                  size={10}
-                  tintColor={theme.textMuted}
-                  style={styles.replyIcon}
-                />
-                <AppText variant="micro" color="textMuted">
-                  {msg.replies}
-                </AppText>
-              </View>
-            )}
-          </View>
+    <Row
+      style={styles.row}
+      onPress={onPress}
+      chevron={false}
+      accessibilityLabel={[
+        msg.isUnread ? "Lukematon" : "",
+        senderLine,
+        msg.subject,
+        fullTimestamp(msg.timestamp),
+        status?.label ?? "",
+        replies,
+      ]
+        .filter(Boolean)
+        .join(", ")}
+    >
+      <View style={styles.dotColumn}>
+        {msg.isUnread ? (
+          <View style={[styles.dot, { backgroundColor: theme.accent }]} />
         ) : null}
       </View>
 
-      <AppText variant="caption" color="textFaint" style={styles.relativeTs}>
-        {ts}
-      </AppText>
+      <View style={styles.text}>
+        <View style={styles.topLine}>
+          <AppText
+            variant="rowTitle"
+            numberOfLines={1}
+            style={[styles.sender, msg.isUnread ? fonts.semiBold : fonts.regular]}
+          >
+            {senderLine}
+          </AppText>
+          <AppText variant="caption" color="textMuted" style={styles.time}>
+            {formatTimestamp(msg.timestamp)}
+          </AppText>
+        </View>
+        <AppText
+          variant="bodySmall"
+          color={msg.isUnread ? "text" : "textSecondary"}
+          numberOfLines={1}
+          style={styles.subject}
+        >
+          {msg.subject}
+        </AppText>
+        {status || replies ? (
+          <AppText variant="caption" color="textMuted" numberOfLines={1} style={styles.meta}>
+            {status ? (
+              <AppText
+                variant="caption"
+                color={status.tone === "action" ? "accent" : "textMuted"}
+                style={status.tone === "action" ? fonts.medium : undefined}
+              >
+                {status.label}
+              </AppText>
+            ) : null}
+            {status && replies ? " · " : ""}
+            {replies}
+          </AppText>
+        ) : null}
+      </View>
     </Row>
   );
 }
@@ -348,19 +327,15 @@ export default function MessagesScreen() {
 
 const styles = StyleSheet.create({
   content: { flexGrow: 1 },
-  row: { alignItems: "flex-start" },
-  icon: { marginTop: 2 },
+  // The dot hangs in the leading margin, so the text of read and unread
+  // rows lines up: the row's own 16pt inset is split around it.
+  row: { alignItems: "flex-start", paddingLeft: 4, gap: 2 },
+  dotColumn: { width: 12, alignItems: "center", paddingTop: 7 },
+  dot: { width: 9, height: 9, borderRadius: radii.pill },
   text: { flex: 1 },
-  sender: { marginTop: 2 },
-  fullTs: { marginTop: 2 },
-  relativeTs: { paddingTop: 2 },
-  chipRow: { flexDirection: "row", flexWrap: "wrap", gap: 6, marginTop: 6 },
-  chip: {
-    flexDirection: "row",
-    alignItems: "center",
-    borderRadius: 6,
-    paddingHorizontal: 7,
-    paddingVertical: 3,
-  },
-  replyIcon: { marginRight: 2 },
+  topLine: { flexDirection: "row", alignItems: "baseline", gap: 8 },
+  sender: { flex: 1 },
+  time: { fontVariant: ["tabular-nums"] },
+  subject: { marginTop: 1 },
+  meta: { marginTop: 3 },
 });

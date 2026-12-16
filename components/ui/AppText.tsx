@@ -5,8 +5,11 @@ import { useTheme, type Palette } from "./theme";
 type Props = TextProps & {
   /** An entry from the type scale. Carries the `lineHeight` inline styles miss. */
   variant?: keyof typeof typography;
-  /** A role from the palette, already resolved for the current scheme. */
-  color?: keyof Palette;
+  /**
+   * A role from the palette, already resolved for the current scheme. Only
+   * the single colours: `palkki` is a set of block colours, not a text role.
+   */
+  color?: Exclude<keyof Palette, "palkki">;
 };
 
 /**

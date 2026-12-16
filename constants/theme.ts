@@ -28,6 +28,9 @@ export const colors = {
   /** A lesson's title on `event`: a deep accent that reads on the pale fill. */
   eventText: "#1D4FA8",
   eventTextDark: "#CFE3FF",
+  /** A lesson's time, room and teacher on `event`: the accent at 4.5:1. */
+  eventMuted: "#2C65CE",
+  eventMutedDark: "#56A5FF",
   /**
    * The lunch break — iOS's systemYellow at about 22% over the page,
    * pre-blended so it stays yellow when it sits on a lesson block instead of
@@ -45,6 +48,18 @@ export const colors = {
    */
   offDay: "rgba(0,0,0,0.035)",
   offDayDark: "rgba(255,255,255,0.045)",
+  /**
+   * The current-time line across the timetable. systemRed, as Calendar
+   * draws it: in the accent it was lost against the blue lesson blocks it
+   * crosses. A marker of time, not the destructive `danger` role.
+   */
+  /**
+   * A small pill on a solid accent or palkki fill, such as the room on the
+   * current lesson: white at low strength, the fill showing through.
+   */
+  onSolidTint: "rgba(255,255,255,0.22)",
+  nowLine: "#FF3B30",
+  nowLineDark: "#FF453A",
 
   /** Titles and anything the eye should land on first. */
   text: "#222",
@@ -105,6 +120,60 @@ export const colors = {
   dangerBorder: "#FEE4E2",
   dangerBorderDark: "#5C2924",
 } as const;
+
+/** One palkki's colours on the timetable grid. */
+export type PalkkiColour = {
+  /** The block's leading edge: the system colour itself. */
+  edge: string;
+  /** The block's fill: the colour blended over the page, 15% light, 26% dark. */
+  fill: string;
+  /** The block's text on `fill`, at 7:1 contrast or better. */
+  text: string;
+  /**
+   * The block's quieter lines (time, room, teacher) on `fill`: the lightest
+   * shade of `edge` that still reads at 4.5:1, so they stay in the block's
+   * colour rather than a neutral grey.
+   */
+  muted: string;
+  /** The current lesson's fill, dark enough for white text at 4.5:1. */
+  solid: string;
+};
+
+/**
+ * A colour for each palkki (the timetable slot a course takes), so the
+ * courses of a week tell apart at a glance and the same slot keeps its
+ * colour from one period to the next, as Calendar colours a calendar.
+ * Apple's system colours, in an order that keeps neighbouring numbers far
+ * apart. Yellow is left out because it is lunch's, and red because it is
+ * the current-time line's. Palkki 10 and up wrap round to the start.
+ *
+ * Generated with each shade checked for contrast; change one by changing
+ * its edge and working the other three out the same way.
+ */
+export const palkkiColors: { light: PalkkiColour[]; dark: PalkkiColour[] } = {
+  light: [
+  { edge: "#007AFF", fill: "#D9EBFF", text: "#003773", muted: "#0065D4", solid: "#006FE8" }, // blue
+  { edge: "#FF9500", fill: "#FFEFD9", text: "#734300", muted: "#A15E00", solid: "#AB6400" }, // orange
+  { edge: "#34C759", fill: "#E1F7E6", text: "#175A28", muted: "#217D38", solid: "#23853C" }, // green
+  { edge: "#AF52DE", fill: "#F3E5FA", text: "#4F2564", muted: "#9345BA", solid: "#A54DD1" }, // purple
+  { edge: "#32ADE6", fill: "#E0F3FB", text: "#174E68", muted: "#21749A", solid: "#247EA8" }, // teal
+  { edge: "#FF2D55", fill: "#FFE0E6", text: "#731426", muted: "#C72342", solid: "#E0284B" }, // pink
+  { edge: "#5856D6", fill: "#E6E6F9", text: "#282760", muted: "#5856D6", solid: "#5856D6" }, // indigo
+  { edge: "#A2845E", fill: "#F1EDE7", text: "#493B2A", muted: "#7E6749", solid: "#8A7050" }, // brown
+  { edge: "#00C7BE", fill: "#D9F7F5", text: "#005A56", muted: "#007B76", solid: "#007F7A" }, // mint
+  ],
+  dark: [
+  { edge: "#0A84FF", fill: "#143556", text: "#C2E0FF", muted: "#409FFF", solid: "#0974E0" }, // blue
+  { edge: "#FF9F0A", fill: "#543C17", text: "#FFE7C2", muted: "#FF9F0A", solid: "#A36606" }, // orange
+  { edge: "#30D158", fill: "#1E492B", text: "#CBF4D5", muted: "#30D158", solid: "#1F8638" }, // green
+  { edge: "#BF5AF2", fill: "#432A53", text: "#EFD6FC", muted: "#CC7BF5", solid: "#A24CCE" }, // purple
+  { edge: "#64D2FF", fill: "#2C4956", text: "#D8F4FF", muted: "#64D2FF", solid: "#3A7A94" }, // teal
+  { edge: "#FF375F", fill: "#54212D", text: "#FFCDD7", muted: "#FF6382", solid: "#D92F51" }, // pink
+  { edge: "#5E5CE6", fill: "#2A2A50", text: "#D7D6F9", muted: "#8D8BED", solid: "#5E5CE6" }, // indigo
+  { edge: "#AC8E68", fill: "#3E372F", text: "#EAE3D9", muted: "#B79D7C", solid: "#887052" }, // brown
+  { edge: "#63E6E2", fill: "#2C4E4F", text: "#D8F9F8", muted: "#63E6E2", solid: "#367E7C" }, // mint
+  ],
+};
 
 /**
  * Bottom sheets.

@@ -3,11 +3,12 @@ import type { LunchMatch, LunchShiftRow } from "@/lib/lunchShiftCore";
 import { matchLunchShift } from "@/lib/lunchShiftCore";
 import { getAllLunchShifts } from "@/lib/lunchShiftService";
 import { markISO } from "@/lib/wilma/attendance";
-import type { AgendaLesson, ViewMode } from "@/lib/wilma/dayAgendaCore";
+import { type AgendaLesson, palkkiByCode, type ViewMode } from "@/lib/wilma/dayAgendaCore";
 import {
   type Exam,
   fetchMessages,
   fetchSchedule,
+  fetchSelectedCourses,
   type ScheduleData,
   type ScheduleLesson,
   type WilmaFetchOptions,
@@ -106,9 +107,15 @@ export async function fetchSchoolWeek(
     return date;
   });
   const isos = dates.map(formatLocalISO);
-  const [data, shiftRows] = await Promise.all([
+  const [data, shiftRows, palkit] = await Promise.all([
     fetchMonths([dates[0], dates[6]], options),
     cachedLunchShifts(options.forceRefresh).catch((): LunchShiftRow[] => []),
+    // Best effort, as lunch is: without it the lessons keep the plain lesson
+    // colour. The client caches it for half an hour, so paging through weeks
+    // rarely asks again.
+    fetchSelectedCourses(options)
+      .then(palkkiByCode)
+      .catch(() => new Map<string, number>()),
   ]);
 
   const days = isos.map((iso, index): SchoolDay => {
@@ -117,7 +124,10 @@ export async function fetchSchoolWeek(
     const lessons = data.schedule
       .filter((l) => l.day === weekday && l.dateArray.includes(iso))
       .sort((a, b) => a.start.localeCompare(b.start));
-    const agenda = lessons.map(toAgendaLesson);
+    const agenda = lessons.map((lesson): AgendaLesson => {
+      const row = toAgendaLesson(lesson);
+      return { ...row, palkki: palkit.get(row.code.toUpperCase()) ?? null };
+    });
     const codes = agenda.map((l) => l.code).filter(Boolean);
     return {
       iso,

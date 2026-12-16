@@ -123,6 +123,40 @@ export async function fetchFriendStaleDaySchedule(
   );
 }
 
+/**
+ * Stand-ins for each weekday of a week the friend has not shared yet, from
+ * their most recent shared weeks: `fetchFriendStaleDaySchedule` for a whole
+ * week, in one query rather than five. Keyed by ISO weekday, 1–5.
+ */
+export async function fetchFriendStaleWeek(
+  friendId: string,
+  monday: Date
+): Promise<Map<number, SharedScheduleLesson[]>> {
+  const weekStart = formatLocalISO(getMondayOfWeek(0, monday));
+  const { data, error } = await supabase
+    .from("shared_weekly_schedules")
+    .select("week_start,lessons")
+    .eq("user_id", friendId)
+    .lt("week_start", weekStart)
+    .order("week_start", { ascending: false })
+    .limit(STALE_WEEK_LOOKBACK);
+  if (error && isMissingScheduleSharingSchema(error)) return new Map();
+  if (error) throw error;
+
+  const rows = (data ?? []).map((row) => ({
+    week_start: String(row.week_start),
+    lessons: parseSharedLessons(row.lessons),
+  }));
+  const days = new Map<number, SharedScheduleLesson[]>();
+  for (let offset = 0; offset < 5; offset++) {
+    const day = new Date(monday);
+    day.setDate(monday.getDate() + offset);
+    const picked = pickStaleDayLessons(rows, day);
+    if (picked) days.set(offset + 1, picked.lessons);
+  }
+  return days;
+}
+
 export async function fetchFriendSharedSchedule(
   friendId: string,
   baseDate = new Date()

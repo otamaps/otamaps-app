@@ -120,3 +120,83 @@ test("the grid's days are whole weeks around today", () => {
   assert.equal(days[7], "2026-11-30");
   assert.equal(days[20], "2026-12-13");
 });
+
+const { palkkiNumber, palkkiByCode, buildAgenda: buildAgendaForPalkki } = require(
+  "../.expo/day-agenda-test-build/dayAgendaCore.js"
+);
+
+test("reads a palkki's number from Wilma's names for it", () => {
+  assert.equal(palkkiNumber("3"), 3);
+  assert.equal(palkkiNumber("3. palkki"), 3);
+  assert.equal(palkkiNumber("P12"), 12);
+  assert.equal(palkkiNumber(""), null);
+  assert.equal(palkkiNumber("–"), null);
+  assert.equal(palkkiNumber("0"), null);
+});
+
+test("maps each selected course's group code to its palkki", () => {
+  const map = palkkiByCode([
+    { groupCode: "FY08.D2", bar: "4" },
+    { groupCode: " maa09.01 ", bar: "2. palkki" },
+    { groupCode: "BI02.08", bar: "" },
+  ]);
+  assert.equal(map.get("FY08.D2"), 4);
+  assert.equal(map.get("MAA09.01"), 2);
+  assert.equal(map.has("BI02.08"), false);
+});
+
+test("leaves out a code listed with two different palkit", () => {
+  const map = palkkiByCode([
+    { groupCode: "ENA01.02", bar: "1" },
+    { groupCode: "ENA01.02", bar: "1" },
+    { groupCode: "KE01.03", bar: "5" },
+    { groupCode: "KE01.03", bar: "6" },
+  ]);
+  assert.equal(map.get("ENA01.02"), 1);
+  assert.equal(map.has("KE01.03"), false);
+});
+
+test("keeps a lesson's palkki on its row", () => {
+  const rows = buildAgendaForPalkki(
+    [{ start: "08:30", end: "09:45", title: "Fysiikka", code: "FY08.D2", room: "A1", teacher: "", palkki: 4 }],
+    null
+  );
+  assert.equal(rows[0].kind, "lesson");
+  assert.equal(rows[0].palkki, 4);
+});
+
+const { palkkiByTime, palkkiAt } = require("../.expo/day-agenda-test-build/dayAgendaCore.js");
+
+test("finds a friend's palkki from the time of one's own lesson", () => {
+  const lesson = (start, palkki) => ({ start, end: "23:00", title: "", code: "", room: "", teacher: "", palkki });
+  const times = palkkiByTime([
+    { iso: "2026-12-08", agenda: [lesson("13:30", 1), lesson("8:30:00", 4), lesson("10:00", null)] },
+    { iso: "2026-12-10", agenda: [lesson("11:20", 1)] },
+  ]);
+  assert.equal(palkkiAt(times, "2026-12-08", "13:30:00"), 1);
+  assert.equal(palkkiAt(times, "2026-12-08", "08:30"), 4);
+  assert.equal(palkkiAt(times, "2026-12-10", "11:20"), 1);
+  // Same time on another day, and a time with no palkki, are not guessed.
+  assert.equal(palkkiAt(times, "2026-12-09", "13:30"), null);
+  assert.equal(palkkiAt(times, "2026-12-08", "10:00"), null);
+});
+
+test("leaves out a time two palkit share", () => {
+  const lesson = (palkki) => ({ start: "09:00", end: "10:15", title: "", code: "", room: "", teacher: "", palkki });
+  const times = palkkiByTime([{ iso: "2026-12-08", agenda: [lesson(2), lesson(3)] }]);
+  assert.equal(palkkiAt(times, "2026-12-08", "09:00"), null);
+});
+
+const { roomBadge } = require("../.expo/day-agenda-test-build/dayAgendaCore.js");
+
+test("names a room by its number alone, or by name for the named rooms", () => {
+  assert.equal(roomBadge("Luokka 2101"), "2101");
+  assert.equal(roomBadge("Biologia 1234"), "1234");
+  assert.equal(roomBadge("Luokka A203"), "A203");
+  assert.equal(roomBadge("2105"), "2105");
+  assert.equal(roomBadge("Otasali 1001"), "Otasali");
+  assert.equal(roomBadge("OTASALI"), "Otasali");
+  assert.equal(roomBadge("Yrityskylä (3001)"), "Yrityskylä");
+  assert.equal(roomBadge("Liikuntasali"), "Liikuntasali");
+  assert.equal(roomBadge(""), "");
+});

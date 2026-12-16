@@ -13,6 +13,12 @@ export type AgendaLesson = {
   code: string;
   room: string;
   teacher: string;
+  /**
+   * The palkki (timetable slot) the course takes, from the student's course
+   * selections, which the grid colours a lesson by. Absent for a lesson that
+   * is not one of their selected courses, and for a friend's lessons.
+   */
+  palkki?: number | null;
 };
 
 export type AgendaRow =
@@ -237,4 +243,84 @@ export function layoutLanes(items: { start: string; end: string }[]): { lane: nu
 export function daysAround(todayISO: string, weeksBack: number, weeksAhead: number): string[] {
   const first = addDays(mondayOf(todayISO), -7 * weeksBack);
   return Array.from({ length: (weeksBack + weeksAhead + 1) * 7 }, (_, index) => addDays(first, index));
+}
+
+/**
+ * A palkki's number from Wilma's name for it: "3", "3. palkki" and "P3"
+ * alike give 3. `null` when it has no number to read.
+ */
+export function palkkiNumber(bar: string): number | null {
+  const match = /\d+/.exec(bar);
+  const value = match ? Number(match[0]) : NaN;
+  return Number.isInteger(value) && value > 0 ? value : null;
+}
+
+/**
+ * Each selected course's palkki, keyed by its group code as a lesson names
+ * it (`FY08.D2`), in upper case. A code listed with two different palkit is
+ * left out rather than guessed: its lessons stay the plain lesson colour.
+ */
+export function palkkiByCode(
+  courses: { groupCode: string; bar: string }[]
+): Map<string, number> {
+  const found = new Map<string, number>();
+  const conflicting = new Set<string>();
+  for (const course of courses) {
+    const code = course.groupCode.trim().toUpperCase();
+    const palkki = palkkiNumber(course.bar);
+    if (!code || palkki === null) continue;
+    const earlier = found.get(code);
+    if (earlier !== undefined && earlier !== palkki) conflicting.add(code);
+    found.set(code, palkki);
+  }
+  for (const code of conflicting) found.delete(code);
+  return found;
+}
+
+/**
+ * Which palkki runs at each lesson time of a week, from the student's own
+ * lessons: `YYYY-MM-DD HH:MM` of a lesson's start to its palkki.
+ *
+ * A palkki keeps the same times for the whole school, so a friend's lesson
+ * that starts when one of the student's own does is in the same palkki.
+ * That colours a friend's timetable from data already on the phone, with
+ * nothing more asked of the friend or the server. A time two palkit share is
+ * left out rather than guessed.
+ */
+export function palkkiByTime(
+  days: { iso: string; agenda: AgendaLesson[] }[]
+): Map<string, number> {
+  const found = new Map<string, number>();
+  const conflicting = new Set<string>();
+  for (const day of days) {
+    for (const lesson of day.agenda) {
+      if (!lesson.palkki) continue;
+      const key = `${day.iso} ${clock(lesson.start)}`;
+      const earlier = found.get(key);
+      if (earlier !== undefined && earlier !== lesson.palkki) conflicting.add(key);
+      found.set(key, lesson.palkki);
+    }
+  }
+  for (const key of conflicting) found.delete(key);
+  return found;
+}
+
+/** `lesson`'s palkki on `iso` by its start time, from `palkkiByTime`. */
+export function palkkiAt(times: Map<string, number>, iso: string, start: string): number | null {
+  return times.get(`${iso} ${clock(start)}`) ?? null;
+}
+
+/**
+ * A room as the corner of a lesson block names it: the number alone
+ * ("Biologia 2101" → "2101", "Luokka A203" → "A203"), since the label in
+ * front of it says what the room is for, which the student already knows.
+ * The two rooms known by name rather than number, Otasali and Yrityskylä,
+ * are given by name alone. A room with no number keeps its whole name.
+ */
+export function roomBadge(room: string): string {
+  const name = room.trim();
+  if (/otasali/i.test(name)) return "Otasali";
+  if (/yrityskyl/i.test(name)) return "Yrityskylä";
+  const numbered = name.split(/[\s,()]+/).filter((part) => /\d/.test(part));
+  return numbered.length ? numbered[numbered.length - 1] : name;
 }

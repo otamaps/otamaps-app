@@ -1,4 +1,4 @@
-import { colors } from "@/constants/theme";
+import { colors, palkkiColors, type PalkkiColour } from "@/constants/theme";
 import { useColorScheme } from "react-native";
 
 /**
@@ -38,10 +38,18 @@ export type Palette = {
   placeholder: string;
   /** The wash over a day with no school on it, such as a weekend. */
   offDay: string;
+  /** The current-time line across the timetable. */
+  nowLine: string;
+  /** A small pill on a solid accent or palkki fill. */
+  onSolidTint: string;
   /** A lesson block on the timetable grid: opaque, the accent blended over the page. */
   event: string;
   /** A lesson's title on `event`. */
   eventText: string;
+  /** A lesson's time, room and teacher on `event`. */
+  eventMuted: string;
+  /** A lesson block's colours by palkki, index 0 for palkki 1. */
+  palkki: PalkkiColour[];
   /** The lunch break, opaque so it stays yellow on a lesson block. */
   lunchFill: string;
   /** Text and the fork icon on `lunchFill`. */
@@ -67,8 +75,12 @@ const LIGHT: Palette = {
   accentTint: colors.accentTint,
   placeholder: colors.placeholder,
   offDay: colors.offDay,
+  nowLine: colors.nowLine,
+  onSolidTint: colors.onSolidTint,
   event: colors.event,
   eventText: colors.eventText,
+  eventMuted: colors.eventMuted,
+  palkki: palkkiColors.light,
   lunchFill: colors.lunchFill,
   lunchText: colors.lunchText,
   danger: colors.danger,
@@ -93,8 +105,12 @@ const DARK: Palette = {
   accentTint: colors.accentTintDark,
   placeholder: colors.placeholderDark,
   offDay: colors.offDayDark,
+  nowLine: colors.nowLineDark,
+  onSolidTint: colors.onSolidTint,
   event: colors.eventDark,
   eventText: colors.eventTextDark,
+  eventMuted: colors.eventMutedDark,
+  palkki: palkkiColors.dark,
   lunchFill: colors.lunchFillDark,
   lunchText: colors.lunchTextDark,
   danger: colors.danger,

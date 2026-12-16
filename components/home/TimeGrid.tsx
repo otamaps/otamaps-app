@@ -1,4 +1,3 @@
-import { PlatformSymbol } from "@/components/PlatformSymbol";
 import { LunchPill } from "@/components/schedule/LunchPill";
 import { AppText, useTheme } from "@/components/ui";
 import { colors, radii } from "@/constants/theme";
@@ -13,6 +12,7 @@ import {
   minutesOf,
   mondayOf,
   rowStatus,
+  roomBadge,
   daysAround,
 } from "@/lib/wilma/dayAgendaCore";
 import type { SchoolDay } from "@/lib/wilma/wilmaHome";
@@ -41,6 +41,8 @@ const HEADING_HEIGHT = 50;
 const BLOCK_PAD = 4;
 /** Line heights of the variants a block's text uses (constants/typography). */
 const LINE = { caption: 16, micro: 14, rowTitle: 20 };
+/** The narrowest block that shows its room beside the title. */
+const MIN_ROOM_BLOCK_WIDTH = 56;
 const HOUR_COUNT = GRID_HOURS.end - GRID_HOURS.start;
 /**
  * Everything on screen that is not the grid's hours: status bar, the bar
@@ -74,8 +76,15 @@ type Props = {
   onSettle: (iso: string) => void;
   /** `iso` came into view; its week should be fetched. */
   onShowDay: (iso: string) => void;
-  /** A day's heading or lesson was tapped. */
-  onOpenDay: (iso: string) => void;
+  /** A day's heading or lesson was tapped. Without it, neither is a button. */
+  onOpenDay?: (iso: string) => void;
+  /**
+   * A fixed height for an hour, for a grid that is not the screen's main
+   * content (a friend's sheet). Without it, the hours share out the screen.
+   */
+  hourHeight?: number;
+  /** Space either side of the grid, where its container has none of its own. */
+  sidePadding?: number;
 };
 
 /**
@@ -89,18 +98,31 @@ type Props = {
  * report the first day on screen once they come to rest. The week view's
  * pages are always Monday to Sunday.
  */
-export function TimeGrid({ mode, selectedISO, todayISO, clock, dayFor, version, onSettle, onShowDay, onOpenDay }: Props) {
+export function TimeGrid({
+  mode,
+  selectedISO,
+  todayISO,
+  clock,
+  dayFor,
+  version,
+  onSettle,
+  onShowDay,
+  onOpenDay,
+  hourHeight: fixedHourHeight,
+  sidePadding = SIDE_PADDING,
+}: Props) {
   const screen = useWindowDimensions();
   // An estimate until laid out. Keep it in step with the grid's padding: a
   // wrong guess changes the column width on the first layout, which resets
   // the scroll position (see below).
-  const [width, setWidth] = useState(screen.width - SIDE_PADDING * 2 - GUTTER);
+  const [width, setWidth] = useState(screen.width - sidePadding * 2 - GUTTER);
   const perPage = mode === "week" ? 7 : mode === "three" ? 3 : 1;
   const columnWidth = width / perPage;
   // The day view's date is in the strip above, so its column has no heading.
   const headingHeight = mode === "day" ? 0 : HEADING_HEIGHT;
   const reserved = mode === "day" ? DAY_RESERVED_HEIGHT : RESERVED_HEIGHT;
-  const hourHeight = Math.min(MAX_HOUR, Math.max(MIN_HOUR, (screen.height - reserved) / HOUR_COUNT));
+  const hourHeight =
+    fixedHourHeight ?? Math.min(MAX_HOUR, Math.max(MIN_HOUR, (screen.height - reserved) / HOUR_COUNT));
   const layout = mode === "week" ? "narrow" : mode === "three" ? "medium" : "wide";
 
   const days = useMemo(() => daysAround(todayISO, WEEKS_BACK, WEEKS_AHEAD), [todayISO]);
@@ -155,7 +177,7 @@ export function TimeGrid({ mode, selectedISO, todayISO, clock, dayFor, version, 
   }, []);
 
   return (
-    <View style={styles.grid}>
+    <View style={[styles.grid, { paddingHorizontal: sidePadding }]}>
       <View style={{ width: GUTTER }}>
         <View style={{ height: headingHeight }} />
         <View style={{ height: HOUR_COUNT * hourHeight }}>
@@ -248,7 +270,7 @@ const DayColumn = memo(function DayColumn({
   layout: "narrow" | "medium" | "wide";
   headingHeight: number;
   weekStart: boolean;
-  onOpenDay: (iso: string) => void;
+  onOpenDay?: (iso: string) => void;
 }) {
   const theme = useTheme();
   const date = parseLocalISO(iso) ?? new Date();
@@ -282,9 +304,10 @@ const DayColumn = memo(function DayColumn({
     <View style={[{ width }, styles.column]}>
       {headingHeight > 0 ? (
       <Pressable
-        onPress={() => onOpenDay(iso)}
-        accessibilityRole="button"
-        accessibilityLabel={`${weekdayLabel(date)} ${shortDateLabel(date)}${day?.exams.length ? ", koe" : ""}, avaa päivä`}
+        onPress={onOpenDay ? () => onOpenDay(iso) : undefined}
+        disabled={!onOpenDay}
+        accessibilityRole={onOpenDay ? "button" : "text"}
+        accessibilityLabel={`${weekdayLabel(date)} ${shortDateLabel(date)}${day?.exams.length ? ", koe" : ""}${onOpenDay ? ", avaa päivä" : ""}`}
         style={[styles.heading, { height: headingHeight }]}
       >
         <View>
@@ -359,19 +382,33 @@ const DayColumn = memo(function DayColumn({
             }
             const state = status(row);
             const isNow = state === "now";
-            const secondary = isNow ? colors.textOnDark : theme.textSecondary;
-            // Side by side, a title has about 40pt in the three-day view and
-            // shows four letters; the course code fits whole.
-            const label = narrow || laneCount > 1 ? row.code || row.title : row.title;
+            // A lesson takes its palkki's colour; one with no palkki (not a
+            // selected course, or a friend's lesson) keeps the accent's.
+            const tone = row.palkki ? theme.palkki[(row.palkki - 1) % theme.palkki.length] : null;
+            const fill = isNow ? (tone?.solid ?? theme.accent) : (tone?.fill ?? theme.event);
+            const edge = tone?.edge ?? theme.accent;
+            const titleColour = isNow ? colors.textOnDark : (tone?.text ?? theme.eventText);
+            const secondary = isNow ? colors.textOnDark : (tone?.muted ?? theme.eventMuted);
+            // The course code, not the title: titles repeat across subjects
+            // ("Kertaus" is a maths course and a biology one), while a code
+            // names one course. It is also short enough to fit whole in a
+            // narrow column. The title stands in only when there is no code.
+            const label = row.code || row.title;
             const times = narrow
               ? finnishClock(row.start)
               : `${finnishClock(row.start)}–${finnishClock(row.end)}`;
+            // The room beside the course code, on the title's first line, so it
+            // shows on every lesson however short, rather than on a line below
+            // that a short lesson has no height for.
+            // Left out of a block too narrow to hold both: in the week view a
+            // column is about 45pt, and the room would squeeze the course code
+            // down to a letter or two.
+            const roomLabel = row.room && frame.width >= MIN_ROOM_BLOCK_WIDTH ? roomBadge(row.room) : "";
             const lunchLabel = row.lunch
               ? `${finnishClock(row.lunch.start)}–${finnishClock(row.lunch.end)}`
               : "";
-            const meta = wide
-              ? [row.code, row.room, row.teacher].filter(Boolean).join(" · ")
-              : row.room;
+            // The teacher, in the day view, which has the width for it.
+            const meta = wide ? row.teacher : "";
 
             // Lines are given out from the block's height, most important
             // first, so nothing is cut off half-drawn by the block's edge.
@@ -385,58 +422,59 @@ const DayColumn = memo(function DayColumn({
             };
             const showTime = take(metaLine);
             const showMeta = !!meta && take(metaLine);
-            const showLunch = wide && !!row.lunch && take(LINE.micro);
             const showNow = wide && isNow && take(LINE.caption);
             const titleLines = Math.min(narrow ? 3 : 2, 1 + Math.max(0, Math.floor(room / titleLine)));
 
-            const lunchTop = row.lunch ? at(row.lunch.start) - top : 0;
-            const lunchHeight = row.lunch ? at(row.lunch.end) - at(row.lunch.start) : 0;
             return (
               <Pressable
                 key={`${row.start}-${row.code}-${index}`}
                 // In the day view a lesson is already the day on screen, so it
                 // is read as text rather than offered as a button that does nothing.
-                onPress={wide ? undefined : () => onOpenDay(iso)}
-                accessibilityRole={wide ? "text" : "button"}
+                onPress={wide || !onOpenDay ? undefined : () => onOpenDay(iso)}
+                accessibilityRole={wide || !onOpenDay ? "text" : "button"}
                 accessibilityLabel={`${row.title}, ${finnishClock(row.start)}–${finnishClock(row.end)}${row.room ? `, ${row.room}` : ""}${row.exam ? ", koe" : ""}${row.lunch ? `, lounas ${lunchLabel}` : ""}`}
                 style={[
                   styles.block,
                   frame,
-                  { backgroundColor: isNow ? theme.accent : theme.event },
+                  { backgroundColor: fill },
                   state === "past" && styles.past,
                 ]}
               >
-                {/* The lunch break at its own time inside the lesson, under
-                    the text, as a calendar draws an event within another. */}
-                {row.lunch && lunchHeight > 0 ? (
-                  <View
-                    pointerEvents="none"
-                    style={[
-                      styles.lunchBand,
-                      { top: lunchTop, height: lunchHeight, backgroundColor: theme.lunchFill },
-                      // Faded on the current lesson, whose white text would
-                      // vanish against the pale yellow where the two meet.
-                      isNow && styles.lunchBandNow,
-                    ]}
-                  >
-                    {lunchHeight >= 12 ? (
-                      <PlatformSymbol ios="fork.knife" android="restaurant" size={10} tintColor={theme.lunchText} />
-                    ) : null}
-                  </View>
-                ) : null}
                 {/* A view, not a border: a left border on a rounded block
                     bends into the corners instead of running straight. */}
-                <View pointerEvents="none" style={[styles.edge, { backgroundColor: theme.accent }]} />
+                <View pointerEvents="none" style={[styles.edge, { backgroundColor: edge }]} />
                 {row.exam ? (
-                  <View pointerEvents="none" style={[styles.examOutline, { borderColor: theme.accent }]} />
+                  <View pointerEvents="none" style={[styles.examOutline, { borderColor: edge }]} />
                 ) : null}
-                <AppText
-                  variant={wide ? "rowTitle" : "caption"}
-                  numberOfLines={titleLines}
-                  style={[fonts.semiBold, { color: isNow ? colors.textOnDark : theme.eventText }]}
-                >
-                  {row.exam ? `Koe · ${label}` : label}
-                </AppText>
+                <View style={styles.titleRow}>
+                  <AppText
+                    variant={wide ? "rowTitle" : "caption"}
+                    numberOfLines={titleLines}
+                    style={[fonts.semiBold, styles.title, { color: titleColour }]}
+                  >
+                    {row.exam ? `Koe · ${label}` : label}
+                  </AppText>
+                  {roomLabel ? (
+                    // A pill in the block's own colour, so the room reads as a
+                    // label beside the title rather than a second title.
+                    <View
+                      style={[
+                        styles.roomPill,
+                        // Centred on the code's first line: the pill is 16pt
+                        // tall, the day view's title line 20pt.
+                        { marginTop: wide ? 2 : 0, backgroundColor: isNow ? theme.onSolidTint : `${edge}26` },
+                      ]}
+                    >
+                      <AppText
+                        variant="micro"
+                        numberOfLines={1}
+                        style={[fonts.semiBold, styles.room, { color: isNow ? colors.textOnDark : titleColour }]}
+                      >
+                        {roomLabel}
+                      </AppText>
+                    </View>
+                  ) : null}
+                </View>
                 {showTime ? (
                   <AppText
                     variant={wide ? "caption" : "micro"}
@@ -455,14 +493,18 @@ const DayColumn = memo(function DayColumn({
                     {meta}
                   </AppText>
                 ) : null}
-                {showLunch ? (
-                  <AppText
-                    variant="micro"
-                    numberOfLines={1}
-                    style={[styles.tabular, { color: isNow ? colors.textOnDark : theme.lunchText }]}
-                  >
-                    {`Lounas ${lunchLabel}`}
-                  </AppText>
+                {/* The lunch break as a pill in the lesson's bottom corner, in
+                    line with the text, clear of the title and the lines under
+                    it. The times on the pill say when, so it need not sit at
+                    the lunch's own height. */}
+                {row.lunch ? (
+                  <View pointerEvents="none" style={styles.lunchPill}>
+                    <LunchPill
+                      start={finnishClock(row.lunch.start)}
+                      end={finnishClock(row.lunch.end)}
+                      size={wide ? "full" : narrow || laneCount > 1 ? "icon" : "times"}
+                    />
+                  </View>
                 ) : null}
                 {showNow ? (
                   <AppText variant="caption" style={[fonts.medium, { color: colors.textOnDark }]}>
@@ -476,8 +518,8 @@ const DayColumn = memo(function DayColumn({
 
         {isToday && nowTop >= 0 && nowTop <= bodyHeight ? (
           // Centred on the minute: the line is 2pt, so it starts 1pt above.
-          <View pointerEvents="none" style={[styles.nowLine, { top: nowTop - 1, backgroundColor: theme.accent }]}>
-            <View style={[styles.nowDot, { backgroundColor: theme.accent }]} />
+          <View pointerEvents="none" style={[styles.nowLine, { top: nowTop - 1, backgroundColor: theme.nowLine }]}>
+            <View style={[styles.nowDot, { backgroundColor: theme.nowLine }]} />
           </View>
         ) : null}
       </View>
@@ -486,7 +528,7 @@ const DayColumn = memo(function DayColumn({
 });
 
 const styles = StyleSheet.create({
-  grid: { flexDirection: "row", paddingHorizontal: SIDE_PADDING, paddingBottom: 16 },
+  grid: { flexDirection: "row", paddingBottom: 16 },
   hourLabel: {
     position: "absolute",
     right: 6,
@@ -513,18 +555,25 @@ const styles = StyleSheet.create({
     overflow: "hidden",
   },
   edge: { position: "absolute", left: 0, top: 0, bottom: 0, width: 3 },
+  titleRow: { flexDirection: "row", alignItems: "flex-start", gap: 4 },
+  // The title gives way to the room: a code cut short still says which
+  // course, a room number cut short says nothing. Not `flex: 1`, which
+  // would push the room to the far edge instead of beside the code.
+  title: { flexShrink: 1 },
+  // Right after the course code rather than in the block's corner, where a
+  // capsule fought the block's tighter corner.
+  roomPill: {
+    flexShrink: 0,
+    maxWidth: "70%",
+    borderRadius: radii.pill,
+    paddingHorizontal: 5,
+    paddingVertical: 1,
+  },
+  room: { fontVariant: ["tabular-nums"] },
   examOutline: { position: "absolute", top: 0, right: 0, bottom: 0, left: 0, borderWidth: 1.5, borderRadius: radii.sm },
   tabular: { fontVariant: ["tabular-nums"] },
-  lunchBand: {
-    position: "absolute",
-    left: 0,
-    right: 0,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "flex-end",
-    paddingRight: 4,
-  },
-  lunchBandNow: { opacity: 0.3 },
+  // In line with the text, past the 3pt accent edge.
+  lunchPill: { position: "absolute", left: 7, bottom: BLOCK_PAD },
   emptyDay: { textAlign: "center", marginTop: 40 },
   past: { opacity: 0.45 },
   lunchAlone: { position: "absolute" },

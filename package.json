@@ -18,6 +18,7 @@
     "test:now-next": "tsc lib/scheduleNowNext.ts --ignoreConfig --outDir .expo/now-next-test-build --module node16 --moduleResolution node16 --target es2020 --esModuleInterop --skipLibCheck && node --test tests/scheduleNowNext.test.cjs",
     "test:widget-data": "tsc lib/widgetDataCore.ts --ignoreConfig --outDir .expo/widget-data-test-build --module node16 --moduleResolution node16 --target es2020 --esModuleInterop --skipLibCheck && node --test tests/widgetData.test.cjs",
     "test:day-agenda": "tsc lib/wilma/dayAgendaCore.ts --ignoreConfig --outDir .expo/day-agenda-test-build --module node16 --moduleResolution node16 --target es2020 --esModuleInterop --skipLibCheck && node --test tests/dayAgenda.test.cjs",
+    "test:message-status": "tsc lib/wilma/messageStatusCore.ts --ignoreConfig --outDir .expo/message-status-test-build --module node16 --moduleResolution node16 --target es2020 --esModuleInterop --skipLibCheck && node --test tests/messageStatus.test.cjs",
     "test:wilma-errors": "tsc lib/wilma/wilmaErrorText.ts lib/networkErrors.ts --ignoreConfig --outDir .expo/wilma-error-text-test-build --module node16 --moduleResolution node16 --target es2022 --esModuleInterop --skipLibCheck && node --test tests/wilmaErrorText.test.cjs"
   },
   "dependencies": {

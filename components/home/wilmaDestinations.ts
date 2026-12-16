@@ -12,8 +12,8 @@ type IconProps = React.ComponentProps<typeof RowIcon>;
  */
 export type WilmaSection = "Opinnot" | "Koulu";
 
-/** The menu's groups, in order: your own studies first, then the school's. */
-export const WILMA_SECTIONS: WilmaSection[] = ["Opinnot", "Koulu"];
+/** The menu's groups, in order: the school's first, then your own studies. */
+export const WILMA_SECTIONS: WilmaSection[] = ["Koulu", "Opinnot"];
 
 export const WILMA_DESTINATIONS: {
   section: WilmaSection;
