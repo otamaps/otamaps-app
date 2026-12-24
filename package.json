@@ -27,6 +27,8 @@
     "test:friend-presence": "tsc lib/friendPresenceCore.ts --ignoreConfig --outDir .expo/friend-presence-test-build --module node16 --moduleResolution node16 --target es2020 --esModuleInterop --skipLibCheck && node --test tests/friendPresence.test.cjs",
     "test:today-card": "tsc lib/todayCardCore.ts --ignoreConfig --outDir .expo/today-card-test-build --module node16 --moduleResolution node16 --target es2020 --esModuleInterop --skipLibCheck && node --test tests/todayCard.test.cjs",
     "test:consent": "tsc lib/consentCore.ts --ignoreConfig --outDir .expo/consent-test-build --module node16 --moduleResolution node16 --target es2020 --esModuleInterop --skipLibCheck && node --test tests/consent.test.cjs",
+    "update:map-snapshot": "node scripts/update-map-snapshot.js",
+    "test:map-snapshot": "node --test tests/mapSnapshot.test.cjs",
     "test:network": "tsc lib/networkErrors.ts --ignoreConfig --outDir .expo/network-test-build --module node16 --moduleResolution node16 --target es2022 --esModuleInterop --skipLibCheck && node --test tests/networkErrors.test.cjs",
     "test:offline": "tsc lib/offlineCore.ts --ignoreConfig --outDir .expo/offline-test-build --module node16 --moduleResolution node16 --target es2020 --esModuleInterop --skipLibCheck && node --test tests/offline.test.cjs",
     "test:wilma-errors": "tsc lib/wilma/wilmaErrorText.ts lib/networkErrors.ts --ignoreConfig --outDir .expo/wilma-error-text-test-build --module node16 --moduleResolution node16 --target es2022 --esModuleInterop --skipLibCheck && node --test tests/wilmaErrorText.test.cjs"

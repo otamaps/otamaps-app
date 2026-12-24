@@ -1,4 +1,4 @@
-import { mayReplaceRows, parseSavedRows } from '@/lib/offlineCore';
+import { mayReplaceRows, parseSavedRows, type SavedRows } from '@/lib/offlineCore';
 import { supabase } from '@/lib/supabase';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { create } from 'zustand';
@@ -53,6 +53,17 @@ type FeatureState = {
   clearFeatures: () => void;
 };
 
+/**
+ * The map that ships with the app, for a phone that has never reached the
+ * server. Refreshed with `yarn update:map-snapshot`. Loaded only when it is
+ * needed, as it is large and nearly every launch has a newer copy saved. The
+ * zero makes it count as out of date, so the server is still asked.
+ */
+async function shippedRows<T>(table: 'rooms' | 'features'): Promise<SavedRows<T>> {
+  const snapshot = await import('./mapSnapshot.json');
+  return { data: snapshot[table] as unknown as T[], timestamp: 0 };
+}
+
 const CACHE_KEY = 'room_cache';
 const TTL = 10 * 60 * 1000; 
 
@@ -75,7 +86,8 @@ export const useRoomStore = create<RoomState>((set, get) => ({
         // Shown whatever its age, then replaced by the download below. An old
         // map is right about nearly everything; when the server is down, an
         // expired copy used to be thrown away for an empty one.
-        const saved = parseSavedRows<Room>(await AsyncStorage.getItem(CACHE_KEY));
+        const saved = parseSavedRows<Room>(await AsyncStorage.getItem(CACHE_KEY))
+          ?? (get().rooms.length === 0 ? await shippedRows<Room>('rooms') : null);
         if (saved) {
           const fresh = now - saved.timestamp < TTL;
           set({ rooms: saved.data, lastFetched: saved.timestamp, loading: !fresh });
@@ -122,7 +134,8 @@ export const useFeatureStore = create<FeatureState>((set, get) => ({
 
     try {
       if (!force) {
-        const saved = parseSavedRows<Feature>(await AsyncStorage.getItem(FEATURES_CACHE_KEY));
+        const saved = parseSavedRows<Feature>(await AsyncStorage.getItem(FEATURES_CACHE_KEY))
+          ?? (get().features.length === 0 ? await shippedRows<Feature>('features') : null);
         if (saved) {
           const fresh = now - saved.timestamp < TTL;
           set({ features: saved.data, lastFetched: saved.timestamp, loading: !fresh });
