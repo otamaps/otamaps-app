@@ -38,6 +38,7 @@ import {
   LocationFix,
   LocationUpdateResult,
   LocationUploadReason,
+  OTAMAPS_BEACON_NAME,
   OTAMAPS_SERVICE_UUID,
   PositionEstimate,
   StartTrackingResult,
@@ -359,13 +360,24 @@ function startScan(): void {
   snapshot.diagnostics.lastError = null;
   emitSnapshot(true);
 
-  const filtered = Platform.OS === "ios" || scanIsForScreenOff;
   const started = manager.startDeviceScan(
-    filtered ? [OTAMAPS_SERVICE_UUID] : null,
+    // Not on Android, where this looks only in the list of services. The
+    // beacons have their UUID in the service data and list none, so it never
+    // heard one. iOS finds them by it all the same.
+    Platform.OS === "ios" ? [OTAMAPS_SERVICE_UUID] : null,
     {
       allowDuplicates: true,
       ...(Platform.OS === "android"
         ? { scanMode: scanIsForScreenOff ? ScanMode.LowPower : ScanMode.Balanced }
+        : {}),
+      // Either one is enough. From patches/react-native-ble-plx: a build
+      // without it scans with no filter, and hears nothing once the screen is
+      // off, but does not fail.
+      ...(scanIsForScreenOff
+        ? {
+            serviceDataUUIDs: [OTAMAPS_SERVICE_UUID],
+            deviceNames: [OTAMAPS_BEACON_NAME],
+          }
         : {}),
     },
     (error, device) => {

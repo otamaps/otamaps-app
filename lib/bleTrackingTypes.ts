@@ -1,4 +1,6 @@
 export const OTAMAPS_SERVICE_UUID = "f47fcfd9-0634-49de-8e99-80d05ae8fcef";
+/** The name every beacon's firmware gives itself. Others may use it too. */
+export const OTAMAPS_BEACON_NAME = "Room";
 export const BLE_RSSI_THRESHOLD = -80;
 export const BLE_BEACON_STALE_MS = 15_000;
 /**

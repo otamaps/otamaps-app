@@ -1,0 +1,160 @@
+diff --git a/node_modules/react-native-ble-plx/android/src/main/java/com/bleplx/BlePlxModule.java b/node_modules/react-native-ble-plx/android/src/main/java/com/bleplx/BlePlxModule.java
+index d4ef9c5..46d5feb 100644
+--- a/node_modules/react-native-ble-plx/android/src/main/java/com/bleplx/BlePlxModule.java
++++ b/node_modules/react-native-ble-plx/android/src/main/java/com/bleplx/BlePlxModule.java
+@@ -214,6 +214,8 @@ public class BlePlxModule extends ReactContextBaseJavaModule {
+     int scanMode = DEFAULT_SCAN_MODE_LOW_POWER;
+     int callbackType = DEFAULT_CALLBACK_TYPE_ALL_MATCHES;
+     boolean legacyScan = true;
++    String[] serviceDataUUIDs = null;
++    String[] deviceNames = null;
+ 
+     if (options != null) {
+       if (options.hasKey("scanMode") && options.getType("scanMode") == ReadableType.Number) {
+@@ -225,10 +227,17 @@ public class BlePlxModule extends ReactContextBaseJavaModule {
+       if (options.hasKey("legacyScan") && options.getType("legacyScan") == ReadableType.Boolean) {
+         legacyScan = options.getBoolean("legacyScan");
+       }
++      if (options.hasKey("serviceDataUUIDs") && options.getType("serviceDataUUIDs") == ReadableType.Array) {
++        serviceDataUUIDs = ReadableArrayConverter.toStringArray(options.getArray("serviceDataUUIDs"));
++      }
++      if (options.hasKey("deviceNames") && options.getType("deviceNames") == ReadableType.Array) {
++        deviceNames = ReadableArrayConverter.toStringArray(options.getArray("deviceNames"));
++      }
+     }
+ 
+     bleAdapter.startDeviceScan(
+       filteredUUIDs != null ? ReadableArrayConverter.toStringArray(filteredUUIDs) : null,
++      serviceDataUUIDs, deviceNames,
+       scanMode, callbackType, legacyScan,
+       new OnEventCallback<ScanResult>() {
+         @Override
+diff --git a/node_modules/react-native-ble-plx/android/src/main/java/com/bleplx/adapter/BleAdapter.java b/node_modules/react-native-ble-plx/android/src/main/java/com/bleplx/adapter/BleAdapter.java
+index 07f0995..aaac776 100644
+--- a/node_modules/react-native-ble-plx/android/src/main/java/com/bleplx/adapter/BleAdapter.java
++++ b/node_modules/react-native-ble-plx/android/src/main/java/com/bleplx/adapter/BleAdapter.java
+@@ -26,6 +26,8 @@ public interface BleAdapter {
+ 
+   void startDeviceScan(
+     String[] filteredUUIDs,
++    String[] serviceDataUUIDs,
++    String[] deviceNames,
+     int scanMode,
+     int callbackType,
+     boolean legacyScan,
+diff --git a/node_modules/react-native-ble-plx/android/src/main/java/com/bleplx/adapter/BleModule.java b/node_modules/react-native-ble-plx/android/src/main/java/com/bleplx/adapter/BleModule.java
+index 44392b6..b7130d4 100755
+--- a/node_modules/react-native-ble-plx/android/src/main/java/com/bleplx/adapter/BleModule.java
++++ b/node_modules/react-native-ble-plx/android/src/main/java/com/bleplx/adapter/BleModule.java
+@@ -187,22 +187,44 @@ public class BleModule extends ReactContextBaseJavaModule implements BleAdapter
+ 
+   @Override
+   public void startDeviceScan(String[] filteredUUIDs,
++                              String[] serviceDataUUIDs,
++                              String[] deviceNames,
+                               int scanMode,
+                               int callbackType,
+                               boolean legacyScan,
+                               OnEventCallback<ScanResult> onEventCallback,
+                               OnErrorCallback onErrorCallback) {
+-    UUID[] uuids = null;
++    // Android reports a device that matches any one of these.
++    List<ScanFilter> filters = new ArrayList<>();
+ 
+     if (filteredUUIDs != null) {
+-      uuids = UUIDConverter.convert(filteredUUIDs);
++      UUID[] uuids = UUIDConverter.convert(filteredUUIDs);
+       if (uuids == null) {
+         onErrorCallback.onError(BleErrorUtils.invalidIdentifiers(filteredUUIDs));
+         return;
+       }
++      for (UUID uuid : uuids) {
++        filters.add(new ScanFilter.Builder().setServiceUuid(new ParcelUuid(uuid)).build());
++      }
++    }
++    if (serviceDataUUIDs != null) {
++      UUID[] uuids = UUIDConverter.convert(serviceDataUUIDs);
++      if (uuids == null) {
++        onErrorCallback.onError(BleErrorUtils.invalidIdentifiers(serviceDataUUIDs));
++        return;
++      }
++      for (UUID uuid : uuids) {
++        // Empty data, not null: Android skips the filter when the data is null.
++        filters.add(new ScanFilter.Builder().setServiceData(new ParcelUuid(uuid), new byte[0]).build());
++      }
++    }
++    if (deviceNames != null) {
++      for (String deviceName : deviceNames) {
++        filters.add(new ScanFilter.Builder().setDeviceName(deviceName).build());
++      }
+     }
+ 
+-    safeStartDeviceScan(uuids, scanMode, callbackType, legacyScan, onEventCallback, onErrorCallback);
++    safeStartDeviceScan(filters.toArray(new ScanFilter[0]), scanMode, callbackType, legacyScan, onEventCallback, onErrorCallback);
+   }
+ 
+   @Override
+@@ -1172,7 +1194,7 @@ public class BleModule extends ReactContextBaseJavaModule implements BleAdapter
+     }
+   }
+ 
+-  private void safeStartDeviceScan(final UUID[] uuids,
++  private void safeStartDeviceScan(final ScanFilter[] filters,
+                                    final int scanMode,
+                                    final int callbackType,
+                                    final boolean legacyScan,
+@@ -1189,12 +1211,6 @@ public class BleModule extends ReactContextBaseJavaModule implements BleAdapter
+       .setLegacy(legacyScan)
+       .build();
+ 
+-    int length = uuids == null ? 0 : uuids.length;
+-    ScanFilter[] filters = new ScanFilter[length];
+-    for (int i = 0; i < length; i++) {
+-      filters[i] = new ScanFilter.Builder().setServiceUuid(ParcelUuid.fromString(uuids[i].toString())).build();
+-    }
+-
+     scanSubscription = rxBleClient
+       .scanBleDevices(scanSettings, filters)
+       .subscribe(scanResult -> {
+diff --git a/node_modules/react-native-ble-plx/src/TypeDefinition.js b/node_modules/react-native-ble-plx/src/TypeDefinition.js
+index fb954bd..fc8a652 100644
+--- a/node_modules/react-native-ble-plx/src/TypeDefinition.js
++++ b/node_modules/react-native-ble-plx/src/TypeDefinition.js
+@@ -190,6 +190,18 @@ export interface ScanOptions {
+    * @instance
+    */
+   legacyScan?: boolean;
++  /**
++   * Also report devices that carry service data for one of these UUIDs, listed as a service or not [Android only]
++   * @memberof ScanOptions
++   * @instance
++   */
++  serviceDataUUIDs?: Array<UUID>;
++  /**
++   * Also report devices whose advertised name is exactly one of these [Android only]
++   * @memberof ScanOptions
++   * @instance
++   */
++  deviceNames?: Array<string>;
+ }
+ 
+ /**
+diff --git a/node_modules/react-native-ble-plx/src/index.d.ts b/node_modules/react-native-ble-plx/src/index.d.ts
+index d1ef75c..1aa22e3 100644
+--- a/node_modules/react-native-ble-plx/src/index.d.ts
++++ b/node_modules/react-native-ble-plx/src/index.d.ts
+@@ -172,6 +172,14 @@ declare module 'react-native-ble-plx' {
+      * https://developer.android.com/reference/android/bluetooth/le/ScanSettings.Builder#setLegacy(boolean)
+      */
+     legacyScan?: boolean
++    /**
++     * Also report devices that carry service data for one of these UUIDs, listed as a service or not [Android only]
++     */
++    serviceDataUUIDs?: UUID[]
++    /**
++     * Also report devices whose advertised name is exactly one of these [Android only]
++     */
++    deviceNames?: string[]
+   }
+ 
+   /**

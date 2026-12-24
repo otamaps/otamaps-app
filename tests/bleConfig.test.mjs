@@ -27,6 +27,21 @@ test("Android declares a persistent connected-device foreground service", () => 
   assert.match(pluginSource, /android:maxSdkVersion': '30'/);
 });
 
+test("Android can filter a scan by what the beacons send", () => {
+  // They list no service, so the library's own UUID filter never matches one,
+  // and without a filter Android stops the scan when the screen goes off.
+  const patch = readFileSync(
+    join(root, "patches/react-native-ble-plx+3.5.1.patch"),
+    "utf8"
+  );
+  assert.match(patch, /^\+.*setServiceData\(new ParcelUuid\(uuid\), new byte\[0\]\)/m);
+  assert.match(patch, /^\+.*setDeviceName\(deviceName\)/m);
+
+  const runtime = readFileSync(join(root, "lib/bleTrackingRuntime.ts"), "utf8");
+  assert.match(runtime, /serviceDataUUIDs: \[OTAMAPS_SERVICE_UUID\]/);
+  assert.match(runtime, /deviceNames: \[OTAMAPS_BEACON_NAME\]/);
+});
+
 test("all EAS build profiles use the canonical Supabase project", () => {
   for (const profileName of ["development", "preview", "production"]) {
     assert.equal(
