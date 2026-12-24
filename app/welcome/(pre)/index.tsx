@@ -280,6 +280,23 @@ export default function WelcomeScreen() {
               </Text>
             </Pressable>
 
+            {/* Signing in needs the server, and the map does not: it ships with
+                the app. Development builds only. */}
+            {__DEV__ ? (
+              <Pressable
+                accessibilityRole="button"
+                style={({ pressed }) => [
+                  styles.emailButton,
+                  pressed && styles.emailButtonPressed,
+                ]}
+                onPress={() => router.replace("/map")}
+              >
+                <Text style={styles.emailButtonText}>
+                  Ohita kirjautuminen ja avaa kartta (kehitys)
+                </Text>
+              </Pressable>
+            ) : null}
+
             <Text style={styles.credentialNotice}>
               Wilma-tunnukset välitetään suojatusti Wilmalle. Ne säilytetään vain
               tämän laitteen suojatussa tallennustilassa automaattista

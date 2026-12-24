@@ -4,6 +4,7 @@ const {
   chooseSession,
   isGatewayFailure,
   isLoginUndecided,
+  isSameRows,
   isSessionExpired,
   mayReplaceRows,
   parseSavedRows,
@@ -84,4 +85,13 @@ test("never lets an empty download wipe a map that works", () => {
   assert.equal(mayReplaceRows([1], []), false);
   assert.equal(mayReplaceRows([1], [2]), true);
   assert.equal(mayReplaceRows([], []), true);
+});
+
+test("knows a download that is the same as the saved map", () => {
+  const rows = [{ id: "a", geometry: { coordinates: [[1, 2]] } }, { id: "b", geometry: null }];
+  assert.equal(isSameRows(rows, structuredClone(rows)), true);
+  assert.equal(isSameRows(rows, rows.slice(1)), false);
+  const moved = structuredClone(rows);
+  moved[0].geometry.coordinates[0][0] = 1.0000001;
+  assert.equal(isSameRows(rows, moved), false);
 });

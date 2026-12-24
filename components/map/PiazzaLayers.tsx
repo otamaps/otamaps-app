@@ -1,12 +1,12 @@
-import { FillExtrusionLayer, FillLayer, ShapeSource } from "@rnmapbox/maps";
+import { FillExtrusionLayer, FillLayer } from "@rnmapbox/maps";
 import { useMemo } from "react";
 
+import { ShapeSource } from "@/components/map/MapSource";
 import { SunkenLayers } from "@/components/map/SunkenLayers";
 import { useTheme } from "@/components/ui";
 import { piazzaColours } from "@/lib/floorColourCore";
 import { sunkenFaces } from "@/lib/floorModelCore";
-import { glbFromFaces } from "@/lib/glbCore";
-import { storeMapModel } from "@/lib/mapModelFile";
+import { mapModel } from "@/lib/mapModelFile";
 import { mixedColour } from "@/lib/mapRoomStyleCore";
 import type { FlatShape, PiazzaModel, RaisedShape } from "@/lib/piazzaCore";
 
@@ -34,7 +34,10 @@ export function PiazzaSunkenLayers({
     () =>
       Object.entries(models).flatMap(([at, model]) => {
         if (!model?.sunken.length) return [];
-        const file = storeMapModel(`piazza-${at}`, glbFromFaces(sunkenFaces(model, palette)));
+        const file = mapModel(`piazza-${at}`, [model, palette], () => ({
+          anchor: model.anchor,
+          faces: sunkenFaces(model, palette),
+        }));
         return file ? [{ ...file, floor: Number(at) }] : [];
       }),
     [models, palette],

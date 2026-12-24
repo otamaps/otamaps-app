@@ -33,11 +33,11 @@ export type FurniturePart = {
 };
 
 /** Where a point lies on the map. */
-type Place = (east: number, south: number) => LngLat;
+export type Place = (east: number, south: number) => LngLat;
 
 /** Under half the real heights, like the walls and staircases beside them. */
-const TABLE_TOP_M = 0.34;
-const TABLE_THICKNESS_M = 0.05;
+export const TABLE_TOP_M = 0.34;
+export const TABLE_THICKNESS_M = 0.05;
 const SEAT_TOP_M = 0.2;
 const SEAT_THICKNESS_M = 0.04;
 const BACK_TOP_M = 0.42;
@@ -49,7 +49,7 @@ const CHAIR_M = 0.42;
 const CHAIR_BACK_M = 0.07;
 /** How far a chair's middle stands outside the edge of its table. */
 const CHAIR_OUT_M = 0.14;
-const LEG_M = 0.08;
+export const LEG_M = 0.08;
 
 /** `count` tables in line, `spacing` apart, with the middle one at `middle`. */
 const inLine = (count: number, middle: number, spacing: number) =>
@@ -116,7 +116,7 @@ const CHAIRS: FurnitureKind[] = [
 ];
 
 /** A box `length` along its own direction and `width` across it, turned by `angle` from east to south. */
-function block(
+export function block(
   place: Place,
   [east, south]: [number, number],
   length: number,
@@ -163,11 +163,13 @@ function chair(
 }
 
 /** A long table with its chairs. `angle` is the way its long side runs. */
-function longTable(
+export function longTable(
   place: Place,
   [east, south]: [number, number],
   angle: number,
   index: number,
+  length = TABLE_LENGTH_M,
+  chairsPerSide = CHAIRS_PER_SIDE,
 ): FurniturePart[] {
   const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
   const at = (along: number, across: number): [number, number] => [
@@ -175,20 +177,20 @@ function longTable(
     south + along * sin + across * cos,
   ];
   const under = TABLE_TOP_M - TABLE_THICKNESS_M;
-  const spacing = TABLE_LENGTH_M / CHAIRS_PER_SIDE;
-  const seats = Array.from({ length: CHAIRS_PER_SIDE }, (_, i) => (i + 0.5) * spacing);
+  const spacing = length / chairsPerSide;
+  const seats = Array.from({ length: chairsPerSide }, (_, i) => (i + 0.5) * spacing);
   return [
     {
       kind: "table",
       part: "top",
-      ring: block(place, [east, south], TABLE_LENGTH_M, TABLE_WIDTH_M, angle),
+      ring: block(place, [east, south], length, TABLE_WIDTH_M, angle),
       base: under,
       top: TABLE_TOP_M,
     },
     ...[-1, 1].map((end): FurniturePart => ({
       kind: "table",
       part: "leg",
-      ring: block(place, at(end * (TABLE_LENGTH_M / 2 - 0.3), 0), LEG_M, TABLE_WIDTH_M * 0.7, angle),
+      ring: block(place, at(end * (length / 2 - 0.3), 0), LEG_M, TABLE_WIDTH_M * 0.7, angle),
       base: 0,
       top: under,
     })),
@@ -196,18 +198,21 @@ function longTable(
       seats.flatMap((along, i) =>
         chair(
           place,
-          at(along - TABLE_LENGTH_M / 2, side * (TABLE_WIDTH_M / 2 + CHAIR_OUT_M)),
+          at(along - length / 2, side * (TABLE_WIDTH_M / 2 + CHAIR_OUT_M)),
           angle - (side * Math.PI) / 2,
-          CHAIRS[(index * 5 + (side > 0 ? CHAIRS_PER_SIDE : 0) + i) % CHAIRS.length],
+          CHAIRS[(index * 5 + (side > 0 ? chairsPerSide : 0) + i) % CHAIRS.length],
         ),
       ),
     ),
   ];
 }
 
-/** A small round table with three or four yellow chairs. All are on its northern half, as the glass is right to the south. */
-function roundTable(place: Place, [east, south]: [number, number], index: number): FurniturePart[] {
-  const chairs = index % 2 ? 3 : 4;
+/** A small round table with a yellow chair in each of the directions, from east to south. */
+export function roundTable(
+  place: Place,
+  [east, south]: [number, number],
+  directions: number[],
+): FurniturePart[] {
   const under = TABLE_TOP_M - TABLE_THICKNESS_M;
   const round = Array.from({ length: 13 }, (_, i) => {
     const angle = ((i % 12) * Math.PI) / 6;
@@ -225,8 +230,7 @@ function roundTable(place: Place, [east, south]: [number, number], index: number
       base: 0,
       top: under,
     },
-    ...Array.from({ length: chairs }, (_, i) => {
-      const angle = Math.PI + (Math.PI * i) / (chairs - 1);
+    ...directions.flatMap((angle) => {
       const out = ROUND_RADIUS_M + CHAIR_OUT_M;
       return chair(
         place,
@@ -234,7 +238,7 @@ function roundTable(place: Place, [east, south]: [number, number], index: number
         angle + Math.PI,
         "chairYellow",
       );
-    }).flat(),
+    }),
   ];
 }
 
@@ -278,7 +282,60 @@ export function roundTables(
       [backPillars[i][0] + ROUND_BESIDE_M, backPillars[i][1] - behind],
       [east - ROUND_BESIDE_M, south - behind],
     ])
-    .flatMap((at, i) => roundTable(place, at, i));
+    .flatMap((at, i) => {
+      // Three or four chairs, all on the northern half, as the glass is right to the south.
+      const chairs = i % 2 ? 3 : 4;
+      const directions = Array.from(
+        { length: chairs },
+        (_, chair) => Math.PI + (Math.PI * chair) / (chairs - 1),
+      );
+      return roundTable(place, at, directions);
+    });
+}
+
+/** A sofa that is `length` along `angle`. Whoever sits in it looks a quarter turn on from there. */
+export function sofa(
+  place: Place,
+  [east, south]: [number, number],
+  angle: number,
+  length = SOFA_LENGTH_M,
+  depth = SOFA_DEPTH_M,
+): FurniturePart[] {
+  const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
+  /** `along` from its middle, `out` from its back. */
+  const at = (along: number, out: number): [number, number] => [
+    east + along * cos + (depth / 2 - out) * sin,
+    south + along * sin - (depth / 2 - out) * cos,
+  ];
+  return [
+    {
+      kind: "sofa",
+      part: "seat",
+      ring: block(place, at(0, depth / 2), length, depth, angle),
+      base: 0,
+      top: SEAT_TOP_M,
+    },
+    {
+      kind: "sofa",
+      part: "back",
+      ring: block(place, at(0, SOFA_EDGE_M / 2), length, SOFA_EDGE_M, angle),
+      base: SEAT_TOP_M,
+      top: BACK_TOP_M,
+    },
+    ...[-1, 1].map((end): FurniturePart => ({
+      kind: "sofa",
+      part: "arm",
+      ring: block(
+        place,
+        at((end * (length - SOFA_EDGE_M)) / 2, (SOFA_EDGE_M + depth) / 2),
+        SOFA_EDGE_M,
+        depth - SOFA_EDGE_M,
+        angle,
+      ),
+      base: SEAT_TOP_M,
+      top: SOFA_ARM_TOP_M,
+    })),
+  ];
 }
 
 /**
@@ -294,44 +351,17 @@ export function sofas(
 ): FurniturePart[] {
   const angle = Math.atan2(to[1] - from[1], to[0] - from[0]);
   const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
-  const middle = [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2];
-  /** `along` from the middle of the gap, `out` from the glass into the hallway. */
-  const at = (along: number, out: number): [number, number] => [
-    middle[0] + along * cos + (toGlass - out) * sin,
-    middle[1] + along * sin - (toGlass - out) * cos,
-  ];
-  return inLine(2, 0, SOFA_LENGTH_M + SOFA_GAP_M).flatMap((along): FurniturePart[] => [
-    {
-      kind: "sofa",
-      part: "seat",
-      ring: block(place, at(along, SOFA_DEPTH_M / 2), SOFA_LENGTH_M, SOFA_DEPTH_M, angle),
-      base: 0,
-      top: SEAT_TOP_M,
-    },
-    {
-      kind: "sofa",
-      part: "back",
-      ring: block(place, at(along, SOFA_EDGE_M / 2), SOFA_LENGTH_M, SOFA_EDGE_M, angle),
-      base: SEAT_TOP_M,
-      top: BACK_TOP_M,
-    },
-    ...[-1, 1].map((end): FurniturePart => ({
-      kind: "sofa",
-      part: "arm",
-      ring: block(
-        place,
-        at(
-          along + (end * (SOFA_LENGTH_M - SOFA_EDGE_M)) / 2,
-          (SOFA_EDGE_M + SOFA_DEPTH_M) / 2,
-        ),
-        SOFA_EDGE_M,
-        SOFA_DEPTH_M - SOFA_EDGE_M,
-        angle,
-      ),
-      base: SEAT_TOP_M,
-      top: SOFA_ARM_TOP_M,
-    })),
-  ]);
+  const fromLine = toGlass - SOFA_DEPTH_M / 2;
+  return inLine(2, 0, SOFA_LENGTH_M + SOFA_GAP_M).flatMap((along) =>
+    sofa(
+      place,
+      [
+        (from[0] + to[0]) / 2 + along * cos + fromLine * sin,
+        (from[1] + to[1]) / 2 + along * sin - fromLine * cos,
+      ],
+      angle,
+    ),
+  );
 }
 
 /** A group of lockers in a line from one point to another. */

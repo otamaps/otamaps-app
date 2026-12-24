@@ -1,5 +1,5 @@
 import { withAddedRooms } from '@/lib/addedRoomsCore';
-import { mayReplaceRows, parseSavedRows, type SavedRows } from '@/lib/offlineCore';
+import { isSameRows, mayReplaceRows, parseSavedRows, type SavedRows } from '@/lib/offlineCore';
 import { supabase } from '@/lib/supabase';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { create } from 'zustand';
@@ -82,6 +82,7 @@ export const useRoomStore = create<RoomState>((set, get) => ({
 
     set({ loading: true, error: null });
 
+    let shown: unknown[] = [];
     try {
       if (!force) {
         // Shown whatever its age, then replaced by the download below. An old
@@ -90,6 +91,7 @@ export const useRoomStore = create<RoomState>((set, get) => ({
         const saved = parseSavedRows<Room>(await AsyncStorage.getItem(CACHE_KEY))
           ?? (get().rooms.length === 0 ? await shippedRows<Room>('rooms') : null);
         if (saved) {
+          shown = saved.data;
           const fresh = now - saved.timestamp < TTL;
           set({ rooms: withAddedRooms(saved.data), lastFetched: saved.timestamp, loading: !fresh });
           if (fresh) return;
@@ -105,6 +107,10 @@ export const useRoomStore = create<RoomState>((set, get) => ({
       }
 
       await AsyncStorage.setItem(CACHE_KEY, JSON.stringify({ data, timestamp: now }));
+      if (isSameRows(shown, data ?? [])) {
+        set({ lastFetched: now, loading: false });
+        return;
+      }
       set({ rooms: withAddedRooms(data as Room[]), lastFetched: now, loading: false });
     } catch (err: any) {
       set({ error: err.message, loading: false });
@@ -133,11 +139,13 @@ export const useFeatureStore = create<FeatureState>((set, get) => ({
 
     set({ loading: true, error: null });
 
+    let shown: unknown[] = [];
     try {
       if (!force) {
         const saved = parseSavedRows<Feature>(await AsyncStorage.getItem(FEATURES_CACHE_KEY))
           ?? (get().features.length === 0 ? await shippedRows<Feature>('features') : null);
         if (saved) {
+          shown = saved.data;
           const fresh = now - saved.timestamp < TTL;
           set({ features: saved.data, lastFetched: saved.timestamp, loading: !fresh });
           if (fresh) return;
@@ -155,6 +163,10 @@ export const useFeatureStore = create<FeatureState>((set, get) => ({
       }
 
       await AsyncStorage.setItem(FEATURES_CACHE_KEY, JSON.stringify({ data, timestamp: now }));
+      if (isSameRows(shown, data ?? [])) {
+        set({ lastFetched: now, loading: false });
+        return;
+      }
       set({ features: data, lastFetched: now, loading: false });
     } catch (err: any) {
       set({ error: err.message, loading: false });
