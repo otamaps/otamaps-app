@@ -320,6 +320,12 @@ test("puts a wall between the pillars by the western staircase and glass south o
   const longer = [west, east, south - 0.05, north + 0.05];
   assert.equal(pillars.filter((pillar) => overlap(pillar, longer)).length, 2);
   assert.ok(east < -5, "the wall runs into the staircase");
+  // As thick and as tall as the two, so that the three look like one piece.
+  const [pillar] = pillars.filter((other) => overlap(other, longer));
+  near(west, pillar[0]);
+  near(east, pillar[1]);
+  const [height, tall] = ["wall", "column"].map((kind) => ofKind(ground.raised, kind)[0].properties.height);
+  assert.equal(height, tall);
   for (const [w, e, s, n] of glass) {
     assert.equal(pillars.filter((pillar) => overlap(pillar, [w - 0.05, e + 0.05, s, n])).length, 2);
     assert.ok(n < -10.8, "the glass stands on Piazza");

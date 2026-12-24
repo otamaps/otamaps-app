@@ -42,6 +42,9 @@ const { stairsDown } = require("../.expo/floor-move-test-build/stairsDownCore.js
 const { spiralStairs } = require("../.expo/floor-move-test-build/spiralStairsCore.js");
 const { barFaces, halfOf, postFaces } = require("../.expo/floor-move-test-build/barCore.js");
 const { studioShapes, studioWalls } = require("../.expo/floor-move-test-build/studioCore.js");
+const { libraryShapes } = require("../.expo/floor-move-test-build/libraryCore.js");
+const { entrance } = require("../.expo/floor-move-test-build/entranceCore.js");
+const { cornerShapes } = require("../.expo/floor-move-test-build/temenurkkaCore.js");
 const { withAddedRooms } = require("../.expo/floor-move-test-build/addedRoomsCore.js");
 const { without } = require("../.expo/floor-move-test-build/wallCutCore.js");
 const { glbFromFaces } = require("../.expo/floor-move-test-build/glbCore.js");
@@ -562,6 +565,231 @@ test("puts three sofas along the hallway, across from Otasali", () => {
   for (const [i, [from]] of each.slice(1).entries()) near(from - each[i][1], 0.8);
 });
 
+test("fills the hall inside the main entrance, and only where Piazza is", () => {
+  // The glass wall's own corner, which everything is measured from.
+  const corner = [24.81917156, 60.18413711];
+  const piazza = room("Piazza", 1, rect(-5, -35, 9, -20, corner));
+  const { shapes, facesFrom } = entrance(1, [piazza]);
+  for (const shape of shapes) {
+    const covers = area(inRoom(shape).slice(0, -1));
+    assert.ok(covers > LEAST_DRAWN_M2, `${shape.properties.kind} covers ${covers}`);
+  }
+  const middles = (kind) =>
+    ofKind(shapes, kind).map((shape) => {
+      const points = shape.geometry.coordinates[0].slice(0, -1).map((at) => toMetres(corner, at));
+      return [0, 1].map((axis) => points.reduce((sum, point) => sum + point[axis], 0) / points.length);
+    });
+  // You can walk between any two tables, and they are taller than those you sit at.
+  const tables = middles("standingTable");
+  assert.equal(tables.length, 8);
+  tables.forEach((a, i) => {
+    for (const b of tables.slice(i + 1)) assert.ok(Math.hypot(a[0] - b[0], a[1] - b[1]) > 1.5);
+  });
+  assert.ok(ofKind(shapes, "standingTable")[0].properties.height > 0.34 * 1.8);
+  // As you come in, facing south, the swings are to your left. Most of the tables are not.
+  const [mat] = middles("swingMat");
+  assert.equal(tables.filter(([east]) => east > 5).length, 3);
+  assert.ok(mat[0] > 5);
+  assert.equal(ofKind(shapes, "swingSeat").length, 2 * 6);
+  // The benches are spread evenly from one wall to the other.
+  const benches = middles("bench");
+  assert.equal(benches.length, 4);
+  assert.equal(ofKind(shapes, "benchBack").length, 4);
+  const steps = benches.slice(1).map(([x, y], i) => Math.hypot(x - benches[i][0], y - benches[i][1]));
+  for (const step of steps) near(step, steps[0], 0.05);
+  // The pool table is past the swings, with room to play between it and the WC.
+  const [cloth] = middles("poolCloth");
+  assert.ok(cloth[0] - mat[0] > 1.75 + 0.7 + 1.5 && cloth[0] < 13.5, `${cloth}`);
+  assert.equal(ofKind(shapes, "poolPocket").length, 6);
+  // Two coat racks on each side of the entrance, which is between -7.4 and -0.1 along
+  // the wall, longer inwards than along it, and with room to walk past the swings. The
+  // western ones go on to the end of Harrin koppi.
+  const hooks = middles("coatHook");
+  const [western, eastern] = [hooks.filter(([east]) => east < -7.4), hooks.filter(([east]) => east > 0.2)];
+  assert.equal(western.length + eastern.length, hooks.length);
+  assert.equal(eastern.length, 2 * 7);
+  assert.ok(western.length > 2 * eastern.length);
+  // Two groups of lockers with a gap, by the pillar at the other end of the hall.
+  const lockers = middles("redLocker");
+  assert.equal(lockers.length, 2);
+  assert.equal(ofKind(shapes, "redLockerEdge").length, 2 * 9);
+  const apart = Math.hypot(lockers[1][0] - lockers[0][0], lockers[1][1] - lockers[0][1]);
+  assert.ok(apart - 4.2 > 1 && apart - 4.2 < 1.5, `${apart}`);
+  assert.ok(Math.min(...hooks.map((at) => Math.hypot(at[0] - mat[0], at[1] - mat[1]))) > 1.75 + 1);
+  // Harrin koppi's higher desk is on the side with the coat racks, and the lower one further from them.
+  const [higher, lower] = ofKind(shapes, "deskTop");
+  assert.ok(higher.properties.height > lower.properties.height + 0.15);
+  const deskMiddles = middles("deskTop").map(([east]) => east);
+  assert.ok(deskMiddles[1] < deskMiddles[0] && deskMiddles[0] < Math.min(...western.map(([east]) => east)));
+  // The wall of the higher one goes further in near the floor, and nothing is under the lower one.
+  const [[wallOfDesk], [foot]] = [ofKind(shapes, "desk"), ofKind(shapes, "deskFoot")];
+  assert.equal(ofKind(shapes, "desk").length + ofKind(shapes, "deskFoot").length, 2);
+  assert.equal(foot.properties.height, wallOfDesk.properties.base);
+  assert.ok(reach([wallOfDesk], 0)[1] - reach([foot], 0)[1] > 0.05);
+  assert.ok(reach([foot], 0)[0] > reach([lower], 0)[1] - 0.3, "none of it under the lower one");
+  const [pillar] = middles("pillar");
+  assert.ok(Math.abs(pillar[0] - deskMiddles[0]) < 1.5 && pillar[0] > deskMiddles[0], "at the corner of the two");
+  // The glass starts where the low wall ends.
+  const [sill] = ofKind(shapes, "windowSill");
+  const [onDesk, inWall] = [true, false].map((is) =>
+    ofKind(shapes, "pane").filter(({ properties }) => (properties.height < 1) === is),
+  );
+  assert.equal(inWall.length, 5 + 2);
+  for (const pane of inWall) assert.equal(pane.properties.base, sill.properties.height);
+  // The short panes are just above the higher desk, and not over the lower one.
+  assert.equal(onDesk.length, 3 + 2);
+  for (const pane of onDesk) near(pane.properties.base, higher.properties.height + 0.07);
+  assert.ok(reach(onDesk, 0)[0] >= reach([higher], 0)[0] - 0.01);
+  // With a stand at both ends of every pane, six faces each, from the desk up.
+  const stands = facesFrom(corner).filter(({ kind }) => kind === "glassStand");
+  assert.equal(stands.length, 6 * (4 + 3));
+  const ups = stands.flatMap(({ corners }) => corners.map(([, , up]) => up));
+  assert.ok(ups.every((up) => Number.isFinite(up)));
+  near(Math.min(...ups), higher.properties.height, 0.02);
+  // Every leg stands on the floor and goes up to its table.
+  const legs = facesFrom(corner).filter(({ kind }) => kind === "tableLeg");
+  assert.ok(Math.min(...legs.flatMap(({ corners }) => corners.map(([, , up]) => up))) > -0.05);
+  assert.equal(entrance(2, [{ ...piazza, floor: 2 }]), null);
+  assert.equal(entrance(1, [room("Studio", 1, piazza.geometry)]), null);
+  assert.equal(entrance(1, [room("Piazza", 1, rect(500, 0, 510, 10, corner))]), null);
+  // The outer wall is open there, and as it was in a map of something else.
+  const wall = rect(-1, 0.4, 13, 0.6, corner).coordinates;
+  assert.ok(drawnWalls(1, [piazza])(wall).length > 1);
+  assert.equal(drawnWalls(1, [])(wall).length, 1);
+  assert.equal(ofKind(shapes, "windowSill").length, 2, "on both sides of the entrance");
+  // The wall by the staircase that the school does not have goes whole, and one beside it stays.
+  const [end, start] = [[24.8189674, 60.18395713], [24.81901526, 60.18381137]].map((at) => toMetres(corner, at));
+  const along = (aside) =>
+    [[start, -0.15], [end, -0.15], [end, 0.15], [start, 0.15], [start, -0.15]].map(
+      ([[x, y], out]) => rect(x + out + aside, y, x + out + aside, y, corner).coordinates[0][0],
+    );
+  assert.equal(drawnWalls(1, [piazza])([along(0)]).length, 0);
+  assert.equal(drawnWalls(1, [])([along(0)]).length, 1);
+  assert.equal(drawnWalls(1, [piazza])([along(2)]).length, 1);
+  assert.ok(drawnWalls(1, [piazza])(rect(-13, -1.9, -7, -1, corner).coordinates).length > 1);
+});
+
+/** The library's outline in metres, turned upright: the WC and the meeting room take a corner each. */
+const LIBRARY = [
+  [0, 0], [4.93, 0], [4.93, -2.7], [12.07, -2.7], [12.45, 18.9], [4.7, 18.9], [4.77, 14.68], [0, 14.68], [0, 0],
+];
+
+test("puts bookshelves and two round sofas in the library, clear of its walls and each other", () => {
+  const helmet = room("Helmet", 1, { type: "Polygon", coordinates: [LIBRARY.map(([x, y]) => rect(x, y, x, y).coordinates[0][0])] });
+  const shapes = libraryShapes(1, [helmet]);
+  for (const shape of shapes) {
+    const { kind, base, height } = shape.properties;
+    const covers = area(inRoom(shape).slice(0, -1));
+    assert.ok(covers > LEAST_DRAWN_M2, `${kind} covers ${covers}`);
+    assert.ok(height > base && height <= 1.2, kind);
+    const [[west, east], [south, north]] = [reach([shape], 0), reach([shape], 1)];
+    // Those are in the walls or behind them, and the solid part reaches the northern one.
+    if (["pane", "windowSill", "windowPost", "libraryDoor", "libraryDoorHandle", "libraryWall", "redLocker", "redLockerEdge"].includes(kind)) continue;
+    assert.ok(west > 0.05 && east < 12.3 && south > 0.05 && north < 14.7, `${kind} ${[west, east, south, north]}`);
+  }
+  const sofas = ofKind(shapes, "librarySofa").filter(({ properties }) => properties.height - properties.base === 0.2);
+  assert.equal(sofas.length, 6);
+  // A narrow hall is left between the WC and the solid part behind the last shelves.
+  const [solid] = ofKind(shapes, "libraryWall");
+  assert.ok(reach([solid], 0)[0] - 4.77 > 1.5 && reach([solid], 0)[0] - 4.77 < 2.5);
+  // From the meeting room on: wall, the door, wall again, and glass that ends before the corner.
+  const inHallwayWall = shapes.filter((shape) => reach([shape], 1)[1] < 0);
+  const [door, glass] = ["libraryDoor", "pane"].map((kind) => reach(ofKind(inHallwayWall, kind), 0));
+  assert.ok(door[0] > 5.2 && glass[0] - door[1] > 0.3 && glass[1] < 11.95);
+  const pieces = drawnWalls(1, [helmet])(rect(4.9, -2.85, 12, -2.55).coordinates);
+  const left = pieces.map((rings) => reach([{ geometry: { coordinates: rings.rings } }], 0)).sort(([a], [b]) => a - b);
+  assert.equal(left.length, 3);
+  near(left[0][1], door[0], 0.02);
+  near(left[1][0], door[1], 0.02);
+  near(left[2][0], glass[1], 0.02);
+  // The lockers are in the hallway, from the end of the glass that is not by the door.
+  const [lockers] = ofKind(shapes, "redLocker");
+  const pane = (glass[1] - glass[0]) / 4;
+  const [from, to] = reach([lockers], 0);
+  near(to, glass[1], 0.03);
+  assert.ok(to - from > 1.5 * pane && to - from < 2 * pane);
+  assert.ok(reach([lockers], 1)[1] < Math.min(...ofKind(inHallwayWall, "pane").map((shape) => reach([shape], 1)[0])));
+  assert.equal(ofKind(shapes, "redLockerEdge").length, 4);
+  // The window is between two shelves, with the table in front of it.
+  const [sill, table] = ["windowSill", "libraryTable"].map((kind) => reach(ofKind(shapes, kind), 1));
+  const byWindow = ofKind(shapes, "shelfFrame").filter((shape) => reach([shape], 0)[0] > 11.6);
+  assert.ok(byWindow.every((shape) => reach([shape], 1)[1] < sill[0] || reach([shape], 1)[0] > sill[1]));
+  near((sill[0] + sill[1]) / 2, (table[0] + table[1]) / 2, 0.1);
+  assert.equal(drawnWalls(1, [helmet])(rect(12, 5, 12.3, 18.9).coordinates).length, 2);
+  // No piece of a sofa stands in a shelf.
+  const boxes = ofKind(shapes, "shelfFrame").map((shape) => [reach([shape], 0), reach([shape], 1)]);
+  for (const [x, y] of ofKind(shapes, "librarySofa").flatMap(inRoom)) {
+    assert.ok(!boxes.some(([[w, e], [s, n]]) => x > w && x < e && y > s && y < n), `${x} ${y}`);
+  }
+  // Three of the pieces are on the platform, and lie on it.
+  const [platform] = ofKind(shapes, "libraryPlatform");
+  const raised = sofas.filter(({ properties }) => properties.base > 0);
+  // A shelf closes it off to the north, from the western wall.
+  const [, end] = reach([platform], 1);
+  const across = ofKind(shapes, "shelfFrame").filter(
+    (shape) => reach([shape], 1)[0] >= end - 0.01 && reach([shape], 1)[1] < end + 0.5 && reach([shape], 0)[1] < 4.2,
+  );
+  assert.ok(reach(across, 0)[0] < 0.2 && reach(across, 0)[1] > 2.5);
+  assert.equal(raised.length, 3);
+  for (const axis of [0, 1]) {
+    assert.ok(reach(raised, axis)[0] > reach([platform], axis)[0] && reach(raised, axis)[1] < reach([platform], axis)[1]);
+  }
+  assert.ok(raised.every(({ properties }) => Math.abs(properties.base - platform.properties.height) < 1e-9));
+  assert.deepEqual(libraryShapes(2, [{ ...helmet, floor: 2 }]), []);
+  assert.deepEqual(libraryShapes(1, [room("Helmet", 1, rect(0, 0, 8, 6))]), [], "redrawn as something else");
+});
+
+test("furnishes Temenurkka along Otasali's wall, and keeps the way through it clear", () => {
+  const corner = room("Temenurkka", 1, rect(3, -6.6, 18.3, 0));
+  const shapes = cornerShapes(1, [corner]);
+  for (const shape of shapes) {
+    const [west, east] = reach([shape], 0);
+    const [south, north] = reach([shape], 1);
+    assert.ok(west > 3.1 && east < 18.2 && south > -6.46 && north < 0.09, shape.properties.kind);
+    const covers = area(inRoom(shape).slice(0, -1));
+    assert.ok(covers > LEAST_DRAWN_M2, `${shape.properties.kind} covers ${covers}`);
+    assert.ok(shape.properties.height > shape.properties.base && shape.properties.height <= 1.2);
+  }
+  // From the west, as in the photo from the hallway: piano, guitars, sofa.
+  const from = (kind) => reach(ofKind(shapes, kind), 0);
+  assert.ok(from("piano")[1] < from("guitar")[0] && from("guitar")[1] < from("greySofa")[0]);
+  // The glass box is by the windows, with a mat outside its door and another that fills it.
+  const box = [0, 1].map((axis) => reach(ofKind(shapes, "pane"), axis));
+  const [outer, inner] = ofKind(shapes, "doormat");
+  const mat = reach([outer], 1);
+  assert.ok(mat[0] > box[1][1] - 0.05 && mat[1] < reach(ofKind(shapes, "greySofa"), 1)[0]);
+  for (const axis of [0, 1]) {
+    const [low, high] = reach([inner], axis);
+    assert.ok(low >= box[axis][0] - 0.001 && high < box[axis][1] && high - low > box[axis][1] - box[axis][0] - 0.2);
+  }
+  // The sofa in front of the screen: a straight piece against the outer wall and two curved ones, with gaps.
+  const [straight, ...curved] = ofKind(shapes, "lightSofa")
+    .filter(({ properties }) => properties.base === 0)
+    .sort((a, b) => a.geometry.coordinates[0].length - b.geometry.coordinates[0].length);
+  near(reach([straight], 1)[0], -6.6 + 0.15);
+  assert.equal(straight.geometry.coordinates[0].length, 5);
+  assert.equal(curved.length, 2);
+  assert.ok(curved.every(({ geometry }) => geometry.coordinates[0].length > 12));
+  const [byStraight, byPiano] = curved.sort((a, b) => reach([a], 1)[0] - reach([b], 1)[0]);
+  for (const [one, other] of [[straight, byStraight], [byStraight, byPiano]]) {
+    const gap = Math.min(
+      ...inRoom(one).flatMap(([x, y]) => inRoom(other).map(([a, b]) => Math.hypot(x - a, y - b))),
+    );
+    assert.ok(gap > 0.4 && gap < 1.2, `${gap}`);
+  }
+  // There is room to sit at the piano.
+  assert.ok(reach(ofKind(shapes, "piano"), 1)[0] - reach([byPiano], 1)[1] > 0.6);
+  assert.ok(from("screen")[1] < from("lightSofa")[0] + 0.1);
+  // Which corner the ring starts at, and which way round, makes no difference.
+  const ring = corner.geometry.coordinates[0].slice(0, 4).reverse();
+  const turned = room("Temenurkka", 1, { type: "Polygon", coordinates: [[...ring, ring[0]]] });
+  near(reach(cornerShapes(1, [turned]), 0)[0], reach(shapes, 0)[0]);
+  near(reach(cornerShapes(1, [turned]), 1)[1], reach(shapes, 1)[1]);
+  assert.deepEqual(cornerShapes(2, [{ ...corner, floor: 2 }]), []);
+  assert.deepEqual(cornerShapes(null, [corner]), []);
+  assert.deepEqual(cornerShapes(1, [room("Temenurkka", 1, rect(0, 0, 4, 3))]), [], "redrawn as something else");
+});
+
 const numbered = (number, geometry) => ({ ...room("Opetustila", 1, geometry), room_number: number });
 const CURTAINED = numbered("1519", rect(30, 10, 45, 18));
 const GLAZED = numbered("1520", rect(45, 10, 60, 18));
@@ -935,7 +1163,7 @@ test("slopes a bar along its path, and cuts it at the ground", () => {
   near(Math.max(...post.flatMap(({ corners }) => corners.map(([x]) => x))), 1.05);
 });
 
-test("paints Studio black inside and hangs a green screen by the staircase", () => {
+test("paints Studio's walls black inside and hangs a green screen by the staircase", () => {
   // A wall 20 cm thick between Studio and the staircase, with the room's outline down its middle.
   const wall = rect(-1, 4.9, 9, 5.1).coordinates;
   const parts = studioWalls(1, [STUDIO])({ rings: wall, black: false });
@@ -1013,13 +1241,15 @@ test("stands a low wall, handrails and red lockers round the staircase down", ()
   near(holeDeep[1], 4.7);
   near(holeWide[0], 0);
   near(holeWide[1], 7.12);
-  // The lockers are on the far side of the hallway, which stays clear, in two rows.
+  // The lockers are on the far side of the hallway, which stays clear, in three rows.
   const lockers = ofKind(shapes, "redLocker");
   const [, deep] = reaches("redLocker");
   assert.ok(deep[1] < -1.2 && deep[0] > -2.1);
-  const [byWc, byStairs] = lockers.map((row) => reach([row], 0)).sort(([p], [q]) => q - p);
-  // Between them are 30 cm of wall, a single door and 30 cm again.
-  near(byWc[0] - byStairs[1], 1.5, 0.02);
+  const rows = lockers.map((row) => reach([row], 0)).sort(([p], [q]) => q - p);
+  assert.equal(rows.length, 3);
+  // Between each two are 30 cm of wall, a single door and 30 cm again.
+  near(rows[0][0] - rows[1][1], 1.56, 0.02);
+  near(rows[1][0] - rows[2][1], 1.5, 0.02);
   // Two rails on each side, which cross the floor on their way down without a step or a gap.
   const anchor = [24.8174, 60.184];
   const above = railsFrom(anchor);
@@ -1056,6 +1286,39 @@ test("opens floor 1 over the staircase down, on the map and in the model", () =>
   // Floor 2 sees only Piazza's part of floor 1.
   const part = floorModel(1, rooms, [DOWN], undefined, palette, rect(50, 0, 60, 10).coordinates[0].slice(0, -1));
   assert.ok(heights(part)[0] >= 0);
+});
+
+test("makes a room of the accessible WC between the two others across from the library", () => {
+  const rooms = [
+    room("Helmet", 1, rect(0, 10, 12, 30)),
+    room("WC | Miehet", 1, rect(40, 0, 45, 5)),
+    { ...room("WC | Miehet", 1, rect(12, 0, 17, 5)), id: "men" },
+    { ...room("WC | Naiset", 1, rect(0, 0, 7.6, 5)), id: "women" },
+    room("WC | Naiset", 2, rect(5, 8, 10, 9)),
+  ];
+  const added = withAddedRooms(rooms);
+  assert.equal(added.length, rooms.length + 1);
+  const wc = added.at(-1);
+  assert.equal(wc.title, "WC | Esteetön");
+  assert.equal(wc.floor, 1);
+  // All that is between them, and as deep as they are.
+  const [west, east] = reach([wc], 0);
+  near(west, 7.6);
+  near(east, 12);
+  near(reach([wc], 1)[1], 5);
+  near(reach([wc], 1)[0], 0);
+  const block = rect(7.6, 0, 12, 5).coordinates;
+  const open = (all) =>
+    drawnWalls(1, all)(block).reduce(
+      (sum, { rings }) => sum - area(rings[0].slice(0, -1).map((corner) => toMetres(rings[0][0], corner))),
+      4.4 * 5,
+    );
+  near(open(added), (4.4 - 0.22) * (5 - 0.11), 0.05);
+  near(open(rooms), 0, 0.01);
+  // Not twice, and one far away is another WC.
+  assert.equal(withAddedRooms(added), added);
+  assert.equal(withAddedRooms([...rooms, room("WC | Esteetön", 1, rect(60, 0, 62, 2))]).length, rooms.length + 2);
+  assert.equal(withAddedRooms(rooms.slice(1)).length, rooms.length - 1, "no library");
 });
 
 test("makes a room of the accessible WC, the solid square beside the men's in Temekäytävä", () => {

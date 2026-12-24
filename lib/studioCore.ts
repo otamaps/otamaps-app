@@ -1,6 +1,6 @@
 /**
- * Studio on floor 1: black inside, with a green screen that hangs in front of
- * the wall towards the staircase down. Farrukh described both. How wide the
+ * Studio on floor 1: black walls, with a green screen that hangs in front of
+ * the one towards the staircase down. Farrukh described both. How wide the
  * screen is, and how far it hangs from the wall, are guesses.
  */
 

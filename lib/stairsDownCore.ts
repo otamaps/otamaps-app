@@ -4,8 +4,9 @@
  * upper end: straight down and away from you, between Studio's wall and a low
  * white one towards the hallway, with two wooden handrails on each side, a wall
  * that ends over the foot of it, and red lockers along the hallway. Farrukh
- * added that the lockers go on to the women's WC, past a single door that is
- * left out. How deep they are, and where they end in the west, are guesses.
+ * added that the lockers go on to the women's WC and past it, with a single door
+ * between the groups that is left out. How deep they are, and where they end in
+ * the west, are guesses.
  */
 
 import { barFaces, halfOf } from "./barCore";
@@ -80,10 +81,12 @@ const LOCKER_M = 0.5;
 const LOCKER_TOP_M = 1.05;
 const LOCKER_DOOR_M = 0.42;
 /**
- * From the corner of the women's WC, and along the staircase. Between them is a
- * door, with 30 cm of wall on both sides.
+ * Along the wall of the women's WC, where they have nine doors in Farrukh's
+ * photo from in front of OPK-huone, from its corner, and along the staircase.
+ * Between each two is a door, with 30 cm of wall on both sides.
  */
 const LOCKER_ROWS = [
+  [-12.64, -8.86],
   [-7.3, -1.2],
   [0.3, 7.44],
 ];
@@ -155,39 +158,32 @@ function rectangle(place: Place, x0: number, y0: number, x1: number, y1: number)
   return [place(x0, y0), place(x1, y0), place(x1, y1), place(x0, y1), place(x0, y0)];
 }
 
-function shapesOf(place: Place, length: number, width: number): StairsDownShape[] {
-  const shape = (
-    kind: StairsDownKind,
-    ring: LngLat[],
-    base: number,
-    height: number,
-  ): StairsDownShape => ({
-    type: "Feature",
-    geometry: { type: "Polygon", coordinates: [ring] },
+function shape<Kind extends string>(kind: Kind, ring: LngLat[], base: number, height: number) {
+  return {
+    type: "Feature" as const,
+    geometry: { type: "Polygon" as const, coordinates: [ring] },
     properties: { kind, base, height },
-  });
-  const lockers = LOCKER_ROWS.flatMap(([from, to]) => {
-    const doors = Math.round((to - from) / LOCKER_DOOR_M);
-    /** Against the wall, which is not quite in line with the staircase. */
-    const block = (kind: StairsDownKind, x0: number, x1: number, raised: number) => {
-      const back = (along: number) => along * HALLWAY_NARROWS - HALLWAY_M;
-      const front = LOCKER_M + raised;
-      const ring = [
-        place(x0, back(x0)),
-        place(x1, back(x1)),
-        place(x1, back(x1) + front),
-        place(x0, back(x0) + front),
-      ];
-      return shape(kind, [...ring, ring[0]], 0, LOCKER_TOP_M + raised);
-    };
-    return [
-      block("redLocker", from, to, 0),
-      ...Array.from({ length: doors - 1 }, (_, i) => {
-        const at = from + ((to - from) * (i + 1)) / doors - LOCKER_LINE_M / 2;
-        return block("redLockerEdge", at, at + LOCKER_LINE_M, LOCKER_LINE_RAISED_M);
-      }),
-    ];
-  });
+  };
+}
+
+/** A group of red lockers, from one place to another along a wall and out from it. */
+export function redLockers(place: Place, from: number, to: number) {
+  const block = (kind: "redLocker" | "redLockerEdge", x0: number, x1: number, raised: number) =>
+    shape(kind, rectangle(place, x0, 0, x1, LOCKER_M + raised), 0, LOCKER_TOP_M + raised);
+  const doors = Math.round((to - from) / LOCKER_DOOR_M);
+  return [
+    block("redLocker", from, to, 0),
+    ...Array.from({ length: doors - 1 }, (_, i) => {
+      const at = from + ((to - from) * (i + 1)) / doors - LOCKER_LINE_M / 2;
+      return block("redLockerEdge", at, at + LOCKER_LINE_M, LOCKER_LINE_RAISED_M);
+    }),
+  ];
+}
+
+function shapesOf(place: Place, length: number, width: number): StairsDownShape[] {
+  /** Against the wall, which is not quite in line with the staircase. */
+  const byWall: Place = (along, out) => place(along, along * HALLWAY_NARROWS - HALLWAY_M + out);
+  const lockers = LOCKER_ROWS.flatMap(([from, to]) => redLockers(byWall, from, to));
   const parapet = rectangle(place, -PARAPET_BEFORE_M, 0, length, PARAPET_M);
   return [shape("parapet", parapet, 0, PARAPET_TOP_M), ...lockers];
 }

@@ -21,6 +21,7 @@ import {
   LINE_BLUR_M,
   type SportsHall,
 } from "@/lib/sportsHallCore";
+import type { Entrance } from "@/lib/entranceCore";
 import type { SpiralStairs } from "@/lib/spiralStairsCore";
 import { type StairsDown, STAIRS_DARKNESS } from "@/lib/stairsDownCore";
 
@@ -167,20 +168,26 @@ export function StairsDownLayers({ stairs, isOpen }: { stairs: StairsDown | null
 }
 
 /**
- * The railings of the staircases, while floor 1 is on the ground. Mount it
+ * The railings of the staircases, and the thin sloping parts of what is inside
+ * the main entrance, while floor 1 is on the ground. Mount it
  * after the walls: a model and the walls hide each other by where they stand,
  * but the flat floor would be painted over one that is mounted before it.
  */
 export function RailLayers({
   stairs,
   spiral,
+  hallway,
   isOpen,
 }: {
   stairs: StairsDown | null;
   spiral: SpiralStairs | null;
+  hallway: Entrance | null;
   isOpen: boolean;
 }) {
-  const railed = useMemo(() => (stairs || spiral ? { stairs, spiral } : null), [stairs, spiral]);
+  const railed = useMemo(
+    () => (stairs || spiral || hallway ? { stairs, spiral, hallway } : null),
+    [stairs, spiral, hallway],
+  );
   const { stored } = useStoredModel("rails", railed, railModel);
   const place = useModelPlace(isOpen ? stored : undefined);
   return (

@@ -5,7 +5,7 @@
  * is read from what the rooms do carry: their title, and the fill colour the
  * map editor saved. The editor only ever saves three greys and blues — a
  * room, a WC, and an open area such as a corridor — so any other colour was
- * picked by hand for that one room (Helmet's orange) and is kept as it is.
+ * picked by hand for that one room and is kept as it is.
  */
 
 export type RoomCategory =
@@ -121,15 +121,24 @@ export function wcKind(title: unknown, roomNumber?: unknown): WcKind | null {
 }
 
 /**
- * Whether a room is black inside: Studio, Otasali, and what lies behind its
- * stage, which is its store and a music room. 1518 is a music room too and is not.
+ * Whether a room is black inside, floor and all: Otasali, and what lies behind
+ * its stage, which is its store and a music room. 1518 is a music room too and is not.
  */
 export function isBlackRoom(title: unknown, roomNumber: unknown): boolean {
   return (
     includesAny(normalise(title), ["otasali", "temevarasto"]) ||
-    normalise(title) === "studio" ||
     normalise(roomNumber) === "1504"
   );
+}
+
+/** Studio has black walls like those, but a grey carpet. */
+export function isStudio(title: unknown): boolean {
+  return normalise(title) === "studio";
+}
+
+/** The library, which has a floor of its own colour on floor 1. */
+export function isHelmet(title: unknown): boolean {
+  return normalise(title) === "helmet";
 }
 
 export function roomCategory(
@@ -175,6 +184,9 @@ export function roomCategory(
   return "classroom";
 }
 
+/** Its number in the map data is 2, which means nothing to anyone. Everyone knows it by its name. */
+const isKnownByName = (title: unknown) => normalise(title) === "harrin koppi";
+
 /**
  * The room's main label: its number, or its name when it has no number. WCs
  * and lifts are named by what they are, as their titles vary by room.
@@ -187,7 +199,7 @@ export function roomLabel(
   if (category === "wc") return "WC";
   if (category === "lift") return "Hissi";
   const number = roomNumber == null ? "" : String(roomNumber).trim();
-  if (number) return number;
+  if (number && !isKnownByName(title)) return number;
   return title == null ? "" : String(title).trim();
 }
 
@@ -201,7 +213,7 @@ export function roomSubtitle(title: unknown, roomNumber: unknown): string {
   if (wc) return { women: "Naiset", men: "Miehet", accessible: "Esteetön", wc: "" }[wc];
   const number = roomNumber == null ? "" : String(roomNumber).trim();
   const name = title == null ? "" : String(title).trim();
-  if (!number || !name) return "";
+  if (!number || !name || isKnownByName(title)) return "";
   if (name.toLowerCase() === number.toLowerCase()) return "";
   if (name.toLowerCase() === "opetustila") return "";
   return name;

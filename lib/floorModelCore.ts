@@ -6,6 +6,9 @@
  */
 
 import {
+  cornerColours,
+  entranceColours,
+  libraryColours,
   colourOfRoom,
   courtColours,
   type FloorPalette,
@@ -35,6 +38,9 @@ import { type SpiralStairs, spiralStairs } from "./spiralStairsCore";
 import { courtFaces, courtShapes, type SportsHall, sportsHall } from "./sportsHallCore";
 import { type StairsDown, stairsDown } from "./stairsDownCore";
 import { studioShapes } from "./studioCore";
+import { cornerShapes } from "./temenurkkaCore";
+import { type Entrance, entrance } from "./entranceCore";
+import { libraryShapes } from "./libraryCore";
 import { theatreShapes } from "./theatreCore";
 import { without } from "./wallCutCore";
 import type { WellFace } from "./wellCore";
@@ -384,6 +390,7 @@ export function floorModel(
   faces.push(...wellFaces(lines, courtColours(palette)));
 
   const spiral = spiralStairs(floor, rooms, features);
+  const hallway = entrance(floor, rooms);
   const wallsOf = drawnWalls(floor, rooms, hall?.opening);
   for (const { id, type, geometry, floor: at } of features) {
     if (at !== floor) continue;
@@ -408,6 +415,9 @@ export function floorModel(
     ...spiralColours(palette),
     ...stairsDownColours(palette),
     ...studioColours(palette),
+    ...cornerColours(palette),
+    ...entranceColours(palette),
+    ...libraryColours(palette),
   };
   for (const { geometry, properties } of [
     ...theatreShapes(floor, rooms),
@@ -415,14 +425,17 @@ export function floorModel(
     ...(spiral?.shapes ?? []),
     ...(stairs?.shapes ?? []),
     ...studioShapes(floor, rooms, stairs?.hole),
+    ...cornerShapes(floor, rooms),
+    ...(hallway?.shapes ?? []),
+    ...libraryShapes(floor, rooms),
   ]) {
     const { kind, base, height } = properties;
     // Here the floor's colours lie a little above each other, and this one goes over them.
-    const up = kind === "floor" ? LAYER_M * 3 : 0;
+    const up = kind === "floor" || kind === "doormat" || kind === "swingMat" ? LAYER_M * 3 : 0;
     stand(geometry.coordinates, base + up, height + up, colours[kind], {
       opacity: kind === "pane" ? GLASS_OPACITY : undefined,
       // A lever and the lines of a letter are thin edges and nothing else.
-      isSmall: kind === "doorHandle" || kind === "doorName",
+      isSmall: kind === "doorHandle" || kind === "libraryDoorHandle" || kind === "doorName",
     });
   }
 
@@ -465,7 +478,7 @@ export function floorModel(
     const colour = own ? colourOfRoom(palette, floor, own) : palette.classroom;
     stand(geometry.coordinates, properties.base, properties.height, colour);
   }
-  faces.push(...railFaces({ stairs, spiral }, palette, anchor));
+  faces.push(...railFaces({ stairs, spiral, hallway }, palette, anchor));
   return { anchor, faces };
 }
 
@@ -497,21 +510,31 @@ function stairsFaces(stairs: StairsDown, palette: FloorPalette, anchor: LngLat):
   return wellFaces(stairs.facesFrom(anchor), stairsDownColours(palette));
 }
 
-type Railed = { stairs: StairsDown | null; spiral: SpiralStairs | null };
+type Railed = {
+  stairs: StairsDown | null;
+  spiral: SpiralStairs | null;
+  hallway: Entrance | null;
+};
 
-function railFaces({ stairs, spiral }: Railed, palette: FloorPalette, anchor: LngLat): ColouredFace[] {
+function railFaces(
+  { stairs, spiral, hallway }: Railed,
+  palette: FloorPalette,
+  anchor: LngLat,
+): ColouredFace[] {
   return [
     ...wellFaces(stairs?.railsFrom(anchor) ?? [], stairsDownColours(palette)),
     ...wellFaces(spiral?.facesFrom(anchor) ?? [], spiralColours(palette)),
+    ...wellFaces(hallway?.facesFrom(anchor) ?? [], entranceColours(palette)),
   ];
 }
 
 /**
- * The railings of both staircases on floor 1, for while the map draws that
- * floor flat. They slope, which an extrusion cannot.
+ * The railings of both staircases on floor 1, the legs of the tall tables and
+ * what the swings hang from, for while the map draws that floor flat. They
+ * slope, which an extrusion cannot.
  */
 export function railModel(railed: Railed, palette: FloorPalette): FloorModel {
-  const anchor = placeOf(railed.stairs?.hole[0] ?? railed.spiral?.beside ?? [0, 0]);
+  const anchor = placeOf(railed.stairs?.hole[0] ?? railed.spiral?.beside ?? railed.hallway?.corner ?? [0, 0]);
   return { anchor, faces: railFaces(railed, palette, anchor) };
 }
 

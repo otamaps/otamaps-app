@@ -1,4 +1,6 @@
-import { accessibleWcOpening } from "./addedRoomsCore";
+import { accessibleWcOpenings } from "./addedRoomsCore";
+import { entranceWindows, missingWall } from "./entranceCore";
+import { libraryOpenings } from "./libraryCore";
 import type { LngLat } from "./mapShapeCore";
 import { studioWalls } from "./studioCore";
 import { theatreWalls, type TheatreWall } from "./theatreCore";
@@ -90,8 +92,9 @@ function outOf({ place }: Line, [lng, lat]: LngLat): number {
 /**
  * The parts of a wall from the editor that are drawn: without the rooms' open
  * fronts, in the black of the theatre and of Studio where they are, and with
- * the sports hall's `opening` and the accessible WC taken out of the block they
- * are in.
+ * the sports hall's `opening` and the accessible WCs taken out of the blocks they
+ * are in, the glass by the main entrance out of the outer wall, and the library's
+ * door and glass out of the wall towards the hallway. One wall is not there at all.
  */
 export function drawnWalls(
   floor: number | null,
@@ -111,7 +114,13 @@ export function drawnWalls(
       )
       .flatMap(inTheatre)
       .flatMap(inStudio);
-  const openings = [opening, accessibleWcOpening(floor, rooms)].filter((area) => !!area);
+  const openings = [
+    opening,
+    ...accessibleWcOpenings(floor, rooms),
+    ...entranceWindows(floor, rooms),
+    ...missingWall(floor, rooms),
+    ...libraryOpenings(floor, rooms),
+  ].filter((area) => !!area);
   return (rings) => openings.reduce(without, [rings]).flatMap(withoutFronts);
 }
 

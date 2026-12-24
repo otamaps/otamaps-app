@@ -93,11 +93,14 @@ import {
 import { Room, useFeatureStore, useRoomStore } from "@/lib/roomService";
 import { reportHandledError } from "@/lib/sentry";
 import { labelShift, ringCentre } from "@/lib/mapShapeCore";
+import { entrance } from "@/lib/entranceCore";
+import { libraryShapes } from "@/lib/libraryCore";
 import { drawnWalls, frontShapes } from "@/lib/roomFrontCore";
 import { spiralStairs } from "@/lib/spiralStairsCore";
 import { courtShapes, sportsHall } from "@/lib/sportsHallCore";
 import { stairsDown } from "@/lib/stairsDownCore";
 import { studioShapes } from "@/lib/studioCore";
+import { cornerShapes } from "@/lib/temenurkkaCore";
 import { theatreShapes } from "@/lib/theatreCore";
 import { fetchOwnProfile } from "@/lib/userProfile";
 import { getUserPreferences } from "@/lib/userPreferences";
@@ -250,6 +253,9 @@ const WALL_LIGHT = {
 const MAP_PITCH = 35;
 /** Opening zoom: close enough to read the room numbers around you. */
 const MAP_START_ZOOM = 17.6;
+/** The rooms' labels go as you zoom out from there, before they cover the rooms, and fade over the last bit. */
+const LABELS_FROM_ZOOM = 17.2;
+const LABELS_WHOLE_ZOOM = 17.4;
 /** Zoom when the map flies to a room or a person, with the rooms beside it still in view. */
 const FOCUS_ZOOM = 18.5;
 /** A face this close to a room's label would cover it. */
@@ -973,6 +979,8 @@ export default function HomeScreen() {
   /** The staircase down by the studio, which only floor 1 has an opening for. */
   const down = useMemo(() => stairsDown(1, roomsWithGeometry, features), [roomsWithGeometry, features]);
   const openStairs = flat === 1 ? down : null;
+  /** What stands inside the main entrance, on floor 1. */
+  const hallway = useMemo(() => entrance(1, roomsWithGeometry), [roomsWithGeometry]);
   const theatre = useMemo(
     () => [
       ...theatreShapes(flat, roomsWithGeometry),
@@ -980,8 +988,11 @@ export default function HomeScreen() {
       ...(openWinding?.shapes ?? []),
       ...(openStairs?.shapes ?? []),
       ...studioShapes(flat, roomsWithGeometry, openStairs?.hole),
+      ...cornerShapes(flat, roomsWithGeometry),
+      ...(flat === 1 ? (hallway?.shapes ?? []) : []),
+      ...libraryShapes(flat, roomsWithGeometry),
     ],
-    [flat, roomsWithGeometry, openWinding, openStairs],
+    [flat, roomsWithGeometry, openWinding, openStairs, hallway],
   );
   /** How far above the ground the floor stands that you are on. */
   const lift = shown !== null && !move.flat ? STOREY_M : 0;
@@ -1668,7 +1679,12 @@ export default function HomeScreen() {
               colour={upperFloorColour}
               onPress={handleRoomFeaturePress}
             />
-            <RailLayers stairs={down} spiral={winding} isOpen={flat === 1} />
+            <RailLayers
+              stairs={down}
+              spiral={winding}
+              hallway={hallway}
+              isOpen={flat === 1}
+            />
 
             <FloorMoveLayers files={floorFiles} move={move} />
 
@@ -1762,7 +1778,7 @@ export default function HomeScreen() {
             <ShapeSource id="roomLabelsSource" shape={roomLabelsGeoJSON}>
               <SymbolLayer
                 id="room-labels"
-                minZoomLevel={16.5}
+                minZoomLevel={LABELS_FROM_ZOOM}
                 style={{
                   symbolElevationReference: "ground",
                   symbolZOffset: ["+", lift, ["get", "up"]],
@@ -1809,6 +1825,15 @@ export default function HomeScreen() {
                     mapPalette.labelHalo,
                   ],
                   textHaloWidth: 1.2,
+                  textOpacity: [
+                    "interpolate",
+                    ["linear"],
+                    ["zoom"],
+                    LABELS_FROM_ZOOM,
+                    0,
+                    LABELS_WHOLE_ZOOM,
+                    1,
+                  ],
                   // Yours is never the one left out for want of space.
                   symbolSortKey: ["case", ["get", "accent"], 0, ["get", "minor"], 2, 1],
                 }}

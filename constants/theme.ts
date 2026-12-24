@@ -275,11 +275,17 @@ export type MapColours = {
   seatPlum: string;
   seatRed: string;
   seatOrange: string;
+  /** Studio's grey carpet, paler than in the photo like every other floor. */
+  studioFloor: string;
+  /** The brick red floor of the Helmet library, paler than in the photos for the same reason. */
+  helmetFloor: string;
+  /** The cloth of the pool table by the main entrance. */
+  poolCloth: string;
   /** The curtains of room 1519, and every other fold of them. */
   curtain: string;
   curtainFold: string;
-  /** The sofas in the hallway beside Otasali. Darker than the curtains, to stand out from the orange carpet. */
-  hallwaySofa: string;
+  /** The sofas in the hallway beside Otasali and in Temenurkka, a little green as in the photos. */
+  greySofa: string;
   labelOnTheatre: string;
   /** The room of your lesson and the one you opened: its floor, and its outline and name. Your own dot too. */
   lesson: string;
@@ -384,9 +390,12 @@ export const mapColors: { light: MapColours; dark: MapColours } = {
     seatPlum: "#8C2B52",
     seatRed: "#CF3A3C",
     seatOrange: "#E8682E",
+    studioFloor: "#AEAFB1",
+    helmetFloor: "#D69E8A",
+    poolCloth: "#3F9A68",
     curtain: "#B3202E",
     curtainFold: "#8E1825",
-    hallwaySofa: "#7E1822",
+    greySofa: "#7B8483",
     labelOnTheatre: "#F4F5F7",
     lesson: "#E1EBFE",
     accent: "#3478F5",
@@ -464,9 +473,12 @@ export const mapColors: { light: MapColours; dark: MapColours } = {
     seatPlum: "#702847",
     seatRed: "#A23337",
     seatOrange: "#B4562C",
+    studioFloor: "#828386",
+    helmetFloor: "#A67A6B",
+    poolCloth: "#357D56",
     curtain: "#8D202C",
     curtainFold: "#711A26",
-    hallwaySofa: "#651A23",
+    greySofa: "#626968",
     labelOnTheatre: "#E4E7EB",
     lesson: "#9DB7E8",
     accent: "#1F57BD",

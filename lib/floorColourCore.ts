@@ -11,15 +11,20 @@ import {
   mixedColour,
   type RoomCategory,
   isBlackRoom,
+  isHelmet,
+  isStudio,
   roomCategory,
 } from "./mapRoomStyleCore";
 import { type LngLat, ringCentre } from "./mapShapeCore";
 import type { RaisedShape, SunkenFace } from "./piazzaCore";
+import type { EntranceFace, EntranceKind } from "./entranceCore";
+import type { LibraryKind } from "./libraryCore";
 import type { FrontKind } from "./roomFrontCore";
 import type { SpiralFace, SpiralKind } from "./spiralStairsCore";
 import type { StairsDownFace, StairsDownKind } from "./stairsDownCore";
 import { type CourtKind, isSportsHall } from "./sportsHallCore";
 import type { StudioKind } from "./studioCore";
+import type { CornerKind } from "./temenurkkaCore";
 import type { TheatreKind } from "./theatreCore";
 
 /** The part of `mapColors` in `constants/theme.ts` that floors are drawn with. */
@@ -70,10 +75,13 @@ export type FloorPalette = {
   seatOrange: string;
   curtain: string;
   curtainFold: string;
-  hallwaySofa: string;
+  greySofa: string;
+  studioFloor: string;
+  helmetFloor: string;
+  poolCloth: string;
 };
 
-/** How far a colour picked in the editor is mixed with white: Helmet's orange shouted. */
+/** How far a colour picked in the editor is mixed with white, or it shouts. */
 const CUSTOM_COLOUR_LIGHTER = 0.25;
 /** How much of the floor's colour is lost in the shadow of a table or a staircase. */
 const SHADOW_DARKNESS = 0.16;
@@ -91,7 +99,7 @@ export function floorColours(palette: FloorPalette, floor: number): { hall: stri
 /**
  * One tint for WCs and the corridor's own for the areas you walk through.
  * Every other room is the same, so that the blue of your lesson is what stands
- * out. A colour picked by hand in the editor (Helmet's orange) is kept.
+ * out. A colour picked by hand in the editor is kept.
  */
 export function roomColour(
   palette: FloorPalette,
@@ -130,6 +138,8 @@ export function colourOfRoom(
   room: { title?: unknown; room_number?: unknown; color?: unknown; geometry?: unknown },
 ): string {
   if (isBlackRoom(room.title, room.room_number)) return palette.theatre;
+  if (isStudio(room.title)) return palette.studioFloor;
+  if (floor === 1 && isHelmet(room.title)) return palette.helmetFloor;
   if (isSportsHall(room.title)) return palette.sportsFloor;
   if (CARPETED_ROOMS.includes(String(room.room_number ?? "").trim())) return palette.orangeCarpetRoom;
   const category = roomCategory(
@@ -194,7 +204,8 @@ export function piazzaColours(palette: FloorPalette, floor: number): Record<Piaz
     nosing: palette.woodEdge,
     side: palette.woodDeep,
     column: palette.column,
-    wall: palette.wall,
+    // One piece with the pillars at its ends.
+    wall: palette.column,
     railing: palette.wall,
     // The paler wood is lost against floor 2's carpet.
     handrail: palette.woodDeep,
@@ -230,7 +241,7 @@ export function theatreColours(palette: FloorPalette): Record<TheatreKind, strin
     doorName: palette.table,
     // Like the steps, it is lit as something solid, which makes it as light as the floor beside it.
     floor: palette.theatreStep,
-    hallwaySofa: palette.hallwaySofa,
+    hallwaySofa: palette.greySofa,
     black: palette.theatreDark,
     desk: palette.theatreStepEdge,
     mixer: palette.theatreMixer,
@@ -238,13 +249,20 @@ export function theatreColours(palette: FloorPalette): Record<TheatreKind, strin
   };
 }
 
-/** The lines on the floor of the sports hall, by the sport they are for. */
+/** How much is left of the lines round the smaller courts, which took over the floor in full colour. */
+const EXTRA_LINES = 0.5;
+
+/**
+ * The lines on the floor of the sports hall, by the sport they are for. The
+ * fainter ones are mixed with the floor, as nothing in a model is see-through.
+ */
 export function courtColours(palette: FloorPalette): Record<CourtKind, string> {
+  const faint = (colour: string) => mixedColour(palette.sportsFloor, colour, EXTRA_LINES);
   return {
     bigBasketball: palette.table,
-    smallBasketball: palette.courtBasketball,
-    badminton: palette.courtBadminton,
-    volleyball: palette.courtVolleyball,
+    smallBasketball: faint(palette.courtBasketball),
+    badminton: faint(palette.courtBadminton),
+    volleyball: faint(palette.courtVolleyball),
   };
 }
 
@@ -265,6 +283,74 @@ export function spiralColours(
 /** Studio's green screen and the bar over it, by kind. */
 export function studioColours(palette: FloorPalette): Record<StudioKind, string> {
   return { greenScreen: palette.greenScreen, screenBar: palette.metal };
+}
+
+/** What is in the hall inside the main entrance, by kind. */
+export function entranceColours(
+  palette: FloorPalette,
+): Record<EntranceKind | EntranceFace["kind"], string> {
+  return {
+    standingTable: palette.wood,
+    tableLeg: palette.woodDeep,
+    swingMat: palette.theatreStep,
+    swingFrame: palette.redLocker,
+    swingSeat: palette.seatRed,
+    bench: palette.seatRed,
+    benchBack: palette.seatOrange,
+    poolTable: palette.woodDeep,
+    poolCloth: palette.poolCloth,
+    poolPocket: palette.theatreDark,
+    coatRack: palette.metal,
+    coatHook: palette.theatreStepEdge,
+    desk: palette.table,
+    deskFoot: palette.theatreMixer,
+    glassStand: palette.metal,
+    deskTop: palette.table,
+    pillar: palette.column,
+    redLocker: palette.redLocker,
+    redLockerEdge: palette.redLockerEdge,
+    windowSill: palette.wall,
+    windowPost: palette.column,
+    pane: palette.wall,
+  };
+}
+
+/** What stands in the Helmet library, by kind. */
+export function libraryColours(palette: FloorPalette): Record<LibraryKind, string> {
+  return {
+    shelfFrame: palette.wood,
+    shelfInside: palette.theatreDark,
+    bookLight: palette.sofa,
+    bookGrey: palette.greySofa,
+    bookRed: palette.chairRed,
+    libraryTable: palette.wood,
+    libraryTableLeg: palette.theatreStepEdge,
+    libraryWall: palette.wall,
+    libraryDoor: palette.table,
+    libraryDoorHandle: palette.theatreStepEdge,
+    windowSill: palette.wall,
+    windowPost: palette.column,
+    pane: palette.wall,
+    redLocker: palette.redLocker,
+    redLockerEdge: palette.redLockerEdge,
+    libraryPlatform: palette.theatreStep,
+    librarySofa: palette.greySofa,
+  };
+}
+
+/** What stands in Temenurkka, by kind. */
+export function cornerColours(palette: FloorPalette): Record<CornerKind, string> {
+  return {
+    greySofa: palette.greySofa,
+    lightSofa: palette.sofa,
+    piano: palette.theatreDark,
+    pianoKeys: palette.table,
+    guitar: palette.woodDeep,
+    screen: palette.theatreDark,
+    screenStand: palette.theatreStepEdge,
+    doormat: palette.theatreStep,
+    pane: palette.wall,
+  };
 }
 
 /** The staircase down by the studio and the lockers beside it, by kind. */

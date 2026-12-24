@@ -117,9 +117,6 @@ const PILLARS_2 = PILLARS.filter((bay) => !WALLED_ON_FLOOR_2.has(bay));
  */
 export const STOREY_M = 1.8;
 const COLUMN_HEIGHT_M = 1.8;
-/** As tall as the walls from the editor (`WALL_HEIGHT_M` in the map screen), which it stands among. */
-const STAIR_WALL_HEIGHT_M = 1.2;
-const STAIR_WALL_THICKNESS_M = 0.3;
 const RAILING_HEIGHT_M = 0.9;
 const RAILING_THICKNESS_M = 0.12;
 /**
@@ -773,7 +770,7 @@ export function piazzaModel(
         ),
         ...(line
           ? [
-              raised("wall", line.between(STAIR_WALL, STAIR_WALL_THICKNESS_M), 0, STAIR_WALL_HEIGHT_M),
+              raised("wall", line.between(STAIR_WALL, PILLAR_SIZE_M), 0, COLUMN_HEIGHT_M),
               ...GLASS_BEHIND.map((gap) =>
                 raised("railing", line.between(gap, RAILING_THICKNESS_M), 0, RAILING_HEIGHT_M),
               ),

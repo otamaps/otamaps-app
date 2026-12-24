@@ -4,16 +4,22 @@ import { type ComponentProps, useMemo } from "react";
 import { grown } from "@/components/map/PiazzaLayers";
 import { useTheme } from "@/components/ui";
 import {
+  cornerColours,
+  entranceColours,
+  libraryColours,
   frontColours,
   spiralColours,
   stairsDownColours,
   studioColours,
   theatreColours,
 } from "@/lib/floorColourCore";
+import type { EntranceShape } from "@/lib/entranceCore";
+import type { LibraryShape } from "@/lib/libraryCore";
 import type { FrontShape } from "@/lib/roomFrontCore";
 import type { SpiralShape, SpiralStairs } from "@/lib/spiralStairsCore";
 import type { StairsDownShape } from "@/lib/stairsDownCore";
 import type { StudioShape } from "@/lib/studioCore";
+import type { CornerShape } from "@/lib/temenurkkaCore";
 import type { TheatreShape } from "@/lib/theatreCore";
 
 /** The seats and the desk show only up close, as Piazza's do; the steps under them, the curtains and the staircase from further away. */
@@ -32,6 +38,28 @@ const LARGE_KINDS = [
   "greenScreen",
   "parapet",
   "redLocker",
+  "greySofa",
+  "lightSofa",
+  "screen",
+  "doormat",
+  "swingMat",
+  "desk",
+  "deskFoot",
+  "deskTop",
+  "pillar",
+  "bench",
+  "benchBack",
+  "poolTable",
+  "poolCloth",
+  "windowSill",
+  "windowPost",
+  "shelfFrame",
+  "shelfInside",
+  "libraryPlatform",
+  "librarySofa",
+  "libraryTable",
+  "libraryWall",
+  "libraryDoor",
 ];
 const IS_LARGE = ["in", ["get", "kind"], ["literal", LARGE_KINDS]] as any;
 
@@ -40,13 +68,22 @@ const IS_GLASS = ["==", ["get", "kind"], "pane"] as any;
 /**
  * Otasali's seats, desk, curtains and doors, the curtains and glass of the
  * rooms near it, Yrityskylä's staircase and walls, what stands round the
- * staircase by the studio, and Studio's green screen, while floor 1 is on the
- * ground.
+ * staircase by the studio, Studio's green screen, and what is in Temenurkka, the
+ * library and inside the main entrance, while floor 1 is on the ground.
  */
 export function TheatreLayers({
   shapes,
 }: {
-  shapes: (TheatreShape | FrontShape | SpiralShape | StairsDownShape | StudioShape)[];
+  shapes: (
+    | TheatreShape
+    | FrontShape
+    | SpiralShape
+    | StairsDownShape
+    | StudioShape
+    | CornerShape
+    | EntranceShape
+    | LibraryShape
+  )[];
 }) {
   const { map: palette } = useTheme();
   const shape = useMemo(
@@ -64,6 +101,9 @@ export function TheatreLayers({
           ...spiralColours(palette),
           ...stairsDownColours(palette),
           ...studioColours(palette),
+          ...cornerColours(palette),
+          ...entranceColours(palette),
+          ...libraryColours(palette),
         }).flat(),
         palette.theatreDark,
       ] as any,
