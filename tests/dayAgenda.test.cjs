@@ -206,7 +206,25 @@ test("names a room by its number alone, or by name for the named rooms", () => {
   assert.equal(roomBadge("OTASALI"), "Otasali");
   assert.equal(roomBadge("Yrityskylä (3001)"), "Yrityskylä");
   assert.equal(roomBadge("Liikuntasali"), "Liikuntasali");
+  assert.equal(roomBadge("Liikuntasali LI1"), "Liikuntasali");
+  assert.equal(roomBadge("LI1"), "Liikuntasali");
   assert.equal(roomBadge(""), "");
+});
+
+const { roomLabel } = require("../.expo/day-agenda-test-build/dayAgendaCore.js");
+
+test("puts a room's number, or its known name, before the rest", () => {
+  assert.equal(roomLabel("Kemia 2313"), "2313 · Kemia");
+  assert.equal(roomLabel("2313 Kemia"), "2313 · Kemia");
+  assert.equal(roomLabel("Opetustila (3128)"), "3128 · Opetustila");
+  assert.equal(roomLabel("2105"), "2105");
+  assert.equal(roomLabel("OTASALI 1508"), "Otasali · 1508");
+  assert.equal(roomLabel("Yrityskylä (3001)"), "Yrityskylä · 3001");
+  assert.equal(roomLabel("Liikuntasali LI1"), "Liikuntasali · LI1");
+  assert.equal(roomLabel("LI1"), "Liikuntasali · LI1");
+  assert.equal(roomLabel("Piazza "), "Piazza");
+  assert.equal(roomLabel("Viraston linjasto"), "Viraston linjasto");
+  assert.equal(roomLabel(""), "");
 });
 
 const { colourLessons } = require("../.expo/day-agenda-test-build/dayAgendaCore.js");

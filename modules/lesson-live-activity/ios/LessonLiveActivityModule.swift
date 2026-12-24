@@ -52,11 +52,13 @@ public class LessonLiveActivityModule: Module {
       WidgetCenter.shared.reloadAllTimelines()
     }
 
-    /// Whether a lesson card is on the Lock Screen right now. An activity that
-    /// has ended, or that the user swiped away, is not.
+    /// Whether a lesson card is on the Lock Screen right now. One that has
+    /// ended is until it is dismissed; one the user swiped away is not.
     Function("isActive") { () -> Bool in
       guard #available(iOS 16.2, *) else { return false }
-      return !Activity<LessonActivityAttributes>.activities.isEmpty
+      return Activity<LessonActivityAttributes>.activities.contains {
+        $0.activityState != .dismissed
+      }
     }
 
     /// Whether this device can show one *and* the user has left Live
@@ -97,9 +99,19 @@ public class LessonLiveActivityModule: Module {
 
       // Only ever one activity for this app: reuse whatever is already
       // running so opening the app twice does not stack Lock Screen cards.
-      if let running = Activity<LessonActivityAttributes>.activities.first {
+      // One that has ended takes no updates, so it does not count.
+      let activities = Activity<LessonActivityAttributes>.activities
+      if let running = activities.first(where: {
+        $0.activityState == .active || $0.activityState == .stale
+      }) {
         await running.update(Self.content(state, input))
         return true
+      }
+
+      // Take down any that has ended but is still showing, so the new card does
+      // not appear beside it.
+      for ended in activities where ended.activityState == .ended {
+        await ended.end(nil, dismissalPolicy: .immediate)
       }
 
       do {

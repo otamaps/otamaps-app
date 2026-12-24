@@ -11,6 +11,7 @@ import {
   isGoogleSignInAvailable,
   signInWithGoogle,
 } from "@/lib/googleAuth";
+import { signInErrorMessage } from "@/lib/networkErrors";
 import { openExternalUrl } from "@/lib/openExternalUrl";
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
@@ -58,11 +59,7 @@ export default function WelcomeScreen() {
       await finishWilmaSupabaseExchange(exchange, username.trim(), password);
       router.replace("/" as never);
     } catch (cause) {
-      setError(
-        cause instanceof Error
-          ? cause.message
-          : "OtaMaps-tilin luominen epäonnistui."
-      );
+      setError(signInErrorMessage(cause, "OtaMaps-tilin luominen epäonnistui."));
     } finally {
       setWilmaLoading(false);
     }
@@ -122,9 +119,7 @@ export default function WelcomeScreen() {
       setError(
         code === "WILMA_AUTH_FAILED"
           ? "Wilma-käyttäjätunnus tai salasana on väärä."
-          : cause instanceof Error
-            ? cause.message
-            : "Kirjautuminen epäonnistui."
+          : signInErrorMessage(cause, "Kirjautuminen epäonnistui.")
       );
     } finally {
       setWilmaLoading(false);
@@ -140,7 +135,7 @@ export default function WelcomeScreen() {
     } catch (cause) {
       Alert.alert(
         "Google-kirjautuminen epäonnistui",
-        cause instanceof Error ? cause.message : "Yritä hetken kuluttua uudelleen."
+        signInErrorMessage(cause, "Yritä hetken kuluttua uudelleen.")
       );
     } finally {
       setGoogleLoading(false);

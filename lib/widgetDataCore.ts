@@ -1,5 +1,6 @@
 import type { LunchMatch } from "./lunchShiftCore";
 import { buildDaySegments } from "./scheduleNowNext";
+import { roomLabel } from "./wilma/dayAgendaCore";
 
 /**
  * What the Home Screen widgets draw from. The app writes it whenever it has
@@ -120,7 +121,7 @@ export function buildWidgetDay(options: {
       // The course code is what students go by and what fits; a lesson
       // without one, and lunch, keep their title.
       title: clip(segment.code || segment.title, MAX_TITLE_CHARS),
-      room: clip(segment.room, MAX_ROOM_CHARS),
+      room: clip(roomLabel(segment.room), MAX_ROOM_CHARS),
       start: epochSecondsAt(options.day, segment.start),
       end: epochSecondsAt(options.day, segment.end),
       ...(segment.kind === "lunch" ? { isLunch: true } : {}),

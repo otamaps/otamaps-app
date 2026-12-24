@@ -336,13 +336,35 @@ export function palkkiAt(times: Map<string, number>, iso: string, start: string)
  * A room as the corner of a lesson block names it: the number alone
  * ("Biologia 2101" → "2101", "Luokka A203" → "A203"), since the label in
  * front of it says what the room is for, which the student already knows.
- * The two rooms known by name rather than number, Otasali and Yrityskylä,
- * are given by name alone. A room with no number keeps its whole name.
+ * The rooms known by name rather than number, Otasali, Yrityskylä and
+ * Liikuntasali (LI1), are given by name alone. A room with no number keeps its whole name.
  */
 export function roomBadge(room: string): string {
   const name = room.trim();
   if (/otasali/i.test(name)) return "Otasali";
   if (/yrityskyl/i.test(name)) return "Yrityskylä";
+  // The code alone counts too, as the rooms table numbers the gym "LI1".
+  if (/liikuntasali|^li\s?1$/i.test(name)) return "Liikuntasali";
   const numbered = name.split(/[\s,()]+/).filter((part) => /\d/.test(part));
   return numbered.length ? numbered[numbered.length - 1] : name;
+}
+
+/**
+ * A room in full with its badge first ("Kemia 2313" → "2313 · Kemia"), for
+ * the lesson card and the widgets. They cut a long line at its end, and the
+ * number is how a room is found, so it must not be what is cut.
+ *
+ * The native cards take the part before " · " where only the badge fits, so
+ * the separator is part of what they read.
+ */
+export function roomLabel(room: string): string {
+  const name = room.trim();
+  const badge = roomBadge(name);
+  const at = name.toLocaleLowerCase("fi-FI").indexOf(badge.toLocaleLowerCase("fi-FI"));
+  // "LI1" is given a name that is not in it.
+  if (at < 0) return `${badge} · ${name}`;
+  const rest = `${name.slice(0, at)} ${name.slice(at + badge.length)}`
+    .replace(/[\s,()]+/g, " ")
+    .trim();
+  return rest ? `${badge} · ${rest}` : badge;
 }

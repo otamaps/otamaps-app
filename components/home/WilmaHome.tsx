@@ -5,6 +5,7 @@ import { colors, radii } from "@/constants/theme";
 import { fonts } from "@/constants/typography";
 import {
   ensureCardNotifications,
+  isLessonCardShowing,
   lessonCardHasContent,
   offerExactAlarms,
   startLessonLiveActivityNow,
@@ -223,6 +224,13 @@ export function WilmaHome({ onLogout }: { onLogout: () => void }) {
     setWeeks((current) => colourWeeks(current, palkit));
   }, []);
 
+  // Whether the Lock Screen card is showing, so the button that starts it is
+  // offered only when it is not. `null` when this build cannot tell.
+  const [cardRunning, setCardRunning] = useState<boolean | null>(() => isLessonActivityRunning());
+  const checkCard = useCallback(() => {
+    void isLessonCardShowing().then(setCardRunning);
+  }, []);
+
   const load = useCallback(
     async (refresh = false) => {
       loadGeneration.current += 1;
@@ -264,10 +272,12 @@ export function WilmaHome({ onLogout }: { onLogout: () => void }) {
         if (cardDay) {
           const day = cardDay;
           // Neither may hold up the list: they only mirror what it shows.
-          void syncLessonLiveActivity({ lessons: cardLessons(day), lunch: day.lunch, dayISO: day.iso }).catch(
-            (failure) =>
+          void syncLessonLiveActivity({ lessons: cardLessons(day), lunch: day.lunch, dayISO: day.iso })
+            .catch((failure) =>
               reportHandledError(failure, { area: "live_activity", operation: "sync_today", level: "warning" }),
-          );
+            )
+            // Only now has the load started or ended the card.
+            .then(checkCard);
           void updateWidgetDay({ lessons: cardLessons(day), lunch: day.lunch, dayISO: day.iso }).catch((failure) =>
             reportHandledError(failure, { area: "home_widget", operation: "sync_day", level: "warning" }),
           );
@@ -303,7 +313,7 @@ export function WilmaHome({ onLogout }: { onLogout: () => void }) {
       // is not worth holding the day back for.
       void fetchUnreadMessageCount(options).then(setUnreadCount);
     },
-    [handleFailure, loadPalkit],
+    [handleFailure, loadPalkit, checkCard],
   );
 
   // Loaded once, then on pull to refresh — and again when the tab is shown
@@ -479,14 +489,7 @@ export function WilmaHome({ onLogout }: { onLogout: () => void }) {
     [setMode, goTo],
   );
 
-  // Whether the Lock Screen card is showing, so the button that starts it is
-  // offered only when it is not. `null` when this build cannot tell.
-  const [cardRunning, setCardRunning] = useState<boolean | null>(() => isLessonActivityRunning());
   const [startingCard, setStartingCard] = useState(false);
-  // Read again whenever weeks arrive, as a load may have started or ended it.
-  useEffect(() => {
-    setCardRunning(isLessonActivityRunning());
-  }, [weeks]);
   // One subscription for the screen's life, read through a ref, rather than
   // a new one each time a week arrives.
   const loadIfNewDayRef = useRef(loadIfNewDay);
@@ -496,11 +499,11 @@ export function WilmaHome({ onLogout }: { onLogout: () => void }) {
   useEffect(() => {
     const subscription = AppState.addEventListener("change", (state) => {
       if (state !== "active") return;
-      setCardRunning(isLessonActivityRunning());
+      checkCard();
       loadIfNewDayRef.current();
     });
     return () => subscription.remove();
-  }, []);
+  }, [checkCard]);
 
   const cardInput = day ? { lessons: cardLessons(day), lunch: day.lunch, dayISO: day.iso } : null;
   const offerCard =
@@ -512,9 +515,9 @@ export function WilmaHome({ onLogout }: { onLogout: () => void }) {
     setStartingCard(true);
     try {
       if (!(await ensureCardNotifications())) return;
-      const running = await startLessonLiveActivityNow(cardInput);
-      setCardRunning(running);
-      if (running === false) {
+      const started = await startLessonLiveActivityNow(cardInput);
+      setCardRunning(started);
+      if (!started) {
         Alert.alert(
           "Kortti ei käynnistynyt",
           Platform.OS === "android"

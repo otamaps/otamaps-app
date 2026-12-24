@@ -1,5 +1,9 @@
 import * as SecureStore from "expo-secure-store";
-import { createFetchTimeoutError, isFetchCancellation } from "../networkErrors";
+import {
+  createFetchTimeoutError,
+  isFetchCancellation,
+  SERVER_UNREACHABLE_MESSAGE,
+} from "../networkErrors";
 import { reportHandledError } from "../sentry";
 import { supabase } from "../supabase";
 import { clearAll, saveCredentials, saveSession } from "./graphqlClient";
@@ -67,7 +71,16 @@ async function postJson<T>(
       body: JSON.stringify(body),
       signal: controller.signal,
     });
-    const payload = (await response.json()) as T & ApiErrorBody;
+    let payload: T & ApiErrorBody;
+    try {
+      payload = (await response.json()) as T & ApiErrorBody;
+    } catch (cause) {
+      // Not from the service, which always answers in JSON: with the server
+      // down, the proxy in front of it sends a web page instead.
+      throw new Error(SERVER_UNREACHABLE_MESSAGE, {
+        cause: new Error(`HTTP ${response.status}`, { cause }),
+      });
+    }
     if (!response.ok) {
       const error = new Error(
         payload.error?.message || "Kirjautumispalvelu ei ole käytettävissä.",

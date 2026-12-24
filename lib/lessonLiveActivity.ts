@@ -17,7 +17,8 @@ import {
   nowAndNext,
   type ScheduleSegment,
 } from "./scheduleNowNext";
-import { parseLocalISO, weekdayLabel } from "./wilma/scheduleDates";
+import { roomLabel } from "./wilma/dayAgendaCore";
+import { formatLocalISO, parseLocalISO, weekdayLabel } from "./wilma/scheduleDates";
 
 /** Device-local, like the debug-mode flag — a Live Activity is per phone. */
 export const LIVE_ACTIVITY_ENABLED_KEY = "lessonLiveActivityEnabled";
@@ -30,11 +31,30 @@ export async function setLessonLiveActivityEnabled(
   enabled: boolean
 ): Promise<void> {
   await AsyncStorage.setItem(LIVE_ACTIVITY_ENABLED_KEY, String(enabled));
-  if (!enabled) {
+  if (!enabled) await clearLessonLiveActivity();
+}
+
+/**
+ * Takes the card down and forgets the day it was built from. Also for sign-out,
+ * so the next person to pick up the phone does not see the previous user's
+ * lessons on its Lock Screen.
+ */
+export async function clearLessonLiveActivity(): Promise<void> {
+  await enqueue(async () => {
     await clearCachedInputs();
     await clearEndedDay();
     await endLessonActivity();
-  }
+  });
+}
+
+// Every change to the card reads what is stored, writes it and calls the native
+// module, so they run one at a time: two at once could start two cards, or
+// bring one back that has just been turned off.
+let queue: Promise<unknown> = Promise.resolve();
+function enqueue<T>(job: () => Promise<T>): Promise<T> {
+  const result = queue.then(job);
+  queue = result.catch(() => undefined);
+  return result;
 }
 
 /**
@@ -54,6 +74,8 @@ type CachedInputs = {
    * skip when nothing has moved on. Absent until a push has actually landed.
    */
   signature?: string;
+  /** When the card now showing was started, in epoch milliseconds. */
+  startedAt?: number;
 };
 
 async function readCachedInputs(): Promise<CachedInputs | null> {
@@ -122,6 +144,9 @@ const EARLIEST_START_HOUR = 6;
 /** How long after the day's last lesson ends the card is taken down. */
 const FINISH_AFTER_SECONDS = 5 * 60;
 
+/** iOS ends a Live Activity by itself once it has run for this long. */
+const IOS_MAX_RUN_MS = 8 * 60 * 60 * 1000;
+
 /** Which lessons the card is showing, so an unchanged card is not re-sent. */
 function cardSignature(
   current: ScheduleSegment | null,
@@ -187,7 +212,19 @@ function segmentLabel(segment: ScheduleSegment): string {
  */
 const MAX_SEGMENTS = 14;
 const MAX_TITLE_CHARS = 30;
-const MAX_ROOM_CHARS = 14;
+/** Tried in turn. `roomLabel` puts the number first, so a cut never takes it. */
+const ROOM_CHAR_LIMITS = [60, 30, 14];
+/** What the segments may take, leaving room for the rest of the state. */
+const MAX_SEGMENTS_BYTES = 3000;
+
+/** An upper bound on the UTF-8 size of `value` as JSON. */
+function jsonBytes(value: unknown): number {
+  let bytes = 0;
+  for (const char of JSON.stringify(value)) {
+    bytes += char.charCodeAt(0) < 0x80 ? 1 : 4;
+  }
+  return bytes;
+}
 
 function clip(text: string, max: number): string {
   return text.length > max ? `${text.slice(0, max - 1)}…` : text;
@@ -195,17 +232,17 @@ function clip(text: string, max: number): string {
 
 /**
  * The day's segments for the card, as it needs them to move on between
- * updates: only those not yet over, in time order, with text clipped.
+ * updates: only those not yet over, in time order, with text clipped to fit.
  */
 function activitySegments(
   segments: ScheduleSegment[],
   day: Date,
   nowSeconds: number
 ): LessonActivitySegment[] {
-  return segments
+  const shaped = segments
     .map((segment) => ({
       title: clip(segmentLabel(segment), MAX_TITLE_CHARS),
-      room: clip(segment.room ?? "", MAX_ROOM_CHARS),
+      room: roomLabel(segment.room ?? ""),
       start: epochSecondsAt(day, segment.start),
       end: epochSecondsAt(day, segment.end),
       isLunch: segment.kind === "lunch",
@@ -213,6 +250,16 @@ function activitySegments(
     .filter((segment) => segment.end > segment.start && segment.end > nowSeconds)
     .sort((a, b) => a.start - b.start || a.end - b.end)
     .slice(0, MAX_SEGMENTS);
+
+  let fitted = shaped;
+  for (const limit of ROOM_CHAR_LIMITS) {
+    fitted = shaped.map((segment) => ({
+      ...segment,
+      room: clip(segment.room, limit),
+    }));
+    if (jsonBytes(fitted) <= MAX_SEGMENTS_BYTES) break;
+  }
+  return fitted;
 }
 
 type LessonInput = {
@@ -241,14 +288,15 @@ export async function syncLessonLiveActivity(options: {
   dayISO: string;
   now?: Date;
 }): Promise<void> {
-  if (!(await isLessonLiveActivityEnabled())) return;
-  if (!isLiveActivityAvailable()) return;
+  await enqueue(async () => {
+    if (!(await isLessonLiveActivityEnabled())) return;
+    if (!isLiveActivityAvailable()) return;
 
-  await showDay(
-    { lessons: options.lessons, lunch: options.lunch, dayISO: options.dayISO },
-    options.now ?? new Date(),
-    false
-  );
+    await showDay(
+      { lessons: options.lessons, lunch: options.lunch, dayISO: options.dayISO },
+      options.now ?? new Date()
+    );
+  });
 }
 
 /**
@@ -266,36 +314,63 @@ export async function refreshLessonLiveActivityFromCache(
   } = {}
 ): Promise<void> {
   if (!isLiveActivityAvailable()) return;
-  // Fixes can arrive back to back; one refresh at a time is plenty.
-  if (refreshInFlight) return;
-  refreshInFlight = true;
-  try {
+  // Fixes can arrive back to back: one that is still waiting covers those after
+  // it, as it reads everything when it runs. One already running does not.
+  if (waitingRefresh) {
+    waitingRefresh.force ||= options.force ?? false;
+    return;
+  }
+  const refresh = { force: options.force ?? false };
+  waitingRefresh = refresh;
+  await enqueue(async () => {
+    waitingRefresh = null;
     if (!(await isLessonLiveActivityEnabled())) return;
 
     const cached = await readCachedInputs();
     if (!cached) return;
 
-    await showDay(cached, options.now ?? new Date(), !options.force);
-  } finally {
-    refreshInFlight = false;
-  }
+    await showDay(cached, options.now ?? new Date(), {
+      onlyIfChanged: !refresh.force,
+    });
+  });
 }
 
-let refreshInFlight = false;
+let waitingRefresh: { force: boolean } | null = null;
+
+/**
+ * Whether today's card was started and is gone without the app ending it: the
+ * user swiped it away. One that iOS ended for running too long does not count.
+ */
+function wasDismissed(cached: CachedInputs | null, dayISO: string, now: Date) {
+  if (cached?.dayISO !== dayISO || cached.startedAt === undefined) return false;
+  if (isLessonActivityRunning() !== false) return false;
+  return (
+    Platform.OS !== "ios" || now.getTime() - cached.startedAt < IOS_MAX_RUN_MS
+  );
+}
 
 /**
  * Shows the card for `inputs`, or takes it down when there is nothing to show.
- * With `onlyIfChanged`, an unchanged card is left alone.
+ * Resolves to whether a card was put up or updated.
  */
 async function showDay(
   inputs: CachedInputs,
   now: Date,
-  onlyIfChanged: boolean,
-  /** An explicit request for the card, which is not held back until morning. */
-  ignoreEarliestStart = false
-): Promise<void> {
+  {
+    onlyIfChanged = false,
+    requested = false,
+  }: {
+    /** Leave an unchanged card alone. */
+    onlyIfChanged?: boolean;
+    /**
+     * The user asked for the card, so it is not held back until morning, or
+     * because they swiped it away earlier.
+     */
+    requested?: boolean;
+  } = {}
+): Promise<boolean> {
   const day = parseLocalISO(inputs.dayISO);
-  if (!day) return;
+  if (!day) return false;
 
   // A card for tomorrow would count down through the evening and overnight,
   // which is noise rather than information.
@@ -304,21 +379,24 @@ async function showDay(
     await clearCachedInputs();
     await clearEndedDay();
     await endLessonActivity();
-    return;
+    return false;
   }
 
   // The card for today is already being finished off; leave it be.
-  if ((await readEndedDay()) === inputs.dayISO) return;
+  if ((await readEndedDay()) === inputs.dayISO) return false;
+
+  const cached = await readCachedInputs();
+  if (!requested && wasDismissed(cached, inputs.dayISO, now)) return false;
 
   // Not before the morning. A card that is already showing is left to be
   // updated — it was started on request — but none is started in the small
   // hours just because the date has changed.
   if (
-    !ignoreEarliestStart &&
+    !requested &&
     now.getHours() < EARLIEST_START_HOUR &&
     isLessonActivityRunning() !== true
   ) {
-    return;
+    return false;
   }
 
   const segments = buildDaySegments(inputs.lessons, inputs.lunch);
@@ -329,12 +407,17 @@ async function showDay(
   if (!current && !next) {
     await clearCachedInputs();
     await endLessonActivity();
-    return;
+    return false;
   }
 
   const isDark = systemIsDark();
   const signature = cardSignature(current, next, isDark);
-  if (onlyIfChanged && inputs.signature === signature) return;
+  if (onlyIfChanged && inputs.signature === signature) return false;
+
+  // An update keeps the time the card was started; a new card sets it.
+  const running = isLessonActivityRunning() !== false;
+  const previousStart =
+    cached?.dayISO === inputs.dayISO ? cached.startedAt : undefined;
 
   // Cached before the push, so a refresh has the day even if the push fails;
   // the signature only once it has landed, so a failed one is tried again.
@@ -342,6 +425,7 @@ async function showDay(
     lessons: inputs.lessons,
     lunch: inputs.lunch,
     dayISO: inputs.dayISO,
+    startedAt: running ? previousStart : undefined,
   });
 
   followSystem();
@@ -368,6 +452,7 @@ async function showDay(
       lunch: inputs.lunch,
       dayISO: inputs.dayISO,
       signature,
+      startedAt: (running ? previousStart : undefined) ?? now.getTime(),
     });
 
     // Nothing starts after what is on now, and nothing else outlasts it, so
@@ -375,6 +460,10 @@ async function showDay(
     // counting down, until a few minutes after the lesson ends, then iOS takes
     // it down — no app needed. A lunch window inside a longer block does not
     // count: the block runs on after it, and an ended card could not show that.
+    //
+    // The price is that iOS drops an ended activity from the Dynamic Island at
+    // once, so during the last lesson the card is on the Lock Screen only.
+    // Without push updates it is that or a finished card left up for hours.
     const lastEnd = Math.max(
       ...segments.map((segment) => epochSecondsAt(day, segment.end))
     );
@@ -388,6 +477,18 @@ async function showDay(
       await endLessonActivity(lastEnd + FINISH_AFTER_SECONDS);
     }
   }
+  return shown;
+}
+
+/**
+ * Whether the card is on the Lock Screen, or `null` when this build cannot say.
+ * On iOS that includes today's card once it has been ended to go after the last
+ * lesson: it is still showing, though it may no longer be listed as running.
+ */
+export async function isLessonCardShowing(): Promise<boolean | null> {
+  const running = isLessonActivityRunning();
+  if (running !== false || Platform.OS !== "ios") return running;
+  return (await readEndedDay()) === formatLocalISO(new Date());
 }
 
 /**
@@ -415,25 +516,24 @@ export function lessonCardHasContent(options: {
  * Starts the card on request — for when it has not started by itself. Asking
  * for it turns the feature on, as the setting does, and lifts the end-of-day
  * marker so a card finished earlier today can be shown again. Resolves to
- * whether a card is now on the Lock Screen; `null` when this build cannot say,
- * which on an older module is a start that went through but cannot be seen.
+ * whether the card was put up — not whether it is running, since a card started
+ * during the last lesson is ended at once, to go when the lesson does.
  */
 export async function startLessonLiveActivityNow(options: {
   lessons: LessonInput[];
   lunch: LunchMatch | null;
   dayISO: string;
-}): Promise<boolean | null> {
-  if (!isLiveActivityAvailable()) return false;
-  await AsyncStorage.setItem(LIVE_ACTIVITY_ENABLED_KEY, "true");
-  await clearEndedDay();
-  await showDay(
-    { lessons: options.lessons, lunch: options.lunch, dayISO: options.dayISO },
-    new Date(),
-    false,
-    // Asked for by the user, so not held back until morning.
-    true
-  );
-  return isLessonActivityRunning();
+}): Promise<boolean> {
+  return enqueue(async () => {
+    if (!isLiveActivityAvailable()) return false;
+    await AsyncStorage.setItem(LIVE_ACTIVITY_ENABLED_KEY, "true");
+    await clearEndedDay();
+    return showDay(
+      { lessons: options.lessons, lunch: options.lunch, dayISO: options.dayISO },
+      new Date(),
+      { requested: true }
+    );
+  });
 }
 
 const EXACT_ALARM_PROMPT_KEY = "lessonCardExactAlarmPrompted";

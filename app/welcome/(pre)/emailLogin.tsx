@@ -1,3 +1,4 @@
+import { signInErrorMessage } from "@/lib/networkErrors";
 import { supabase } from "@/lib/supabase";
 import { completePendingLegacyLink } from "@/lib/wilma/authBroker";
 import { Ionicons } from "@expo/vector-icons";
@@ -42,7 +43,7 @@ export default function EmailLogin() {
     } catch (cause) {
       Alert.alert(
         "Kirjautuminen epäonnistui",
-        cause instanceof Error ? cause.message : "Yritä hetken kuluttua uudelleen."
+        signInErrorMessage(cause, "Yritä hetken kuluttua uudelleen.")
       );
     } finally {
       setLoading(false);
