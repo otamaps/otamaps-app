@@ -216,13 +216,13 @@ export type MapColours = {
   stairs: string;
   /**
    * The floors as they are in the school, corridors and rooms: stone on 1,
-   * then a carpet in a colour of its own on each floor above. The stone is from
-   * a photo. The others are paler than they are, so that room numbers and the
-   * blue of your lesson stand out. A floor that is not listed gets `open` and
-   * `classroom`.
+   * then a carpet in a colour of its own on each floor above. Paler
+   * than they are, so that room numbers and the blue of your lesson stand out:
+   * in the colours of a photo floor 1 was far too dark. A floor that is not
+   * listed gets `open` and `classroom`.
    */
   floors: Partial<Record<number, { hall: string; room: string }>>;
-  /** The orange carpet in the corridors in the west of floor 1, from a photo. */
+  /** The orange carpet in the corridors in the west of floor 1. As pale as the floors, for the same reason. */
   orangeCarpet: string;
   /** The same carpet in the classrooms there, a little darker, as rooms are on every floor. */
   orangeCarpetRoom: string;
@@ -345,14 +345,14 @@ export const mapColors: { light: MapColours; dark: MapColours } = {
     furniture: "#DCE1E8",
     stairs: "#E0E3E9",
     floors: {
-      1: { hall: "#ADA9A8", room: "#A3A09F" },
+      1: { hall: "#E5E5E2", room: "#D9DBDE" },
       2: { hall: "#FCF5DC", room: "#F6ECC6" },
       3: { hall: "#EEF6E8", room: "#E0EDD6" },
       // Nobody could say for certain; grey until someone looks.
       4: { hall: "#EFF0F2", room: "#E3E5E9" },
     },
-    orangeCarpet: "#CC7440",
-    orangeCarpetRoom: "#C16A38",
+    orangeCarpet: "#FBE2CE",
+    orangeCarpetRoom: "#F6D2B6",
     sportsFloor: "#728C9F",
     courtBasketball: "#F3CD82",
     courtBadminton: "#8CC096",
@@ -426,13 +426,13 @@ export const mapColors: { light: MapColours; dark: MapColours } = {
     furniture: "#ACB0B8",
     stairs: "#AFB2B9",
     floors: {
-      1: { hall: "#8B8887", room: "#838180" },
+      1: { hall: "#B2B3B3", room: "#A9ACB0" },
       2: { hall: "#C4BFAF", room: "#BFB99E" },
       3: { hall: "#B9C0B8", room: "#AFB9AA" },
       4: { hall: "#BABCBF", room: "#B1B3B9" },
     },
-    orangeCarpet: "#A3623D",
-    orangeCarpetRoom: "#995A36",
+    orangeCarpet: "#C4B0A2",
+    orangeCarpetRoom: "#BFA590",
     sportsFloor: "#5A6F7E",
     courtBasketball: "#BFA167",
     courtBadminton: "#6E9776",
