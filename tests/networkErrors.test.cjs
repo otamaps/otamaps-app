@@ -4,6 +4,8 @@ const {
   createFetchTimeoutError,
   isFetchCancellation,
   isTransientNetworkError,
+  SERVER_UNREACHABLE_MESSAGE,
+  signInErrorMessage,
 } = require("../.expo/network-test-build/networkErrors.js");
 
 test("recognizes the Expo SDK 57 native cancellation message", () => {
@@ -63,4 +65,26 @@ test("recognizes temporary connectivity and backend-capacity failures", () => {
 test("does not classify authentication or validation failures as network failures", () => {
   assert.equal(isTransientNetworkError(new Error("Invalid login credentials")), false);
   assert.equal(isTransientNetworkError({ code: "PGRST116", message: "No rows" }), false);
+});
+
+test("says plainly that the server is down when a sign-in fails for that", () => {
+  const supabaseDown = Object.assign(new Error("HTTP 530"), { name: "AuthRetryableFetchError" });
+  for (const error of [
+    supabaseDown,
+    // Google sign-in passes the message on in a new error, without the name.
+    new Error("HTTP 530"),
+    new TypeError("Network request failed"),
+    new Error(SERVER_UNREACHABLE_MESSAGE, { cause: new Error("HTTP 530") }),
+  ]) {
+    assert.equal(signInErrorMessage(error, "x"), SERVER_UNREACHABLE_MESSAGE);
+  }
+});
+
+test("keeps the message of any other failed sign-in", () => {
+  assert.equal(signInErrorMessage(new Error("Tili on lukittu."), "x"), "Tili on lukittu.");
+  assert.equal(
+    signInErrorMessage(createFetchTimeoutError("Yhteys aikakatkaistiin.", null), "x"),
+    "Yhteys aikakatkaistiin."
+  );
+  assert.equal(signInErrorMessage(undefined, "Kirjautuminen epäonnistui."), "Kirjautuminen epäonnistui.");
 });

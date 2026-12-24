@@ -3,6 +3,7 @@ import {
   isGoogleSignInAvailable,
   signInWithGoogle,
 } from "@/lib/googleAuth";
+import { signInErrorMessage } from "@/lib/networkErrors";
 import { completePendingLegacyLink } from "@/lib/wilma/authBroker";
 import { openExternalUrl } from "@/lib/openExternalUrl";
 import { Ionicons } from "@expo/vector-icons";
@@ -36,8 +37,7 @@ export default function Login() {
       await completePendingLegacyLink(data.session?.access_token);
       router.replace("/" as never);
     } catch (cause) {
-      const message =
-        cause instanceof Error ? cause.message : "Yritä hetken kuluttua uudelleen.";
+      const message = signInErrorMessage(cause, "Yritä hetken kuluttua uudelleen.");
       alert(`Kirjautuminen epäonnistui: ${message}`);
     } finally {
       setLoading(false);

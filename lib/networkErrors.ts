@@ -81,6 +81,26 @@ export function isTransientNetworkError(error: unknown): boolean {
   return false;
 }
 
+export const SERVER_UNREACHABLE_MESSAGE =
+  "Palvelimeen ei saada yhteyttä. Yritä myöhemmin uudelleen.";
+
+/**
+ * What to tell someone whose sign-in failed. With the server down, the error
+ * comes from the network library or Supabase, in English and about HTTP or
+ * JSON, so it is replaced. An error the server itself gave keeps its message.
+ */
+export function signInErrorMessage(error: unknown, fallback: string): string {
+  const name = isErrorLike(error) ? error.name : undefined;
+  // Our own timeout, which already has a message of its own.
+  if (name !== "FetchTimeoutError") {
+    // Supabase's name for no connection, or an answer from the proxy.
+    if (name === "AuthRetryableFetchError" || isTransientNetworkError(error)) {
+      return SERVER_UNREACHABLE_MESSAGE;
+    }
+  }
+  return error instanceof Error && error.message ? error.message : fallback;
+}
+
 export function createFetchTimeoutError(
   message: string,
   cause: unknown
