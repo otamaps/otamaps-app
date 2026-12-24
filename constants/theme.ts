@@ -61,6 +61,15 @@ export const colors = {
   nowLine: "#FF3B30",
   nowLineDark: "#FF453A",
 
+  /**
+   * The fill of a control that floats over the map on Android, in place of
+   * the glass that iOS has. Opaque: the lines of the map showed through a
+   * thinner one, and so did its own shadow. The colours are what the blur
+   * that was here came out as over an ordinary floor.
+   */
+  mapControl: "#F3F4F5",
+  mapControlDark: "#2B2C2F",
+
   /** Dims the whole screen behind a question that has to be answered first. */
   scrim: "rgba(0,0,0,0.42)",
 

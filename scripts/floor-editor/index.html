@@ -1,0 +1,514 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Floor editor</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; height: 100vh; display: grid; grid-template: 48px 1fr / 176px 1fr 236px; font: 13px/1.4 -apple-system, system-ui, sans-serif; color: #1f2530; background: #f4f5f7; }
+  header { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; padding: 0 14px; background: #fff; border-bottom: 1px solid #dfe2e8; }
+  h1 { font-size: 15px; margin: 0; white-space: nowrap; }
+  #hint { flex: 1; color: #596273; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-left: 8px; }
+  #status { color: #596273; white-space: nowrap; }
+  #status.bad { color: #b3261e; font-weight: 600; }
+  aside { overflow-y: auto; background: #fff; padding: 10px; }
+  #tools { border-right: 1px solid #dfe2e8; }
+  #panel { border-left: 1px solid #dfe2e8; }
+  h2 { font-size: 11px; font-weight: 600; color: #596273; margin: 12px 4px 4px; }
+  h2:first-child { margin-top: 0; }
+  button { font: inherit; color: inherit; background: #fff; border: 1px solid #d3d7df; border-radius: 7px; padding: 5px 9px; cursor: pointer; }
+  button:hover { background: #f1f3f7; }
+  button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px solid #3478f5; outline-offset: 1px; }
+  .tool { display: flex; align-items: center; gap: 8px; width: 100%; border-color: transparent; text-align: left; }
+  .tool[aria-pressed=true] { background: #e1ebfe; border-color: #3478f5; }
+  .swatch { width: 16px; height: 16px; border-radius: 4px; border: 1px solid #9aa3b2; flex: none; }
+  .swatch.round { border-radius: 50%; }
+  .swatch.line { height: 5px; }
+  label { display: block; margin: 9px 0 3px; color: #596273; }
+  input, textarea { width: 100%; font: inherit; color: inherit; background: #fff; border: 1px solid #c9ced8; border-radius: 6px; padding: 5px 7px; }
+  input[type=color] { padding: 2px; height: 30px; }
+  textarea { resize: vertical; min-height: 62px; }
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+  .danger { color: #b3261e; }
+  .muted { color: #596273; }
+  #list button { display: block; width: 100%; border: 0; text-align: left; padding: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  svg { width: 100%; height: 100%; display: block; touch-action: none; background: #e9ece6; user-select: none; -webkit-user-select: none; }
+  svg.draw { cursor: crosshair; }
+  svg text { pointer-events: none; text-anchor: middle; dominant-baseline: middle; paint-order: stroke; stroke: #fff; stroke-linejoin: round; }
+  .object { cursor: move; }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="title">Floor</h1>
+  <span id="hint" role="status"></span>
+  <span id="status" role="status">Loading</span>
+  <button id="undo" title="Cmd+Z">Undo</button>
+  <button id="redo" title="Shift+Cmd+Z">Redo</button>
+  <button id="out" aria-label="Zoom out">−</button>
+  <button id="in" aria-label="Zoom in">+</button>
+  <button id="fit">Show all</button>
+</header>
+<aside id="tools" aria-label="Tools"></aside>
+<svg id="map" role="application" aria-label="Floor plan"></svg>
+<aside id="panel" aria-label="Details"></aside>
+<script>
+"use strict";
+// Sizes in metres. `height` is the map's own: under half the real one, as in lib/piazzaFurnitureCore.ts.
+const KINDS = {
+  table: { group: "Furniture", label: "Long table + chairs", w: 2.4, h: 0.8, height: 0.34, colour: "table", chairs: true },
+  roundTable: { group: "Furniture", label: "Round table + chairs", w: 0.96, h: 0.96, height: 0.34, colour: "table", round: true, chairs: true },
+  desk: { group: "Furniture", label: "Desk, no chairs", w: 1.4, h: 0.7, height: 0.34, colour: "table" },
+  chair: { group: "Furniture", label: "Chair", w: 0.42, h: 0.42, height: 0.42, colour: "chairYellow", back: true },
+  sofa: { group: "Furniture", label: "Sofa", w: 2.6, h: 0.85, height: 0.42, colour: "sofa", back: true },
+  locker: { group: "Furniture", label: "Lockers", w: 3, h: 1.2, height: 1.05, colour: "locker" },
+  shelf: { group: "Furniture", label: "Bookshelf", w: 2, h: 0.4, height: 0.9, colour: "wood" },
+  counter: { group: "Furniture", label: "Counter", w: 3, h: 0.7, height: 0.5, colour: "wood" },
+  plant: { group: "Furniture", label: "Plant", w: 0.6, h: 0.6, height: 0.8, fill: "#7FA878", round: true },
+  pillar: { group: "Building", label: "Pillar", w: 0.6, h: 0.6, height: 1.2, colour: "column" },
+  wall: { group: "Building", label: "Wall", line: true, height: 1.2, colour: "wall" },
+  glass: { group: "Building", label: "Glass wall or railing", line: true, height: 1, fill: "#8FB8E8" },
+  floorArea: { group: "Building", label: "Floor or carpet area", area: true, height: 0, colour: "redCarpet" },
+  box: { group: "Anything else", label: "Box", w: 1, h: 1, height: 0.5, colour: "furniture" },
+  shape: { group: "Anything else", label: "Free shape", area: true, height: 0.5, colour: "furniture" },
+  note: { group: "Anything else", label: "Note to Claude", w: 0.8, h: 0.8, height: 0, fill: "#FFD84D", round: true },
+};
+const $ = (id) => document.getElementById(id);
+const svg = $("map");
+const floor = Number(new URLSearchParams(location.search).get("floor") ?? 4);
+let data, frame, view, home;
+let state = { objects: [], rooms: {}, floorColour: null };
+let tool = "select", draft = [], selected = null, pointer = null, drag = null;
+let undo = [], redo = [], saveTimer = null, dirty = false, saving = false;
+
+const make = (tag, attributes = {}, ...children) => {
+  const node = document.createElement(tag);
+  for (const [key, value] of Object.entries(attributes)) {
+    if (key.startsWith("on")) node.addEventListener(key.slice(2), value);
+    else if (value != null) node.setAttribute(key, value);
+  }
+  node.append(...children);
+  return node;
+};
+const draw = (parent, tag, attributes, text) => {
+  const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const [key, value] of Object.entries(attributes)) if (value != null) node.setAttribute(key, value);
+  if (text != null) node.textContent = text;
+  parent.append(node);
+  return node;
+};
+const round = (value, step = 0.01) => Number((Math.round(value / step) * step).toFixed(3));
+
+// Metres along the building's own walls, x right and y down, so that it lies straight on the screen.
+function makeFrame(outline) {
+  const origin = outline[0], perLat = 111320, perLng = perLat * Math.cos((origin[1] * Math.PI) / 180);
+  let longest = 0, angle = 0;
+  for (let i = 1; i < outline.length; i++) {
+    const x = (outline[i][0] - outline[i - 1][0]) * perLng, y = (outline[i][1] - outline[i - 1][1]) * perLat;
+    if (Math.hypot(x, y) > longest) { longest = Math.hypot(x, y); angle = Math.atan2(y, x); }
+  }
+  while (angle > Math.PI / 4) angle -= Math.PI / 2;
+  while (angle < -Math.PI / 4) angle += Math.PI / 2;
+  const cos = Math.cos(angle), sin = Math.sin(angle);
+  return {
+    origin, angle,
+    toPlan: ([lng, lat]) => {
+      const e = (lng - origin[0]) * perLng, n = (lat - origin[1]) * perLat;
+      return [e * cos + n * sin, e * sin - n * cos];
+    },
+    toMap: ([x, y]) => [
+      Number((origin[0] + (x * cos + y * sin) / perLng).toFixed(8)),
+      Number((origin[1] + (x * sin - y * cos) / perLat).toFixed(8)),
+    ],
+  };
+}
+const polygons = (geometry) => {
+  const shape = typeof geometry === "string" ? JSON.parse(geometry) : geometry;
+  if (!shape) return [];
+  return (shape.type === "Polygon" ? [shape.coordinates] : shape.coordinates).map((rings) => rings.map((ring) => ring.map(frame.toPlan)));
+};
+const pathOf = (points, closed = true) => points.map((p, i) => `${i ? "L" : "M"}${p[0].toFixed(3)} ${p[1].toFixed(3)}`).join("") + (closed ? "Z" : "");
+const corners = ({ x, y, w, h, angle }) => {
+  const a = (angle * Math.PI) / 180, cos = Math.cos(a), sin = Math.sin(a);
+  return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([i, j]) => [x + (i * w * cos - j * h * sin) / 2, y + (i * w * sin + j * h * cos) / 2]);
+};
+const colourOf = (object) => object.colour ?? KINDS[object.kind].fill ?? data.colours[KINDS[object.kind].colour];
+const object = () => state.objects.find((o) => o.id === selected?.object);
+
+// --- Saving
+function change(action) {
+  undo.push(JSON.stringify(state));
+  if (undo.length > 200) undo.shift();
+  redo = [];
+  action();
+  changed();
+}
+function changed() {
+  dirty = true;
+  $("status").className = "";
+  $("status").textContent = "Saving";
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(save, 400);
+  render();
+}
+function fileOf() {
+  return {
+    floor, savedAt: new Date().toISOString(),
+    frame: { origin: frame.origin, angleDegrees: (frame.angle * 180) / Math.PI, units: "metres; x along the building, y towards the south side" },
+    floorColour: state.floorColour, rooms: state.rooms,
+    objects: state.objects.map((o) => ({
+      ...o, label: KINDS[o.kind].label, colour: o.colour ?? null, colourShown: colourOf(o),
+      map: (o.points ?? corners(o)).map(frame.toMap),
+    })),
+  };
+}
+async function save(leaving = false) {
+  if (!dirty || (saving && !leaving)) return;
+  dirty = false; saving = true;
+  try {
+    const response = await fetch(`/floor/${floor}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(fileOf()), keepalive: leaving });
+    if (!response.ok) throw new Error(await response.text());
+    if (!dirty) $("status").textContent = "Saved";
+  } catch {
+    dirty = true;
+    $("status").className = "bad";
+    $("status").textContent = "Not saved: is the editor's server running?";
+  }
+  saving = false;
+  if (dirty) { clearTimeout(saveTimer); saveTimer = setTimeout(save, 2000); }
+}
+addEventListener("pagehide", () => void save(true));
+function travel(from, to) {
+  if (!from.length) return;
+  to.push(JSON.stringify(state));
+  state = JSON.parse(from.pop());
+  if (selected?.object && !object()) selected = null;
+  changed(); renderPanel();
+}
+
+// --- Drawing the plan
+function chairMarks(parent, o) {
+  const kind = KINDS[o.kind], size = 0.42, out = 0.14, places = [];
+  if (kind.round) for (const [i, j] of [[0, -1], [1, 0], [0, 1], [-1, 0]]) places.push([i * (o.w / 2 + out), j * (o.h / 2 + out)]);
+  else {
+    const count = Math.max(1, Math.floor(o.w / 0.6));
+    for (let i = 0; i < count; i++) for (const side of [-1, 1]) places.push([((i + 0.5) / count - 0.5) * o.w, side * (o.h / 2 + out)]);
+  }
+  const mix = [data.colours.table, data.colours.chairRed, data.colours.table, data.colours.chairOrange];
+  places.forEach(([x, y], i) => draw(parent, "rect", { x: x - size / 2, y: y - size / 2, width: size, height: size, rx: 0.06, fill: o.chairColour ?? mix[i % 4], stroke: "#8b93a1", "stroke-width": 0.02 }));
+}
+function render() {
+  if (!data) return;
+  svg.replaceChildren();
+  svg.setAttribute("viewBox", `${view.x} ${view.y} ${view.w} ${view.h}`);
+  svg.classList.toggle("draw", tool !== "select");
+  const px = view.w / svg.clientWidth, c = data.colours;
+  const layer = (name) => draw(svg, "g", { "data-layer": name });
+  const base = layer("floor");
+  if (data.outline) draw(base, "path", { d: pathOf(data.outline.map(frame.toPlan)), fill: state.floorColour ?? c.floors[floor]?.hall ?? c.open, stroke: c.plinth, "stroke-width": 0.35, "stroke-linejoin": "round" });
+  const labels = [];
+  for (const room of data.rooms) {
+    for (const rings of polygons(room.geometry)) {
+      const own = state.rooms[room.id];
+      draw(base, "path", {
+        d: rings.map((r) => pathOf(r)).join(""), "fill-rule": "evenodd", "data-room": room.id,
+        fill: own?.colour ?? (/^wc/i.test(room.title ?? "") ? c.wcFloor : c.floors[floor]?.room ?? c.classroom),
+        stroke: selected?.room === room.id ? c.accent : c.roomEdge, "stroke-width": (selected?.room === room.id ? 3 : 1) * px,
+      });
+      const xs = rings[0].map((p) => p[0]), ys = rings[0].map((p) => p[1]);
+      labels.push([(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2, own?.name || room.room_number || room.title, Math.max(...xs) - Math.min(...xs)]);
+    }
+  }
+  // Areas lie on the floor, under the walls and whatever stands on them.
+  const drawObject = (parent, o) => {
+    const on = selected?.object === o.id, kind = KINDS[o.kind], fill = colourOf(o);
+    const edge = { stroke: on ? c.accent : "#6d7685", "stroke-width": (on ? 2.5 : 1) * px };
+    const g = draw(parent, "g", { class: "object", "data-object": o.id });
+    if (o.points) {
+      if (kind.line) {
+        draw(g, "path", { d: pathOf(o.points, false), fill: "none", stroke: "transparent", "stroke-width": Math.max(0.3, 14 * px) });
+        if (on) draw(g, "path", { d: pathOf(o.points, false), fill: "none", stroke: c.accent, "stroke-width": 0.16 + 4 * px, "stroke-linejoin": "round" });
+        draw(g, "path", { d: pathOf(o.points, false), fill: "none", stroke: fill, "stroke-width": 0.16, "stroke-linejoin": "round" });
+      } else draw(g, "path", { d: pathOf(o.points), fill, "fill-opacity": 0.85, ...edge });
+    } else {
+      g.setAttribute("transform", `translate(${o.x} ${o.y}) rotate(${o.angle})`);
+      if (kind.chairs) chairMarks(g, o);
+      if (kind.round) draw(g, "ellipse", { rx: o.w / 2, ry: o.h / 2, fill, ...edge });
+      else draw(g, "rect", { x: -o.w / 2, y: -o.h / 2, width: o.w, height: o.h, rx: 0.04, fill, ...edge });
+      if (kind.back) draw(g, "rect", { x: -o.w / 2, y: -o.h / 2, width: o.w, height: Math.min(0.2, o.h * 0.22), fill: "#000", "fill-opacity": 0.28 });
+    }
+    if (o.name) {
+      const at = o.points ? o.points.reduce((s, p) => [s[0] + p[0] / o.points.length, s[1] + p[1] / o.points.length], [0, 0]) : [o.x, o.y];
+      labels.push([at[0], at[1], o.name, Infinity]);
+    }
+  };
+  const flat = (o) => o.kind === "floorArea";
+  const areas = layer("areas"), building = layer("building"), things = layer("objects"), text = layer("labels"), top = layer("handles");
+  state.objects.filter(flat).forEach((o) => drawObject(areas, o));
+  for (const { type, geometry } of data.features) for (const rings of polygons(geometry)) {
+    draw(building, "path", { d: rings.map((r) => pathOf(r)).join(""), "fill-rule": "evenodd", fill: type === "stairs" ? c.stairs : type === "wall" ? c.plinth : c.furniture, "pointer-events": "none" });
+  }
+  state.objects.filter((o) => !flat(o)).forEach((o) => drawObject(things, o));
+  const size = Math.min(Math.max(11 * px, 0.16), 0.9);
+  for (const [x, y, label, width] of labels) if (label && label.length * size * 0.5 < width * 1.15) draw(text, "text", { x, y, "font-size": size, "font-weight": 600, fill: c.label, "stroke-width": size * 0.25 }, label);
+
+  const o = object();
+  if (o && tool === "select") {
+    const knob = (p, handle, extra) => draw(top, "circle", { cx: p[0], cy: p[1], r: 6 * px, fill: "#fff", stroke: c.accent, "stroke-width": 2 * px, "data-handle": handle, style: "cursor: grab", ...extra });
+    if (o.points) o.points.forEach((p, i) => knob(p, `point-${i}`));
+    else {
+      corners(o).forEach((p, i) => knob(p, `corner-${i}`));
+      const a = ((o.angle - 90) * Math.PI) / 180, reach = o.h / 2 + 26 * px, p = [o.x + Math.cos(a) * reach, o.y + Math.sin(a) * reach];
+      draw(top, "path", { d: pathOf([[o.x, o.y], p], false), stroke: c.accent, "stroke-width": px, "pointer-events": "none" });
+      knob(p, "turn", { fill: c.accent });
+    }
+  }
+  if (draft.length) {
+    const kind = KINDS[tool], points = pointer ? [...draft, snap(pointer, draft.at(-1))] : draft;
+    draw(top, "path", { d: pathOf(points, kind.area && points.length > 2), fill: kind.area ? c.accent : "none", "fill-opacity": 0.15, stroke: c.accent, "stroke-width": 2 * px, "pointer-events": "none" });
+    draft.forEach((p) => draw(top, "circle", { cx: p[0], cy: p[1], r: 4 * px, fill: c.accent, "pointer-events": "none" }));
+    if (points.length > 1) { const [a, b] = points.slice(-2); draw(top, "text", { x: b[0], y: b[1] - 16 * px, "font-size": 12 * px, fill: c.accent, "stroke-width": 3 * px }, `${Math.hypot(b[0] - a[0], b[1] - a[1]).toFixed(1)} m`); }
+  } else if (KINDS[tool]?.w && pointer) {
+    const { w, h } = KINDS[tool];
+    draw(top, "rect", { x: pointer[0] - w / 2, y: pointer[1] - h / 2, width: w, height: h, fill: c.accent, "fill-opacity": 0.25, stroke: c.accent, "stroke-width": px, "pointer-events": "none" });
+  }
+  // A five-metre bar.
+  const bar = [view.x + 16 * px, view.y + view.h - 18 * px];
+  draw(top, "path", { d: `M${bar[0]} ${bar[1]}h5`, stroke: "#1f2530", "stroke-width": 3 * px });
+  draw(top, "text", { x: bar[0] + 2.5, y: bar[1] - 12 * px, "font-size": 11 * px, fill: "#1f2530", "stroke-width": 3 * px }, "5 m");
+  $("undo").disabled = !undo.length; $("redo").disabled = !redo.length;
+}
+
+// --- The two side panels
+function pick(next) { tool = next; draft = []; if (next !== "select") selected = null; renderTools(); renderPanel(); render(); }
+function renderTools() {
+  const box = $("tools"); box.replaceChildren();
+  const button = (id, label, swatch) => make("button", { class: "tool", "aria-pressed": tool === id, onclick: () => pick(id) }, ...(swatch ? [swatch] : []), label);
+  box.append(button("select", "Select and move"));
+  let group;
+  for (const [id, kind] of Object.entries(KINDS)) {
+    if (kind.group !== group) box.append(make("h2", {}, (group = kind.group)));
+    box.append(button(id, kind.label, make("span", { class: `swatch${kind.round ? " round" : ""}${kind.line ? " line" : ""}`, style: `background:${kind.fill ?? data.colours[kind.colour]}` })));
+  }
+  const kind = KINDS[tool];
+  $("hint").textContent = !kind ? "Click something to change it. Drag the background to move around." : kind.w ? "Click to place it. Keep clicking for more, Esc when done." : `Click each corner. ${kind.area ? "Click the first one again" : "Double-click"} or press Enter to finish.`;
+}
+function field(label, value, onchange, attributes = {}, tag = "input") {
+  const id = `f-${label.replace(/\W/g, "")}`;
+  const input = make(tag, { id, ...attributes, onchange: (event) => onchange(event.target.value) });
+  input.value = value ?? "";
+  return [make("label", { for: id }, label), input];
+}
+const number = (label, target, key, attributes) => make("div", {}, ...field(label, target[key], (v) => { const n = Number(v); if (Number.isFinite(n) && (n > 0 || key === "angle" || (key === "height" && n === 0))) change(() => { target[key] = n; }); renderPanel(); }, { type: "number", step: 0.1, ...attributes }));
+function renderPanel() {
+  const box = $("panel"), o = object(), room = data.rooms.find((r) => r.id === selected?.room);
+  box.replaceChildren();
+  if (o) {
+    const kind = KINDS[o.kind];
+    box.append(make("h2", {}, kind.label));
+    box.append(...field("Name", o.name, (v) => change(() => { o.name = v.trim(); }), { placeholder: "What is it?", maxlength: 80 }));
+    if (!o.points) box.append(make("div", { class: "pair" }, number("Length (m)", o, "w"), number("Depth (m)", o, "h"), number("Turned (°)", o, "angle", { step: 5 }), number("Height on map (m)", o, "height", { step: 0.05 })));
+    else if (o.kind !== "floorArea") box.append(number("Height on map (m)", o, "height", { step: 0.05 }));
+    box.append(...field("Colour", colourOf(o), (v) => change(() => { o.colour = v; }), { type: "color" }));
+    if (kind.chairs) box.append(...field("Chair colour", o.chairColour ?? data.colours.chairRed, (v) => change(() => { o.chairColour = v; }), { type: "color" }));
+    box.append(...field("Note to Claude", o.note, (v) => change(() => { o.note = v; }), { placeholder: "Anything the drawing doesn't show", maxlength: 1000 }, "textarea"));
+    box.append(make("div", { class: "row" }, make("button", { onclick: copy }, "Duplicate"), make("button", { onclick: repeat }, "Repeat in a row"), make("button", { class: "danger", onclick: remove }, "Delete")));
+    return;
+  }
+  if (room) {
+    const own = () => (state.rooms[room.id] ??= { room: room.room_number || room.title });
+    box.append(make("h2", {}, `Room ${[room.room_number, room.title].filter(Boolean).join(" · ")}`));
+    box.append(...field("Better name", state.rooms[room.id]?.name, (v) => change(() => { own().name = v.trim(); }), { placeholder: room.title ?? "", maxlength: 80 }));
+    box.append(...field("Floor colour", state.rooms[room.id]?.colour ?? data.colours.floors[floor]?.room, (v) => change(() => { own().colour = v; }), { type: "color" }));
+    box.append(...field("Note to Claude", state.rooms[room.id]?.note, (v) => change(() => { own().note = v; }), { maxlength: 1000 }, "textarea"));
+    return;
+  }
+  box.append(make("h2", {}, `Floor ${floor}`));
+  box.append(...field("Colour of the hallway floor", state.floorColour ?? data.colours.floors[floor]?.hall, (v) => change(() => { state.floorColour = v; }), { type: "color" }));
+  box.append(make("h2", {}, `Drawn so far (${state.objects.length})`));
+  const list = make("div", { id: "list" });
+  if (!state.objects.length) list.append(make("p", { class: "muted" }, "Nothing yet. Pick a piece on the left and click on the plan. Click a room to name it."));
+  for (const item of state.objects) list.append(make("button", { onclick: () => { selected = { object: item.id }; tool = "select"; renderTools(); renderPanel(); render(); } }, item.name || KINDS[item.kind].label));
+  box.append(list);
+}
+
+// --- Changing things
+const newId = () => crypto.randomUUID().slice(0, 8);
+const moved = (o, x, y) => ({ ...structuredClone(o), id: newId(), ...(o.points ? { points: o.points.map((p) => [round(p[0] + x), round(p[1] + y)]) } : { x: round(o.x + x), y: round(o.y + y) }) });
+function add(items) { change(() => state.objects.push(...items)); selected = { object: items.at(-1).id }; render(); renderPanel(); }
+function copy() { const o = object(); if (o) add([moved(o, 0.5, 0.5)]); }
+function remove() { if (!object()) return; change(() => { state.objects = state.objects.filter((o) => o.id !== selected.object); }); selected = null; render(); renderPanel(); }
+function repeat() {
+  const o = object(), panel = $("panel");
+  if (!o || $("f-Howmanymore")) return;
+  const width = o.points ? 2 : o.w, values = { count: 3, gap: round(width + 0.6), way: 0 };
+  const fields = make("div", {}, make("div", { class: "pair" },
+    make("div", {}, ...field("How many more", values.count, (v) => { values.count = Math.min(50, Math.max(1, Math.round(Number(v)) || 1)); }, { type: "number", min: 1, max: 50 })),
+    make("div", {}, ...field("Spacing (m)", values.gap, (v) => { values.gap = Number(v) || 1; }, { type: "number", step: 0.1 }))));
+  const go = (way) => {
+    const a = (((o.angle ?? 0) + way) * Math.PI) / 180;
+    add(Array.from({ length: values.count }, (_, i) => moved(o, Math.cos(a) * values.gap * (i + 1), Math.sin(a) * values.gap * (i + 1))));
+  };
+  fields.append(make("div", { class: "row" }, ...[["→", 0, "Right"], ["↓", 90, "Down"], ["←", 180, "Left"], ["↑", 270, "Up"]].map(([sign, way, name]) => make("button", { "aria-label": name, onclick: () => go(way) }, sign))));
+  panel.append(fields);
+}
+function finish() {
+  const kind = KINDS[tool];
+  if (draft.length < (kind?.area ? 3 : 2)) return;
+  const points = draft; draft = [];
+  add([{ id: newId(), kind: tool, name: "", note: "", height: kind.height, points }]);
+  pick2();
+}
+// After a shape is drawn, straight to naming it.
+function pick2() { const keep = selected; tool = "select"; selected = keep; renderTools(); renderPanel(); render(); $("f-Name")?.focus(); }
+
+/** To ten centimetres, and in line with the last corner when nearly so. Alt turns it off. */
+let free = false;
+function snap([x, y], from) {
+  if (free) return [round(x), round(y)];
+  if (from) {
+    if (Math.abs(x - from[0]) < Math.abs(y - from[1]) * 0.1) return [from[0], round(y, 0.1)];
+    if (Math.abs(y - from[1]) < Math.abs(x - from[0]) * 0.1) return [round(x, 0.1), from[1]];
+  }
+  return [round(x, 0.1), round(y, 0.1)];
+}
+const at = (event) => { const r = svg.getBoundingClientRect(); return [view.x + ((event.clientX - r.left) / r.width) * view.w, view.y + ((event.clientY - r.top) / r.height) * view.h]; };
+
+svg.addEventListener("pointerdown", (event) => {
+  if (event.button !== 0 && event.button !== 1) return;
+  document.activeElement?.blur();
+  free = event.altKey;
+  const p = at(event), kind = KINDS[tool];
+  if (kind && event.button === 0) {
+    if (kind.w) {
+      const [x, y] = snap(p);
+      add([{ id: newId(), kind: tool, name: "", note: "", x, y, w: kind.w, h: kind.h, angle: 0, height: kind.height }]);
+      return;
+    }
+    const px = view.w / svg.clientWidth;
+    if (kind.area && draft.length > 2 && Math.hypot(p[0] - draft[0][0], p[1] - draft[0][1]) < 12 * px) return finish();
+    const next = snap(p, draft.at(-1));
+    if (!draft.length || Math.hypot(next[0] - draft.at(-1)[0], next[1] - draft.at(-1)[1]) > 0.01) draft.push(next);
+    render();
+    return;
+  }
+  svg.setPointerCapture(event.pointerId);
+  const handle = event.target.dataset.handle, hit = event.target.closest("[data-object]")?.dataset.object;
+  const start = { p, client: [event.clientX, event.clientY], view: { ...view }, before: JSON.stringify(state), moved: false };
+  if (handle) drag = { ...start, handle, original: structuredClone(object()) };
+  else if (hit && event.button === 0) {
+    selected = { object: hit };
+    drag = { ...start, handle: "body", original: structuredClone(object()) };
+    render(); renderPanel();
+  } else drag = { ...start, handle: "pan", room: event.target.dataset.room };
+});
+svg.addEventListener("pointermove", (event) => {
+  free = event.altKey;
+  pointer = at(event);
+  if (!drag) { if (tool !== "select") render(); return; }
+  if (!drag.moved && Math.hypot(event.clientX - drag.client[0], event.clientY - drag.client[1]) < 3) return;
+  drag.moved = true;
+  if (drag.handle === "pan") {
+    const px = drag.view.w / svg.clientWidth;
+    view.x = drag.view.x - (event.clientX - drag.client[0]) * px;
+    view.y = drag.view.y - (event.clientY - drag.client[1]) * px;
+    return render();
+  }
+  const o = object(), was = drag.original, dx = pointer[0] - drag.p[0], dy = pointer[1] - drag.p[1];
+  if (drag.handle === "body") {
+    if (o.points) { const [x, y] = snap([dx, dy]); o.points = was.points.map((p) => [round(p[0] + x), round(p[1] + y)]); }
+    else [o.x, o.y] = snap([was.x + dx, was.y + dy]);
+  } else if (drag.handle === "turn") {
+    const angle = (Math.atan2(pointer[1] - o.y, pointer[0] - o.x) * 180) / Math.PI + 90;
+    o.angle = (round(angle, free ? 1 : 15) + 360) % 360;
+  } else if (drag.handle.startsWith("point-")) o.points[Number(drag.handle.slice(6))] = snap(pointer);
+  else {
+    // The opposite corner stays where it is.
+    const fixed = corners(was)[(Number(drag.handle.slice(7)) + 2) % 4], a = (was.angle * Math.PI) / 180;
+    const x = pointer[0] - fixed[0], y = pointer[1] - fixed[1], step = free ? 0.01 : 0.1;
+    const along = x * Math.cos(a) + y * Math.sin(a), across = -x * Math.sin(a) + y * Math.cos(a);
+    o.w = Math.max(0.1, round(Math.abs(along), step)); o.h = Math.max(0.1, round(Math.abs(across), step));
+    const [i, j] = [Math.sign(along) || 1, Math.sign(across) || 1];
+    o.x = round(fixed[0] + (i * o.w * Math.cos(a) - j * o.h * Math.sin(a)) / 2);
+    o.y = round(fixed[1] + (i * o.w * Math.sin(a) + j * o.h * Math.cos(a)) / 2);
+  }
+  render();
+});
+const drop = () => {
+  if (!drag) return;
+  const { handle, moved: didMove, before, room } = drag;
+  drag = null;
+  if (handle === "pan") { if (!didMove) { selected = room ? { room } : null; render(); renderPanel(); } return; }
+  if (didMove) { undo.push(before); redo = []; changed(); renderPanel(); }
+};
+svg.addEventListener("pointerup", drop);
+svg.addEventListener("pointercancel", drop);
+svg.addEventListener("pointerleave", () => { if (!drag) { pointer = null; if (tool !== "select") render(); } });
+svg.addEventListener("dblclick", () => { if (draft.length) finish(); });
+function zoom(factor, [x, y] = [view.x + view.w / 2, view.y + view.h / 2]) {
+  const w = Math.min(Math.max(view.w * factor, 3), home.w * 2), share = w / view.w;
+  view = { x: x - (x - view.x) * share, y: y - (y - view.y) * share, w, h: view.h * share };
+  render();
+}
+svg.addEventListener("wheel", (event) => {
+  event.preventDefault();
+  // A pinch arrives as a wheel with Ctrl held; two fingers alone move the plan.
+  if (event.ctrlKey || event.metaKey) return zoom(Math.exp(event.deltaY * 0.01), at(event));
+  const px = view.w / svg.clientWidth;
+  view.x += event.deltaX * px; view.y += event.deltaY * px;
+  render();
+}, { passive: false });
+addEventListener("keydown", (event) => {
+  if (event.target.matches("input, textarea")) { if (event.key === "Escape" || (event.key === "Enter" && event.target.tagName === "INPUT")) event.target.blur(); return; }
+  const command = event.metaKey || event.ctrlKey, key = event.key.toLowerCase(), o = object();
+  const arrow = { arrowleft: [-0.1, 0], arrowright: [0.1, 0], arrowup: [0, -0.1], arrowdown: [0, 0.1] }[key];
+  if (command && key === "z") event.shiftKey ? travel(redo, undo) : travel(undo, redo);
+  else if (command && key === "d") copy();
+  else if (command) return;
+  else if (key === "escape") { if (draft.length) { draft = []; render(); } else { selected = null; pick("select"); } }
+  else if (key === "enter" && draft.length) finish();
+  else if ((key === "backspace" || key === "delete") && draft.length) { draft.pop(); render(); }
+  else if (key === "backspace" || key === "delete") remove();
+  else if (key === "r" && o && !o.points) { change(() => { o.angle = (o.angle + (event.shiftKey ? 15 : 90)) % 360; }); renderPanel(); }
+  else if (arrow && o) change(() => { if (o.points) o.points = o.points.map((p) => [round(p[0] + arrow[0]), round(p[1] + arrow[1])]); else { o.x = round(o.x + arrow[0]); o.y = round(o.y + arrow[1]); } });
+  else return;
+  event.preventDefault();
+});
+function fit() {
+  const points = data.outline ? data.outline.map(frame.toPlan) : data.rooms.flatMap((r) => polygons(r.geometry).flat(2));
+  const xs = points.map((p) => p[0]), ys = points.map((p) => p[1]), pad = 2;
+  const [x, y, w, h] = [Math.min(...xs) - pad, Math.min(...ys) - pad, Math.max(...xs) - Math.min(...xs) + pad * 2, Math.max(...ys) - Math.min(...ys) + pad * 2];
+  const ratio = svg.clientWidth / svg.clientHeight, width = Math.max(w, h * ratio), height = width / ratio;
+  home = { x: x - (width - w) / 2, y: y - (height - h) / 2, w: width, h: height };
+  view = { ...home };
+}
+$("undo").onclick = () => travel(undo, redo);
+$("redo").onclick = () => travel(redo, undo);
+$("in").onclick = () => zoom(0.7);
+$("out").onclick = () => zoom(1 / 0.7);
+$("fit").onclick = () => { fit(); render(); };
+addEventListener("resize", () => { if (!data) return; view.h = (view.w * svg.clientHeight) / svg.clientWidth; render(); });
+
+(async () => {
+  try {
+    const response = await fetch(`/floor/${floor}`);
+    if (!response.ok) throw new Error(await response.text());
+    data = await response.json();
+    frame = makeFrame(data.outline ?? data.rooms[0].geometry.coordinates[0]);
+    if (data.drawing) state = {
+      floorColour: data.drawing.floorColour ?? null, rooms: data.drawing.rooms ?? {},
+      objects: data.drawing.objects.filter((o) => KINDS[o.kind]).map(({ map, label, colourShown, ...o }) => o),
+    };
+    $("title").textContent = `Floor ${floor}`;
+    $("status").textContent = "Saves by itself";
+    fit(); renderTools(); renderPanel(); render();
+  } catch (error) {
+    $("status").className = "bad";
+    $("status").textContent = `Could not load the floor: ${error.message}`;
+  }
+})();
+</script>
+</body>
+</html>

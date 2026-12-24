@@ -1,7 +1,8 @@
-import { ModelLayer, Models, ShapeSource } from "@rnmapbox/maps";
+import { ModelLayer, Models } from "@rnmapbox/maps";
 import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
 import { useReducedMotion } from "react-native-reanimated";
 
+import { ShapeSource } from "@/components/map/MapSource";
 import type { MapColours } from "@/constants/theme";
 import { floorModel, PLACE_ZOOM } from "@/lib/floorModelCore";
 import {
@@ -16,9 +17,8 @@ import {
   resting,
   STAGE_MS,
 } from "@/lib/floorMoveCore";
-import { glbFromFaces } from "@/lib/glbCore";
-import { type MapModel, storeMapModel } from "@/lib/mapModelFile";
-import type { LngLat } from "@/lib/mapShapeCore";
+import { mapModel, type PlacedModel } from "@/lib/mapModelFile";
+import { dataHash } from "@/lib/mapModelKeyCore";
 import type { PiazzaModel } from "@/lib/piazzaCore";
 
 /** The walls grow as the map zooms in, and so must a model that stands among them. */
@@ -32,10 +32,9 @@ export const GROWN_MODEL = [
   ["literal", [1, 1, 1]],
 ] as any;
 
-type FloorFile = MapModel & { anchor: LngLat };
 /** Piazza's hall as floor 2 sees it, or a whole floor. */
 type Part = "hall" | number;
-export type FloorFiles = Partial<Record<Part, FloorFile>>;
+export type FloorFiles = Partial<Record<Part, PlacedModel>>;
 
 /**
  * Every floor that has a source and a layer here, whether or not it has a
@@ -84,13 +83,15 @@ export function useFloorModels(
       (part) => part === "hall" || rooms.some((room) => room.floor === part),
     ).sort((a, b) => Number(isFirst(b)) - Number(isFirst(a)));
     const built: FloorFiles = {};
+    // Once for all the floors. Piazza is worked out from the same rooms.
+    let source: string | undefined;
     // One at a time, so that a scroll or a tap in between is not held up.
     const buildNext = () => {
       const part = left.shift();
       if (part === undefined) return setFiles(built);
-      const model = modelOf(part);
-      const file = model && storeMapModel(`floor-${part}`, glbFromFaces(model.faces));
-      if (file) built[part] = { ...file, anchor: model.anchor };
+      source ??= dataHash([rooms, features, palette]);
+      const file = mapModel(`floor-${part}`, source, () => modelOf(part));
+      if (file) built[part] = file;
       if (part === first.current && isFirst(part)) setFiles((others) => ({ ...others, ...built }));
       timer = setTimeout(buildNext, 0);
     };
@@ -149,7 +150,7 @@ function FloorMoveLayer({
   look: { up, opacity, upMs, opacityMs },
 }: {
   part: Part;
-  file: FloorFile | undefined;
+  file: PlacedModel | undefined;
   look: ModelLook;
 }) {
   const place = useMemo(

@@ -4,7 +4,9 @@
  * change floor (`floorModelCore`), and the two have to look the same.
  */
 
+import type { FloorFurnitureKind } from "./floorFurnitureCore";
 import { isOnOrangeCarpet, liftHall, floorOutline, orangeCarpet, withHoles } from "./floorOutlineCore";
+import { stairwell } from "./liftHallCore";
 import {
   customRoomColour,
   lighterColour,
@@ -182,10 +184,11 @@ export function groundPieces(
   const { hall } = floorColours(palette, floor);
   const lifts = liftHall(floor);
   const carpet = orangeCarpet(floor);
+  const well = [stairwell(floor)].filter((hole) => hole !== null);
   const inCarpet = holes.filter((hole) => hole.every((corner) => isOnOrangeCarpet(floor, corner)));
   return [
-    { rings: withHoles(outline, holes), colour: hall },
-    ...(lifts ? [{ rings: [lifts], colour: palette.floors[1]?.hall ?? hall }] : []),
+    { rings: withHoles(outline, [...holes, ...well]), colour: hall },
+    ...(lifts ? [{ rings: withHoles(lifts, well), colour: palette.floors[1]?.hall ?? hall }] : []),
     ...(carpet ? [{ rings: withHoles(carpet, inCarpet), colour: palette.orangeCarpet }] : []),
   ];
 }
@@ -380,5 +383,34 @@ export function frontColours(palette: FloorPalette): Record<FrontKind, string> {
     // As the glass round Piazza.
     pane: palette.wall,
     curtainRail: palette.theatreStepEdge,
+  };
+}
+
+/** The drawn furniture, the lifts and the main staircase, by kind. */
+export function furnitureColours(
+  palette: FloorPalette,
+  floor: number,
+): Record<FloorFurnitureKind, string> {
+  return {
+    ...piazzaColours(palette, floor),
+    // These tables stand in rooms, whose floor is a little darker than the hallway's.
+    shadow: mixedColour(floorColours(palette, floor).room, palette.stairShade, SHADOW_DARKNESS),
+    shelf: palette.wood,
+    bookRed: palette.chairRed,
+    bookPlum: palette.seatPlum,
+    bookOrange: palette.chairOrange,
+    bookYellow: palette.chairYellow,
+    cabinet: palette.table,
+    worktop: palette.woodDeep,
+    fridge: palette.sofa,
+    partition: palette.wall,
+    toilet: palette.column,
+    liftWall: palette.wall,
+    liftDoor: palette.theatreMixer,
+    liftSeam: palette.theatreStep,
+    liftCabin: palette.sofa,
+    step: palette.stairs,
+    stepEdge: palette.plinth,
+    stairRail: palette.wall,
   };
 }

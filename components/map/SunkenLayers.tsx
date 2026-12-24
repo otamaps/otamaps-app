@@ -1,6 +1,7 @@
-import { FillLayer, LineLayer, ModelLayer, Models, ShapeSource } from "@rnmapbox/maps";
+import { FillLayer, LineLayer, ModelLayer, Models } from "@rnmapbox/maps";
 import { useMemo } from "react";
 
+import { ShapeSource } from "@/components/map/MapSource";
 import { GROWN_MODEL } from "@/components/map/FloorMoveLayers";
 import { useTheme } from "@/components/ui";
 import { courtColours, type FloorPalette, stairsDownColours } from "@/lib/floorColourCore";
@@ -11,8 +12,7 @@ import {
   sportsHallModel,
   stairsDownModel,
 } from "@/lib/floorModelCore";
-import { glbFromFaces } from "@/lib/glbCore";
-import { type MapModel, storeMapModel } from "@/lib/mapModelFile";
+import { type MapModel, mapModel } from "@/lib/mapModelFile";
 import { mixedColour } from "@/lib/mapRoomStyleCore";
 import type { LngLat } from "@/lib/mapShapeCore";
 import {
@@ -124,9 +124,8 @@ function useStoredModel<Place>(
   const { map: palette } = useTheme();
   const stored = useMemo(() => {
     if (!place) return undefined;
-    const { anchor, faces } = build(place, palette);
-    const file = storeMapModel(name, glbFromFaces(faces));
-    return file ? { file, anchor } : undefined;
+    const file = mapModel(name, [place, palette], () => build(place, palette));
+    return file ? { file, anchor: file.anchor } : undefined;
   }, [name, place, build, palette]);
   const files = useMemo(() => (stored ? [stored.file] : []), [stored]);
   return { stored, files };

@@ -56,9 +56,31 @@ export function cutter(place: Place, along: Range, out: Range): Cutter {
   };
 }
 
-/** What of a wall is inside each of the areas. */
+/** Whether two shapes lie wholly to one side of each other, by their west, east, south and north ends. */
+function isApart(one: LngLat[], other: LngLat[]): boolean {
+  for (const axis of [0, 1]) {
+    let [oneLeast, oneMost, otherLeast, otherMost] = [Infinity, -Infinity, Infinity, -Infinity];
+    for (const corner of one) {
+      oneLeast = Math.min(oneLeast, corner[axis]);
+      oneMost = Math.max(oneMost, corner[axis]);
+    }
+    for (const corner of other) {
+      otherLeast = Math.min(otherLeast, corner[axis]);
+      otherMost = Math.max(otherMost, corner[axis]);
+    }
+    if (oneMost < otherLeast || otherMost < oneLeast) return true;
+  }
+  return false;
+}
+
+/**
+ * What of a wall is inside each of the areas. Nearly every wall is nowhere near
+ * them, and is passed over before the clipping, which took a quarter of a
+ * second for floor 1 on a slow phone.
+ */
 export function cut(wall: LngLat[][], areas: LngLat[][]): LngLat[][][] {
   return areas.flatMap((area) => {
+    if (isApart(wall[0], area)) return [];
     const inside = clippedPolygon(wall, area);
     return inside && isPiece(inside) ? [inside] : [];
   });

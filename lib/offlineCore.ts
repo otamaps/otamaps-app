@@ -104,3 +104,12 @@ export function parseSavedRows<T>(raw: string | null): SavedRows<T> | null {
 export function mayReplaceRows(current: unknown[], fetched: unknown[]): boolean {
   return fetched.length > 0 || current.length === 0;
 }
+
+/**
+ * Whether a download is what the phone had saved already. The map is worked
+ * out afresh from rows that are new objects, whatever is in them, and the
+ * school seldom changes.
+ */
+export function isSameRows(saved: unknown[], fetched: unknown[]): boolean {
+  return saved.length === fetched.length && JSON.stringify(saved) === JSON.stringify(fetched);
+}

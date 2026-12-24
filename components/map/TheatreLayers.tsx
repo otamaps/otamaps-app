@@ -1,6 +1,7 @@
-import { FillExtrusionLayer, ShapeSource } from "@rnmapbox/maps";
+import { FillExtrusionLayer } from "@rnmapbox/maps";
 import { type ComponentProps, useMemo } from "react";
 
+import { ShapeSource } from "@/components/map/MapSource";
 import { grown } from "@/components/map/PiazzaLayers";
 import { useTheme } from "@/components/ui";
 import {

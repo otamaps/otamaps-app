@@ -1,21 +1,8 @@
 import { useTheme } from "@/components/ui";
-import { BlurTargetView, BlurView } from "expo-blur";
+import { BlurView } from "expo-blur";
 import { GlassView, isLiquidGlassAvailable } from "expo-glass-effect";
-import {
-  createContext,
-  useContext,
-  useEffect,
-  useRef,
-  type ReactNode,
-  type RefObject,
-} from "react";
-import {
-  Platform,
-  StyleSheet,
-  type StyleProp,
-  type View,
-  type ViewStyle,
-} from "react-native";
+import { useEffect, type ReactNode } from "react";
+import { Platform, StyleSheet, type StyleProp, type ViewStyle } from "react-native";
 import Animated, {
   useAnimatedStyle,
   useSharedValue,
@@ -34,9 +21,8 @@ type Props = {
    */
   visible?: boolean;
   /**
-   * Android only: a flat fill in place of the blur. The blur takes the
-   * colour of whatever is behind it, which on a sheet's own controls is the
-   * map showing through the sheet. Ignored where there is real glass.
+   * Android only: another fill than that of the controls over the map, and
+   * no shadow, for a control on a sheet or a panel of its own.
    */
   solid?: string;
   /** Size and inner layout of the content. */
@@ -46,44 +32,18 @@ type Props = {
 // Decided once: the answer cannot change while the app is running.
 const LIQUID_GLASS = isLiquidGlassAvailable();
 
-// Android's blur only draws what is inside a `BlurTargetView`, so the map
-// registers itself as one and every `GlassSurface` below the provider blurs it.
-const BlurTargetContext = createContext<RefObject<View | null> | null>(null);
-
-/** Wraps a screen whose glass should blur its map. A no-op off Android. */
-export function MapBlurProvider({ children }: { children: ReactNode }) {
-  const target = useRef<View | null>(null);
-  if (Platform.OS !== "android") return <>{children}</>;
-  return <BlurTargetContext.Provider value={target}>{children}</BlurTargetContext.Provider>;
-}
-
-/**
- * Wraps the map itself — and only the map, since a blur view cannot sit
- * inside the target it blurs. A no-op off Android.
- */
-export function MapBlurTarget({
-  children,
-  style,
-}: {
-  children: ReactNode;
-  style?: StyleProp<ViewStyle>;
-}) {
-  const target = useContext(BlurTargetContext);
-  if (Platform.OS !== "android" || !target) return <>{children}</>;
-  return (
-    <BlurTargetView ref={target} style={style}>
-      {children}
-    </BlurTargetView>
-  );
-}
-
 const SHOW_MS = 250;
 const HIDE_MS = 150;
 
 /**
  * The material every control floating over the map is made of. On iOS 26
- * it is the system's own Liquid Glass (`UIGlassEffect`); on Android and
- * older iOS, the thick material blur those controls used before.
+ * it is the system's own Liquid Glass (`UIGlassEffect`); on older iOS, the
+ * thick material blur those controls used before.
+ *
+ * On Android it is a plain fill. A live blur was tried. For it to see the map,
+ * the map had to be on a slower surface (`surfaceView={false}`), and all of it
+ * was drawn again for each frame of a drag. On an emulator with two cores it at
+ * times also kept redrawing 60 times a second with nothing moving.
  *
  * ⚠️ Glass must not be faded from outside. A native effect view whose
  * ancestor's opacity is animated through zero stops drawing its effect, and
@@ -102,7 +62,6 @@ export function GlassSurface({
   style,
 }: Props) {
   const theme = useTheme();
-  const blurTarget = useContext(BlurTargetContext);
   const shown = useSharedValue(visible ? 1 : 0);
 
   useEffect(() => {
@@ -131,10 +90,15 @@ export function GlassSurface({
     );
   }
 
-  if (Platform.OS === "android" && solid) {
+  if (Platform.OS === "android") {
     return (
       <Animated.View
-        style={[{ borderRadius: radius, backgroundColor: solid }, style, contentStyle]}
+        style={[
+          !solid && styles.shadow,
+          { borderRadius: radius, backgroundColor: solid ?? theme.mapControl },
+          style,
+          contentStyle,
+        ]}
       >
         {children}
       </Animated.View>
@@ -148,10 +112,6 @@ export function GlassSurface({
       <BlurView
         intensity={theme.isDark ? 60 : 80}
         tint={theme.isDark ? "systemThickMaterialDark" : "systemThickMaterialLight"}
-        // Android has no live blur by default; without this it renders a
-        // flat translucent view. SDK 31+ only, older falls back.
-        blurMethod="dimezisBlurViewSdk31Plus"
-        blurTarget={blurTarget ?? undefined}
         style={[StyleSheet.absoluteFill, { borderRadius: radius, overflow: "hidden" }]}
       />
       {children}

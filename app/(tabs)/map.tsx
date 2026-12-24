@@ -12,11 +12,11 @@ import { FloorStepper } from "@/components/map/FloorStepper";
 import {
   GlassSurface,
   HAS_LIQUID_GLASS,
-  MapBlurProvider,
-  MapBlurTarget,
 } from "@/components/map/GlassSurface";
 import { BackgroundLocationRow, InviteFriendsCard, NotSharingRow } from "@/components/map/FriendPrompts";
 import { MapGlassPill } from "@/components/map/MapGlassPill";
+import { ShapeSource } from "@/components/map/MapSource";
+import { FurnitureLayers } from "@/components/map/FurnitureLayers";
 import {
   PiazzaFlatLayers,
   PiazzaRaisedLayers,
@@ -69,8 +69,9 @@ import {
   markedColourOfRoom,
 } from "@/lib/floorColourCore";
 import { FURNITURE_HEIGHT_M, polygonsOf, WALL_HEIGHT_M } from "@/lib/floorModelCore";
-import { flatFloor, pushedUp, shownFloor } from "@/lib/floorMoveCore";
+import { flatFloor, isRaised, pushedUp, shownFloor } from "@/lib/floorMoveCore";
 import { floorOutline } from "@/lib/floorOutlineCore";
+import { isMainStairs } from "@/lib/liftHallCore";
 import {
   isPiazza,
   isPiazzaRailing,
@@ -124,7 +125,6 @@ import {
   LineLayer,
   type MapState,
   MapView,
-  ShapeSource,
   SymbolLayer,
 } from "@rnmapbox/maps";
 import {
@@ -226,6 +226,8 @@ const IS_MARKED = [
 const MARK_M = 0.1;
 /** How many degrees the map tilts before the pins move with it. */
 const PITCH_STEP = 2;
+/** Until the map data is there. */
+const NO_PIAZZAS: ReturnType<typeof piazzaModels> = {};
 
 /** Staircases drawn as a tint and a glyph: all but Piazza's and Yrityskylä's, whose steps are drawn. */
 const PLAIN_STAIRS = [
@@ -433,12 +435,19 @@ export default function HomeScreen() {
   const [selectedFloor, setSelectedFloor] = useState<number>(1);
   const zoomRef = useRef(MAP_START_ZOOM);
   const [pitch, setPitch] = useState(MAP_PITCH);
+  const pitchRef = useRef(MAP_PITCH);
+  const isFloorRaised = isRaised(selectedFloor);
   const followCamera = useCallback(({ properties }: MapState) => {
     zoomRef.current = properties.zoom;
-    // The pins on a raised floor lean on it. Not for every degree, as each
-    // draws this whole screen again.
+    pitchRef.current = properties.pitch;
+    // The pins on a raised floor lean on it, and on no other. Not for every
+    // degree, as each draws this whole screen again.
+    if (!isFloorRaised) return;
     setPitch((last) => (Math.abs(properties.pitch - last) < PITCH_STEP ? last : properties.pitch));
-  }, []);
+  }, [isFloorRaised]);
+  useEffect(() => {
+    if (isFloorRaised) setPitch(pitchRef.current);
+  }, [isFloorRaised]);
   const [isDebugMode, setIsDebugMode] = useState(false);
   const [localUserLocation, setLocalUserLocation] =
     useState<LocalUserLocation | null>(null);
@@ -942,7 +951,8 @@ export default function HomeScreen() {
   );
 
   const piazzas = useMemo(
-    () => piazzaModels(roomsWithGeometry, features),
+    // Without the features it is half drawn, and then a model of that is made.
+    () => (features.length ? piazzaModels(roomsWithGeometry, features) : NO_PIAZZAS),
     [roomsWithGeometry, features],
   );
 
@@ -1249,6 +1259,7 @@ export default function HomeScreen() {
               Boolean(geometry) &&
               spiral?.featureId !== id &&
               down?.featureId !== id &&
+              !isMainStairs(id) &&
               !(shown !== null && piazzas[shown] && isWoodenStairs(id)),
           )
           .map(({ geometry }) => ({ type: "Feature", geometry, properties: {} })),
@@ -1489,17 +1500,12 @@ export default function HomeScreen() {
 
   return (
     <GestureHandlerRootView style={styles.container}>
-      <MapBlurProvider>
       <BottomSheetModalProvider>
         <View style={{ flex: 1 }}>
           <StatusBar style={isDark ? "light" : "dark"} />
-          <MapBlurTarget style={styles.map}>
           <MapView
             ref={mapRef}
             style={styles.map}
-            // A SurfaceView, the default, cannot be captured for the glass's
-            // blur on Android; a TextureView can. Ignored on iOS.
-            surfaceView={false}
             onMapIdle={(state) => {
               followCamera(state);
               const [lng, lat] = state.properties.center;
@@ -1674,6 +1680,7 @@ export default function HomeScreen() {
 
             <PiazzaRaisedLayers model={piazza} />
             <TheatreLayers shapes={theatre} />
+            <FurnitureLayers floor={flat} />
             <UpperFloorLayer
               spiral={openWinding}
               colour={upperFloorColour}
@@ -2127,7 +2134,6 @@ export default function HomeScreen() {
               />
             </ShapeSource>
           </MapView>
-          </MapBlurTarget>
 
           {!canteenVisible && (
             <Animated.View
@@ -2503,7 +2509,6 @@ export default function HomeScreen() {
           </MapBottomSheet>
         </View>
       </BottomSheetModalProvider>
-      </MapBlurProvider>
     </GestureHandlerRootView>
   );
 }

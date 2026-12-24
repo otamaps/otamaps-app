@@ -13,6 +13,7 @@ import {
   courtColours,
   type FloorPalette,
   frontColours,
+  furnitureColours,
   groundPieces,
   piazzaColours,
   spiralColours,
@@ -20,8 +21,10 @@ import {
   studioColours,
   theatreColours,
 } from "./floorColourCore";
+import { floorFurniture } from "./floorFurnitureCore";
 import { isRaised } from "./floorMoveCore";
 import type { ColouredFace, Vec3 } from "./glbCore";
+import { isMainStairs, liftHallParts, stairwell } from "./liftHallCore";
 import { mixedColour } from "./mapRoomStyleCore";
 import { clippedPolygon, type LngLat } from "./mapShapeCore";
 import {
@@ -394,7 +397,8 @@ export function floorModel(
   const wallsOf = drawnWalls(floor, rooms, hall?.opening);
   for (const { id, type, geometry, floor: at } of features) {
     if (at !== floor) continue;
-    // Drawn as part of Piazza instead, or winding up.
+    // Drawn as part of Piazza or of the lift hall instead, or winding up.
+    if (isMainStairs(id)) continue;
     if (piazza && (isWoodenStairs(id) || (piazza.fromAbove && isPiazzaRailing(id)))) continue;
     if (spiral?.featureId === id || stairs?.featureId === id) continue;
     for (const rings of polygonsOf(geometry)) {
@@ -438,6 +442,18 @@ export function floorModel(
       isSmall: kind === "doorHandle" || kind === "libraryDoorHandle" || kind === "doorName",
     });
   }
+
+  const furniture = furnitureColours(palette, floor);
+  for (const { kind, ring, base, top, dark } of [
+    ...floorFurniture(floor),
+    ...liftHallParts(floor),
+  ]) {
+    // Over the room's own colour, which a sheet on the ground would lie under.
+    if (kind === "shadow") paint([ring], LAYER_M * 3, furniture.shadow);
+    else stand([ring], base, top, mixedColour(furniture[kind], "#000000", dark ?? 0));
+  }
+  const well = stairwell(floor);
+  if (well) edge(well, -STOREY_M, 0, mixedColour(palette.wall, "#000000", FASCIA_DARKNESS));
 
   if (piazza) {
     const colours = piazzaColours(palette, floor);

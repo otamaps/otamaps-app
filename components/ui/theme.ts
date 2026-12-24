@@ -44,6 +44,8 @@ export type Palette = {
   placeholder: string;
   /** Dims the screen behind a question laid over it. */
   scrim: string;
+  /** The fill of a control floating over the map, where there is no glass. */
+  mapControl: string;
   /** The wash over a day with no school on it, such as a weekend. */
   offDay: string;
   /** The current-time line across the timetable. */
@@ -85,6 +87,7 @@ const LIGHT: Palette = {
   accentTint: colors.accentTint,
   placeholder: colors.placeholder,
   scrim: colors.scrim,
+  mapControl: colors.mapControl,
   offDay: colors.offDay,
   nowLine: colors.nowLine,
   onSolidTint: colors.onSolidTint,
@@ -117,6 +120,7 @@ const DARK: Palette = {
   accentTint: colors.accentTintDark,
   placeholder: colors.placeholderDark,
   scrim: colors.scrim,
+  mapControl: colors.mapControlDark,
   offDay: colors.offDayDark,
   nowLine: colors.nowLineDark,
   onSolidTint: colors.onSolidTint,
