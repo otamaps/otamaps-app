@@ -1,9 +1,10 @@
 import { PlatformSymbol } from "@/components/PlatformSymbol";
 import { Stack, useRouter } from "expo-router";
 import type { AndroidSymbol, SFSymbol } from "expo-symbols";
-import { Platform, Pressable } from "react-native";
+import { Platform, Pressable, StyleSheet, View } from "react-native";
 import type { ScrollEdgeEffect } from "react-native-screens";
 import { createContext, useContext, useMemo, type ComponentProps, type ReactNode } from "react";
+import { AppText } from "./AppText";
 import { BACKGROUND_KEY, useTheme, type Background } from "./theme";
 
 /**
@@ -17,6 +18,11 @@ import { BACKGROUND_KEY, useTheme, type Background } from "./theme";
  */
 const HeaderLeadContext = createContext<(() => ReactNode) | null>(null);
 export const HeaderLeadProvider = HeaderLeadContext.Provider;
+
+const IOS_26 = Platform.OS === "ios" && Number.parseInt(String(Platform.Version), 10) >= 26;
+
+/** The height of iOS's navigation bar without a large title: 54 pt from iOS 26 on, 44 pt before. */
+export const BAR_HEIGHT = IOS_26 ? 54 : 44;
 
 type HeaderOptions = NonNullable<ComponentProps<typeof Stack.Screen>["options"]>;
 
@@ -48,6 +54,18 @@ type Args = {
    * space from content that is usually the entire point of the screen.
    */
   large?: boolean;
+  /**
+   * Puts the title in the same row as the bar's buttons on iOS 26, where the
+   * large title takes a row of its own beneath them. Beside a back chevron it
+   * is the system's centred title. A tab root's bar is left without one, and
+   * the screen puts a `BarRowTitle` at the top of its scroll view instead.
+   *
+   * UIKit's own `largeTitleDisplayMode = .inline` is not used: with a back
+   * button it falls back to the row beneath, and react-native-screens does
+   * not offer it. Android's title is always in this row. Before iOS 26 the
+   * large title stays, as nothing there fades the rows behind a clear bar.
+   */
+  titleInBar?: boolean;
   /**
    * Whether swiping in from the screen's left edge goes back, on iOS. On by
    * default. A page whose selector is changed by swiping sideways turns it off
@@ -112,7 +130,8 @@ type Args = {
 export function useNativeHeader({
   title,
   background = "page",
-  large = true,
+  large: largeArg = true,
+  titleInBar: titleInBarArg = false,
   swipeBack = true,
   searchPlaceholder,
   onSearch,
@@ -124,6 +143,8 @@ export function useNativeHeader({
   const router = useRouter();
   const lead = useContext(HeaderLeadContext);
   const back = backArg && !lead;
+  const titleInBar = titleInBarArg && IOS_26;
+  const large = largeArg && !titleInBar;
 
   return useMemo(
     () => ({
@@ -162,6 +183,13 @@ export function useNativeHeader({
       // The system default of 34pt leaves a long Finnish title no margin at
       // all — "Tilojen lukujärjestykset" runs the full width.
       ...(large ? { headerLargeTitleStyle: { fontSize: 30, color: theme.text } } : {}),
+
+      // Without a large title the router gives the bar an opaque background,
+      // and the content is cut off along a hard line under it. Transparent, as
+      // it already is with one, leaves the edge to iOS 26's own soft fade.
+      ...(titleInBar ? { headerTransparent: true } : {}),
+      // Blank, or the system would print the title in the centre too.
+      ...(titleInBar && !back && !lead ? { headerTitle: "" } : {}),
 
       ...(back
         ? {
@@ -265,6 +293,47 @@ export function useNativeHeader({
           }
         : {}),
     }),
-    [title, background, back, lead, large, swipeBack, searchPlaceholder, onSearch, action, edgeEffect, theme, router],
+    [title, background, back, lead, large, titleInBar, swipeBack, searchPlaceholder, onSearch, action, edgeEffect, theme, router],
   );
 }
+
+/**
+ * A tab root's title, level with the buttons in its bar. The first thing in
+ * the header of a scroll view whose screen passes `titleInBar`; it takes no
+ * space of its own, being drawn up in the inset the bar leaves above it.
+ *
+ * Part of the content, so it scrolls away and leaves the buttons floating, as
+ * titles do in the App Store. As a custom item in the bar it stayed put while
+ * the rows ran straight through it: with no title of its own, iOS 26 fades
+ * the content behind the status bar alone.
+ */
+export function BarRowTitle({ children }: { children: string }) {
+  if (!IOS_26) return null;
+  return (
+    <View style={styles.barRow}>
+      <AppText
+        variant="heading2"
+        accessibilityRole="header"
+        numberOfLines={1}
+        // The buttons beside it do not grow, so it may only grow as far as
+        // the row still holds it.
+        maxFontSizeMultiplier={1.2}
+      >
+        {children}
+      </AppText>
+    </View>
+  );
+}
+
+/** The bar's buttons: 44 pt tall, at the top of its height. */
+const BAR_BUTTON_HEIGHT = 44;
+
+const styles = StyleSheet.create({
+  barRow: {
+    height: BAR_BUTTON_HEIGHT,
+    marginTop: -BAR_HEIGHT,
+    marginBottom: BAR_HEIGHT - BAR_BUTTON_HEIGHT,
+    paddingHorizontal: 16,
+    justifyContent: "center",
+  },
+});

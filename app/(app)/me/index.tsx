@@ -52,7 +52,7 @@ function Badge({ label }: { label: string }) {
 /** Your own profile and everything behind it, opened from the Kaverit tab. */
 export default function MeScreen() {
   const theme = useTheme();
-  const header = useNativeHeader({ title: "Minä" });
+  const header = useNativeHeader({ title: "Minä", titleInBar: true });
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isDebugMode, setIsDebugMode] = useState(false);

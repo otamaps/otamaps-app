@@ -4,7 +4,7 @@ import { BackgroundLocationRow, InviteFriendsCard, NotSharingRow } from "@/compo
 import { OfflineNotice } from "@/components/OfflineNotice";
 import { PlatformSymbol } from "@/components/PlatformSymbol";
 import FriendModalSheet, { type FriendModalSheetRef } from "@/components/sheets/friendModalSheet";
-import { AppText, Row, RowIcon, StateView, Surface, useNativeHeader, useTheme } from "@/components/ui";
+import { AppText, BarRowTitle, Row, RowIcon, StateView, Surface, useNativeHeader, useTheme } from "@/components/ui";
 import { colors, radii, tint } from "@/constants/theme";
 import { fonts } from "@/constants/typography";
 import { comparePlaced, friendPlace } from "@/lib/friendPresenceCore";
@@ -123,7 +123,7 @@ export default function FriendsScreen() {
   );
   const open = placed.find((friend) => friend.id === openId) ?? null;
 
-  const baseHeader = useNativeHeader({ title: "Kaverit", back: false });
+  const baseHeader = useNativeHeader({ title: "Kaverit", back: false, titleInBar: true });
   const header = useMemo(() => {
     const addLabel = requestCount > 0 ? `Lisää kaveri, ${requestCount} kaveripyyntöä` : "Lisää kaveri";
     if (Platform.OS === "ios") {
@@ -194,6 +194,7 @@ export default function FriendsScreen() {
         }
         ListHeaderComponent={
           <>
+            <BarRowTitle>Kaverit</BarRowTitle>
             <OfflineNotice />
             {requestCount > 0 ? (
               <View style={styles.requests}>

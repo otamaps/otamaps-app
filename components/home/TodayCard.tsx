@@ -43,6 +43,13 @@ function heading(card: Card, queue: string | null): { title: string; trailing: s
         trailing: date ? `${weekdayLabel(date).slice(0, 2)} ${shortDateLabel(date)}` : "",
       };
     }
+    case "break": {
+      const date = parseLocalISO(card.iso);
+      const day = date
+        ? `${weekdayLabel(date).slice(0, 2).toLocaleLowerCase("fi-FI")} ${shortDateLabel(date)}`
+        : "";
+      return { title: `Koulu jatkuu ${day}`.trim(), trailing: `klo ${finnishClock(card.start)}` };
+    }
   }
 }
 
@@ -73,7 +80,8 @@ export function TodayCard({ card, hasFriends }: { card: Card; hasFriends: boolea
   const { title, trailing } = heading(card, queue);
   const more = detail(card, menu);
   const together = card.friends.length ? togetherText(card) : null;
-  const room = card.kind === "lunch" ? CANTEEN_ROOM : card.kind === "free" ? "" : card.lesson.room;
+  const room =
+    card.kind === "lunch" ? CANTEEN_ROOM : card.kind === "free" || card.kind === "break" ? "" : card.lesson.room;
   const showMap = () => router.navigate({ pathname: "/map", params: { roomQuery: room } });
 
   const invite = async () => {

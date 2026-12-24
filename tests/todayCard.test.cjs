@@ -111,6 +111,36 @@ test("the next school day is never guessed past a day still loading", () => {
   assert.equal(at("15:00", [tuesday]), null);
 });
 
+test("a holiday is named as one, not as the lesson after it", () => {
+  const empty = (iso) => ({ iso, agenda: [], lunch: null });
+  const lesson = L("13:30", "14:45", "MAA06.1", "4265");
+  // Every day of December and January, with lessons only on the ones given.
+  const from = (todayISO, now, school) =>
+    todayCard({
+      todayISO,
+      now,
+      dayFor: (iso) => (school.includes(iso) ? { iso, agenda: [lesson], lunch: null } : empty(iso)),
+      friendsOn: () => [],
+    });
+
+  // Christmas Eve, a Thursday, with school from the second Thursday after it.
+  const christmas = from("2026-12-24", "19:50", ["2027-01-07"]);
+  assert.equal(christmas.kind, "break");
+  assert.equal(christmas.iso, "2027-01-07");
+  assert.equal(christmas.start, "13:30");
+  // To the end of the holiday, until the evening before school.
+  assert.equal(from("2027-01-03", "12:00", ["2027-01-07"]).kind, "break");
+  assert.equal(from("2027-01-05", "12:00", ["2027-01-07"]).kind, "break");
+  assert.equal(from("2027-01-06", "12:00", ["2027-01-07"]).kind, "later");
+  // From the last lesson before it, too.
+  assert.equal(from("2026-12-22", "15:00", ["2026-12-22", "2027-01-07"]).kind, "break");
+
+  // A weekend, or a weekend with one day off, is not a break.
+  assert.equal(from("2026-12-18", "15:00", ["2026-12-18", "2026-12-21"]).kind, "later");
+  assert.equal(from("2026-12-19", "12:00", ["2026-12-21"]).kind, "later");
+  assert.equal(from("2026-12-17", "15:00", ["2026-12-17", "2026-12-21"]).kind, "later");
+});
+
 test("lunch says nothing on a day with no lessons", () => {
   const holiday = { iso: MON, agenda: [], lunch: { start: "11:45", end: "12:15" } };
   assert.equal(at("11:50", [holiday, tuesday]).kind, "later");

@@ -1,11 +1,12 @@
 import { GlassSurface } from "@/components/map/GlassSurface";
 import { PlatformSymbol } from "@/components/PlatformSymbol";
 import { AppText, RowIcon, useTheme } from "@/components/ui";
+import { BAR_HEIGHT } from "@/components/ui/nativeHeader";
 import { tint } from "@/constants/theme";
 import { fonts } from "@/constants/typography";
 import { router, usePathname } from "expo-router";
 import { useEffect, useState, type ComponentProps } from "react";
-import { Modal, Platform, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from "react-native";
+import { Modal, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { WILMA_DESTINATIONS, WILMA_SECTIONS } from "./wilmaDestinations";
 
@@ -18,11 +19,6 @@ const CLOSE_MS = 160;
  */
 const PANEL_RADIUS = 24;
 const PANEL_INSET = 8;
-/**
- * The navigation bar's button row, below which the panel hangs: 54 pt from
- * iOS 26 on, 44 pt before. The menu is only drawn on iOS.
- */
-const BAR_HEIGHT = Number.parseInt(String(Platform.Version), 10) >= 26 ? 54 : 44;
 
 /**
  * The "Wilma ⌄" button at the leading end of the Wilma tab's bar. A React
@@ -146,6 +142,7 @@ export function WilmaMenu({ open, onClose }: { open: boolean; onClose: () => voi
     );
   };
 
+  // The panel hangs from the bar's button row. The menu is only drawn on iOS.
   const top = insets.top + BAR_HEIGHT;
 
   // Nothing at all while closed, rather than a hidden modal host kept around.

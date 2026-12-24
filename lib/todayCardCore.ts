@@ -16,6 +16,7 @@ import {
   minutesOf,
   pageDays,
 } from "./wilma/dayAgendaCore";
+import { isoWeekdayOf, parseLocalISO } from "./wilma/scheduleDates";
 
 export type FriendLesson = {
   /** `YYYY-MM-DD`. */
@@ -47,6 +48,12 @@ export type CardDay = {
 
 /** How long before a lunch shift the card turns to it. */
 export const LUNCH_LEAD_MINUTES = 10;
+
+/**
+ * From how many weekdays in a row without a lesson the card speaks of a break.
+ * One is only a day off, and a weekend is none.
+ */
+export const BREAK_WEEKDAYS = 2;
 
 /**
  * A friend's day out of the lessons they shared, or `null` when they have
@@ -119,6 +126,11 @@ export function friendsAtLunch(lunch: Window, friends: FriendDay[]): FriendDay[]
   );
 }
 
+function isWeekday(iso: string): boolean {
+  const date = parseLocalISO(iso);
+  return date !== null && isoWeekdayOf(date) <= 5;
+}
+
 export type TodayCard = { iso: string; friends: FriendDay[] } & (
   | { kind: "lunch"; start: string; end: string }
   /** `next` is the lesson after this one, today. */
@@ -127,6 +139,12 @@ export type TodayCard = { iso: string; friends: FriendDay[] } & (
   | { kind: "next"; lesson: AgendaLesson; minutes: number }
   /** Nothing more today: the first lesson of the next day that has any. */
   | { kind: "later"; lesson: AgendaLesson }
+  /**
+   * The same over a holiday, when that day can be weeks away. No lesson or
+   * room: on the first day of the Christmas break, "Alkaa 13.30 · 4265" was
+   * read as something happening that day.
+   */
+  | { kind: "break"; start: string }
 );
 
 /**
@@ -199,10 +217,13 @@ export function todayCard({
 
   // Day by day, stopping at the first one not loaded: skipping it could name
   // Tuesday's lesson as the next one while Monday was still on its way.
+  let emptyWeekdays = !lessons.length && isWeekday(todayISO) ? 1 : 0;
   let iso = pageDays(todayISO, "day", 1);
   for (let day = dayFor(iso); day; iso = pageDays(iso, "day", 1), day = dayFor(iso)) {
     const first = buildAgenda(day.agenda, null).find((row) => row.kind === "lesson");
+    if (first && emptyWeekdays >= BREAK_WEEKDAYS) return { kind: "break", iso, start: first.start, friends: [] };
     if (first) return { kind: "later", iso, lesson: first, friends: friendsInLesson(first, friendsOn(iso)) };
+    if (isWeekday(iso)) emptyWeekdays += 1;
   }
   return null;
 }
