@@ -1,3 +1,4 @@
+import { isPositionCurrent } from "@/lib/bleTrackingCore";
 import {
   forceUploadCurrentLocation,
   getTrackingSnapshot,
@@ -50,6 +51,25 @@ function toLocalLocation(
 }
 
 /**
+ * Reads the tracker's position when asked, without redrawing the caller each
+ * time the tracker hears something. For a screen that polls, as the map does.
+ *
+ * `null` once the position is too old to be where you are: the map drew
+ * yesterday's classroom as "you are here", and opened there.
+ */
+export function useBLELocationReader(): () => Promise<LocalUserLocation | null> {
+  return useCallback(async () => {
+    // Free once done: brings back the position saved by the last run, which
+    // may be minutes old or weeks.
+    await hydrateTrackingSnapshot();
+    const snapshot = getTrackingSnapshot();
+    return isPositionCurrent(snapshot.diagnostics.lastEstimateAt)
+      ? toLocalLocation(snapshot)
+      : null;
+  }, []);
+}
+
+/**
  * Read-only React adapter for the process-wide BLE tracking runtime. Mounting
  * or unmounting this hook never creates or destroys a BleManager.
  */
@@ -93,6 +113,7 @@ export default function useBLEScanner() {
 
   return {
     currentRoom: trackingSnapshot.currentRoom,
+    floor: trackingSnapshot.floor,
     status: trackingSnapshot.diagnostics.status,
     diagnostics: trackingSnapshot.diagnostics,
     getCurrentRoom,

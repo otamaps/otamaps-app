@@ -1,9 +1,10 @@
+import { isTransientNetworkError } from "@/lib/networkErrors";
+import { getSessionOrSaved } from "@/lib/savedSession";
 import { supabase } from "@/lib/supabase";
 import { isOnboardingComplete } from "@/lib/userPreferences";
-import { Session } from "@supabase/supabase-js";
 import { Buffer } from "buffer";
 import { Stack, useRouter } from "expo-router";
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { ActivityIndicator, useColorScheme, View } from "react-native";
 
 const runtimeGlobal = globalThis as typeof globalThis & {
@@ -14,67 +15,64 @@ if (typeof runtimeGlobal.Buffer === "undefined") {
   runtimeGlobal.Buffer = Buffer;
 }
 
+type Destination = "/welcome" | "/home" | "/welcome/(post)/permissions";
+
+async function launchDestination(): Promise<Destination> {
+  const { session, offline } = await getSessionOrSaved();
+  if (!session) return "/welcome";
+  try {
+    // Onboarding ends by saving to the server, so with no server it is a form
+    // that cannot be finished. Every kind of sharing stays off until it is
+    // done, and the next launch asks again.
+    return (await isOnboardingComplete()) || offline
+      ? "/home"
+      : "/welcome/(post)/permissions";
+  } catch (error) {
+    console.warn("Unable to load onboarding state", error);
+    return offline || isTransientNetworkError(error)
+      ? "/home"
+      : "/welcome/(post)/permissions";
+  }
+}
+
 export default function Index() {
   const router = useRouter();
-  const [isLoading, setIsLoading] = useState(true);
-  const [session, setSession] = useState<Session | null>(null);
   const isDark = useColorScheme() === "dark";
 
   useEffect(() => {
-    // Check for existing session
-    const checkSession = async () => {
-      try {
-        const {
-          data: { session },
-        } = await supabase.auth.getSession();
-        setSession(session);
-      } catch (error) {
-        console.error("Error checking session:", error);
-      } finally {
-        setIsLoading(false);
-      }
+    let cancelled = false;
+    const go = () => {
+      void launchDestination()
+        .catch((error): Destination => {
+          console.error("Error checking session:", error);
+          return "/welcome";
+        })
+        .then((destination) => {
+          if (!cancelled) router.replace(destination);
+        });
     };
+    go();
 
-    checkSession();
-
-    // Set up auth state change listener
+    // Only a real sign-in or sign-out counts. The event Supabase sends on
+    // subscribing carries no session when the token could not be renewed,
+    // which read here as signed out.
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, session) => {
-      setSession(session);
+    } = supabase.auth.onAuthStateChange((event) => {
+      if (event === "SIGNED_IN" || event === "SIGNED_OUT") {
+        // Out of the callback first: Supabase holds its lock during it, and
+        // asking for the session from inside would wait on itself.
+        setTimeout(() => {
+          if (!cancelled) go();
+        }, 0);
+      }
     });
 
     return () => {
-      subscription?.unsubscribe();
-    };
-  }, []);
-
-  useEffect(() => {
-    // Only handle navigation after the auth check is complete
-    let cancelled = false;
-    if (!isLoading) {
-      if (session) {
-        void isOnboardingComplete()
-          .then((complete) => {
-            if (!cancelled) {
-              router.replace(
-                complete ? "/home" : "/welcome/(post)/permissions"
-              );
-            }
-          })
-          .catch((error) => {
-            console.warn("Unable to load onboarding state", error);
-            if (!cancelled) router.replace("/welcome/(post)/permissions");
-          });
-      } else {
-        // No user is signed in, redirect to welcome
-        router.replace("/welcome");
-      }
-    }
-    return () => {
       cancelled = true;
+      subscription.unsubscribe();
     };
-  }, [session, isLoading, router]);
+  }, [router]);
 
   // Show loading indicator while checking auth state
   return (

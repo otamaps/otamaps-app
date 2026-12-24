@@ -5,6 +5,7 @@ import {
   statusCodes,
 } from "@react-native-google-signin/google-signin";
 import { User } from "@supabase/supabase-js";
+import { signOutOfSupabase } from "./savedSession";
 import { supabase } from "./supabase";
 import { clearPendingLegacyLink } from "./wilma/authBroker";
 import { logoutMutation } from "./wilma/graphqlClient";
@@ -118,7 +119,7 @@ export const signInWithGoogle = async () => {
 };
 
 export const signOutGoogleAndSupabase = async () => {
-  const { error } = await supabase.auth.signOut();
+  const { error } = await signOutOfSupabase();
 
   await Promise.allSettled([logoutMutation(), clearPendingLegacyLink()]);
 

@@ -1,11 +1,19 @@
 // friendsHandler.ts
 
+import { getBeaconRooms } from "@/lib/bleLocationService";
+import type { FriendPlace } from "@/lib/friendPresenceCore";
 import { getUser } from "@/lib/getUserHandle";
-import { getRoomIdFromBleId } from "@/lib/idTranslation";
+import { isTransientNetworkError } from "@/lib/networkErrors";
+import { getSessionOrSaved } from "@/lib/savedSession";
+import { fetchFriendsWeekLessons, type SharedScheduleLesson } from "@/lib/sharedSchedule";
 import { supabase } from "@/lib/supabase";
+import { formatLocalISO, getMondayOfWeek } from "@/lib/wilma/scheduleDates";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
-const CACHE_KEY = "cached_friends";
+/** The list as it was kept before it was tied to an account. */
+const LEGACY_CACHE_KEY = "cached_friends";
+/** Per account, so the next person to sign in on this phone never sees it. */
+const cacheKey = (userId: string) => `cached_friends:${userId}`;
 
 export type Friend = {
   id: string;
@@ -16,9 +24,14 @@ export type Friend = {
   lastSeen: string | null;
   location: [number, number] | null;
   floor: number | null;
-  status: string;
-  user_friendly_location?: string;
+  /** The room of the beacon they were last near. */
+  room_id: string | null;
+  /** What they have shared of this week's timetable. */
+  lessons: SharedScheduleLesson[];
 };
+
+/** A friend with where they are worked out, as every screen shows them. */
+export type PlacedFriend = Friend & { place: FriendPlace };
 
 type FriendLocationRow = {
   user_id: string;
@@ -55,8 +68,35 @@ function strongestBeaconId(beacons: unknown): string | null {
   );
 }
 
+/**
+ * How long this week's shared lessons are kept. The friends are fetched every
+ * 30 seconds and a timetable changes a few times a term; short all the same,
+ * so that a friend who stops sharing is gone from the map within minutes.
+ */
+const LESSONS_TTL_MS = 5 * 60_000;
+let lessonsMemo: {
+  key: string;
+  at: number;
+  lessons: Map<string, SharedScheduleLesson[]>;
+} | null = null;
+
+/** Throws when they cannot be fetched and none are kept. */
+async function weekLessons(
+  userId: string,
+  friendIds: string[]
+): Promise<Map<string, SharedScheduleLesson[]>> {
+  const weekStart = formatLocalISO(getMondayOfWeek(0));
+  const key = [userId, weekStart, ...[...friendIds].sort()].join(",");
+  if (lessonsMemo?.key === key && Date.now() - lessonsMemo.at < LESSONS_TTL_MS) {
+    return lessonsMemo.lessons;
+  }
+  const lessons = await fetchFriendsWeekLessons(friendIds, weekStart);
+  lessonsMemo = { key, at: Date.now(), lessons };
+  return lessons;
+}
+
 // fetch and combine from Supabase
-const fetchFriendsFromSupabase = async (): Promise<Friend[]> => {
+const fetchFriendsFromSupabase = async (saved: Friend[]): Promise<Friend[]> => {
   const user = await getUser();
   if (!user) return [];
 
@@ -76,7 +116,7 @@ const fetchFriendsFromSupabase = async (): Promise<Friend[]> => {
   ).filter((id) => id !== user.id);
   if (friendIds.length === 0) return [];
 
-  const [profileResult, locationResult] = await Promise.all([
+  const [profileResult, locationResult, lessons] = await Promise.all([
     supabase
       .from("users_ff")
       .select("id,name,class,code,color")
@@ -87,6 +127,11 @@ const fetchFriendsFromSupabase = async (): Promise<Friend[]> => {
       .select("user_id,x,y,floor,updated_at,beacons")
       .in("user_id", friendIds)
       .returns<FriendLocationRow[]>(),
+    // The positions are worth showing without them, so a failure here falls
+    // back to the lessons saved with the list rather than failing it.
+    weekLessons(user.id, friendIds).catch(
+      () => new Map(saved.map((friend) => [friend.id, friend.lessons ?? []]))
+    ),
   ]);
 
   if (profileResult.error) throw profileResult.error;
@@ -94,44 +139,44 @@ const fetchFriendsFromSupabase = async (): Promise<Friend[]> => {
   const users = profileResult.data ?? [];
   const locations = locationResult.data ?? [];
 
-  //console.log("Locations:", locations);
-  const combined: Friend[] = await Promise.all(
-    (users ?? []).map(async (user) => {
-      const location = (locations ?? []).find((loc) => loc.user_id === user.id);
-      const beaconId = strongestBeaconId(location?.beacons);
-      const friendlyLocation = beaconId
-        ? await getRoomIdFromBleId(beaconId)
-        : undefined;
-      const hasCoordinates =
-        typeof location?.x === "number" && typeof location?.y === "number";
-
-      return {
-        ...user,
-        lastSeen: location?.updated_at || null,
-        location: hasCoordinates ? [location.x!, location.y!] : null,
-        floor: typeof location?.floor === "number" ? location.floor : null,
-        status: friendlyLocation || "ei sijaintia",
-        user_friendly_location: friendlyLocation,
-      };
-    })
+  const beaconOf = new Map(
+    locations.map((row) => [row.user_id, strongestBeaconId(row.beacons)])
+  );
+  const beaconRooms = await getBeaconRooms(
+    [...new Set(beaconOf.values())].filter((id): id is string => id !== null)
   );
 
-  return combined;
+  return users.map((friend) => {
+    const location = locations.find((row) => row.user_id === friend.id);
+    const beaconId = beaconOf.get(friend.id);
+    return {
+      ...friend,
+      lastSeen: location?.updated_at || null,
+      location:
+        typeof location?.x === "number" && typeof location?.y === "number"
+          ? [location.x, location.y]
+          : null,
+      floor: typeof location?.floor === "number" ? location.floor : null,
+      room_id: (beaconId && beaconRooms.get(beaconId)) || null,
+      lessons: lessons.get(friend.id) ?? [],
+    };
+  });
 };
 
 // Save to AsyncStorage
-const cacheFriends = async (friends: Friend[]) => {
+const cacheFriends = async (userId: string, friends: Friend[]) => {
   try {
-    await AsyncStorage.setItem(CACHE_KEY, JSON.stringify(friends));
+    await AsyncStorage.removeItem(LEGACY_CACHE_KEY);
+    await AsyncStorage.setItem(cacheKey(userId), JSON.stringify(friends));
   } catch (err) {
     console.warn("Failed to cache friends", err);
   }
 };
 
 // Get from AsyncStorage
-const getCachedFriends = async (): Promise<Friend[] | null> => {
+const getCachedFriends = async (userId: string): Promise<Friend[] | null> => {
   try {
-    const raw = await AsyncStorage.getItem(CACHE_KEY);
+    const raw = await AsyncStorage.getItem(cacheKey(userId));
     return raw ? JSON.parse(raw) : null;
   } catch (err) {
     console.warn("Failed to load cached friends", err);
@@ -139,27 +184,37 @@ const getCachedFriends = async (): Promise<Friend[] | null> => {
   }
 };
 
-// Public method
+/**
+ * The friends list. When the server cannot be reached this is the saved one,
+ * positions and all: each carries its own age, and `friendPlace` stops showing
+ * a position as a place once it is half an hour old.
+ */
 export const getFriends = async (forceRefresh = false): Promise<Friend[]> => {
-  if (!forceRefresh) {
-    const cached = await getCachedFriends();
-    if (cached) return cached;
+  const { session, offline } = await getSessionOrSaved();
+  const userId = session?.user.id;
+  if (!userId) return [];
+
+  const cached = await getCachedFriends(userId);
+  if (!forceRefresh && cached) return cached;
+  if (offline) {
+    // Not an empty list, which would say this person has no friends.
+    if (!cached) throw new Error("Could not connect to the server");
+    return cached;
   }
 
-  console.log("Fetching fresh friends");
-  const fresh = await fetchFriendsFromSupabase();
-  console.log("Friends fetched", fresh);
-  await cacheFriends(fresh);
-  return fresh;
+  try {
+    const fresh = await fetchFriendsFromSupabase(cached ?? []);
+    await cacheFriends(userId, fresh);
+    return fresh;
+  } catch (error) {
+    if (cached && isTransientNetworkError(error)) return cached;
+    throw error;
+  }
 };
+
 
 export const getRequests = async () => {
   const user = await getUser();
-  console.log(
-    `👤 Authenticated user: ${
-      user?.id || "None"
-    } in friendsHandler.ts in getRequests`
-  );
   if (!user?.id) {
     console.log("Error fetching user");
     return [];
@@ -176,7 +231,6 @@ export const getRequests = async () => {
     return [];
   }
 
-  console.log("Requests fetched", requests);
   return requests;
 };
 
@@ -251,6 +305,14 @@ export const handleRemoveFriend = async (friendId: string) => {
   if (removeError) {
     throw removeError;
   }
+};
+
+/** Sends a report of a user to the admins. */
+export const reportFriend = async (friendId: string, reason: string): Promise<void> => {
+  const { error } = await supabase
+    .from("reports")
+    .insert([{ user_id: friendId, reason }]);
+  if (error) throw error;
 };
 
 /** A person found by friend code, or one who has sent this user a request. */

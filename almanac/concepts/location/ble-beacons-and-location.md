@@ -18,6 +18,9 @@ sources:
   - id: user-preferences
     type: file
     path: lib/userPreferences.ts
+  - id: floor
+    type: file
+    path: lib/bleFloorCore.ts
   - id: estimator
     type: file
     path: lib/blePositionEstimator.ts
@@ -55,9 +58,9 @@ The runtime treats the advertised id as the lookup key. It decodes service data 
 
 OtaMaps builds a bounded same-floor estimate rather than treating every audible beacon as equally authoritative. The runtime keeps active observations, smooths RSSI readings, drops stale entries after `BLE_BEACON_STALE_MS`, and chooses one anchor beacon through `BeaconSelectionEngine` [@core] [@types] [@runtime]. `estimatePosition` resolves observed ids through the beacon catalog, falls back to the anchor's exact coordinates for a single beacon or floorless anchor, and otherwise computes a weighted centroid from at most four strongest beacons on the anchor floor [@estimator] [@types].
 
-The active live estimate adds stability before switching anchors. If a stronger beacon is only marginally stronger than the currently selected beacon, the selection engine keeps the current selection until the candidate either has at least a 6 dB advantage or wins three consecutive readings [@core]. This protects the map overlay from rapid room-to-room jumping when the phone hears adjacent beacons with similar strengths, while the centroid can still move within the same floor between uploads [@core] [@estimator].
+The active live estimate adds stability before switching anchors. Another beacon takes over once it has been at least 3 dB stronger and has then stayed ahead for ten seconds; in the iOS background, 6 dB or three readings are enough [@core]. This keeps a phone lying between two beacons in one room, while the centroid can still move within the same floor between uploads [@core] [@estimator].
 
-Floor selection comes from the anchor beacon record, not from room-number parsing. The catalog cache reads a one-day AsyncStorage snapshot, refreshes stale data without blocking callers, fetches missing ids in a single batch, and stores merged rows back into the same cache [@catalog-cache] [@location-service]. The estimator ignores observations on other floors and falls back to the anchor coordinate when the anchor has no authoritative floor, because blending through a ceiling would be less trustworthy than a single-beacon estimate [@estimator].
+The floor is chosen before the anchor, from every beacon heard, and from recorded rooms where there are any [@floor]. It used to be the strongest beacon's own, so one heard well through a ceiling moved a person a floor. The rule is described in [BLE background location](../../architecture/location/ble-background-location). The catalog cache reads a one-day AsyncStorage snapshot, refreshes stale data without blocking callers, fetches missing ids in a single batch, and stores merged rows back into the same cache [@catalog-cache] [@location-service]. The estimator ignores observations on other floors and falls back to the anchor coordinate when the anchor has no authoritative floor, because blending through a ceiling would be less trustworthy than a single-beacon estimate [@estimator].
 
 ## Admin Maintenance Boundary
 

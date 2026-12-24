@@ -1,3 +1,4 @@
+import { mayReplaceRows, parseSavedRows } from '@/lib/offlineCore';
 import { supabase } from '@/lib/supabase';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { create } from 'zustand';
@@ -71,18 +72,24 @@ export const useRoomStore = create<RoomState>((set, get) => ({
 
     try {
       if (!force) {
-        const cached = await AsyncStorage.getItem(CACHE_KEY);
-        if (cached) {
-          const { data, timestamp } = JSON.parse(cached);
-          if (now - timestamp < TTL) {
-            set({ rooms: data, lastFetched: timestamp, loading: false });
-            return;
-          }
+        // Shown whatever its age, then replaced by the download below. An old
+        // map is right about nearly everything; when the server is down, an
+        // expired copy used to be thrown away for an empty one.
+        const saved = parseSavedRows<Room>(await AsyncStorage.getItem(CACHE_KEY));
+        if (saved) {
+          const fresh = now - saved.timestamp < TTL;
+          set({ rooms: saved.data, lastFetched: saved.timestamp, loading: !fresh });
+          if (fresh) return;
         }
       }
 
       const { data, error } = await supabase.from('rooms').select('*');
       if (error) throw new Error(error.message);
+
+      if (!mayReplaceRows(get().rooms, data ?? [])) {
+        set({ loading: false });
+        return;
+      }
 
       await AsyncStorage.setItem(CACHE_KEY, JSON.stringify({ data, timestamp: now }));
       set({ rooms: data, lastFetched: now, loading: false });
@@ -115,13 +122,11 @@ export const useFeatureStore = create<FeatureState>((set, get) => ({
 
     try {
       if (!force) {
-        const cached = await AsyncStorage.getItem(FEATURES_CACHE_KEY);
-        if (cached) {
-          const { data, timestamp } = JSON.parse(cached);
-          if (now - timestamp < TTL) {
-            set({ features: data, lastFetched: timestamp, loading: false });
-            return;
-          }
+        const saved = parseSavedRows<Feature>(await AsyncStorage.getItem(FEATURES_CACHE_KEY));
+        if (saved) {
+          const fresh = now - saved.timestamp < TTL;
+          set({ features: saved.data, lastFetched: saved.timestamp, loading: !fresh });
+          if (fresh) return;
         }
       }
 
@@ -129,6 +134,11 @@ export const useFeatureStore = create<FeatureState>((set, get) => ({
         .from('features')
         .select('id,geometry,floor,type,properties');
       if (error) throw new Error(error.message);
+
+      if (!mayReplaceRows(get().features, data ?? [])) {
+        set({ loading: false });
+        return;
+      }
 
       await AsyncStorage.setItem(FEATURES_CACHE_KEY, JSON.stringify({ data, timestamp: now }));
       set({ features: data, lastFetched: now, loading: false });

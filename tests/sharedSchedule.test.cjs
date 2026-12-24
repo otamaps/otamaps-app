@@ -2,6 +2,7 @@ const assert = require("node:assert/strict");
 const test = require("node:test");
 const {
   buildSharedWeek,
+  buildWeeksAhead,
   pickStaleDayLessons,
 } = require("../.expo/shared-schedule-test-build/sharedScheduleCore.js");
 
@@ -147,4 +148,32 @@ test("no past week covering the weekday yields no stale day", () => {
     null
   );
   assert.equal(pickStaleDayLessons([], new Date(2026, 8, 1)), null);
+});
+
+test("the weeks ahead are the three after this one, without this one", () => {
+  const { weeks, empty } = buildWeeksAhead(
+    [
+      lesson({
+        dateArray: ["2026-08-14", "2026-08-17", "2026-08-24", "2026-08-31", "2026-09-07"],
+      }),
+    ],
+    // A Sunday still belongs to the week before it.
+    new Date(2026, 7, 16, 23, 30, 0)
+  );
+  assert.deepEqual(weeks.map((week) => week.weekStart), ["2026-08-17", "2026-08-24", "2026-08-31"]);
+  assert.deepEqual(weeks.flatMap((week) => week.lessons.map((item) => item.date)), [
+    "2026-08-17",
+    "2026-08-24",
+    "2026-08-31",
+  ]);
+  assert.deepEqual(empty, []);
+});
+
+test("a week ahead with no lessons is not shared as a free one", () => {
+  const { weeks, empty } = buildWeeksAhead(
+    [lesson({ dateArray: ["2027-01-07"] })],
+    new Date(2026, 11, 23, 12, 0, 0)
+  );
+  assert.deepEqual(weeks.map((week) => week.weekStart), ["2027-01-04"]);
+  assert.deepEqual(empty, ["2026-12-28", "2027-01-11"]);
 });

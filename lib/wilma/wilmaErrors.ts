@@ -1,7 +1,7 @@
 import { router } from "expo-router";
 import { wilmaErrorText } from "./wilmaErrorText";
 
-export { isWilmaSessionExpired, wilmaErrorText } from "./wilmaErrorText";
+export { isWilmaSessionExpired, wilmaErrorText, wilmaSendFailure } from "./wilmaErrorText";
 
 /**
  * Turns a failed Wilma request into the sentence a page shows, and sends the

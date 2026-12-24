@@ -52,7 +52,7 @@ type ApiErrorBody = {
 
 async function postJson<T>(
   path: string,
-  body: Record<string, string>,
+  body: Record<string, string | boolean>,
   accessToken?: string,
 ): Promise<T> {
   const controller = new AbortController();
@@ -225,9 +225,17 @@ export async function completePendingLegacyLink(
   }
 }
 
+/**
+ * Links a Wilma student to the signed-in account. An account belongs to one
+ * student, and with `checkName` the server also refuses, with the code
+ * `WILMA_NAME_DIFFERS`, to link an account that is under another name. The
+ * student may be a friend on a borrowed phone, so ask, and then call again
+ * without the check. A server that does not know the field links as before.
+ */
 export async function connectWilmaAccount(
   username: string,
   password: string,
+  checkName: boolean,
 ): Promise<WilmaLinkedSession> {
   const {
     data: { session },
@@ -239,7 +247,7 @@ export async function connectWilmaAccount(
 
   const linked = await postJson<WilmaLinkedSession>(
     "/v1/auth/wilma/connect",
-    { username: username.trim(), password },
+    { username: username.trim(), password, checkName },
     session.access_token,
   );
   if (linked.expectedUserId !== session.user.id) {

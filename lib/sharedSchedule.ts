@@ -157,6 +157,27 @@ export async function fetchFriendStaleWeek(
   return days;
 }
 
+/**
+ * This week's shared lessons of every friend at once, for the map. Friends
+ * who do not share, or have not shared this week yet, are simply absent: the
+ * map must never stand someone in a room on the strength of an older week.
+ */
+export async function fetchFriendsWeekLessons(
+  friendIds: string[],
+  weekStart: string
+): Promise<Map<string, SharedScheduleLesson[]>> {
+  const { data, error } = await supabase
+    .from("shared_weekly_schedules")
+    .select("user_id,lessons")
+    .in("user_id", friendIds)
+    .eq("week_start", weekStart);
+  if (error && isMissingScheduleSharingSchema(error)) return new Map();
+  if (error) throw error;
+  return new Map(
+    (data ?? []).map((row) => [String(row.user_id), parseSharedLessons(row.lessons)])
+  );
+}
+
 export async function fetchFriendSharedSchedule(
   friendId: string,
   baseDate = new Date()

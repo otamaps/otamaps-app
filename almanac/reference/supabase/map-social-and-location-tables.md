@@ -26,7 +26,7 @@ sources:
     path: lib/googleAuth.ts
   - id: me-screen
     type: file
-    path: app/(tabs)/me.tsx
+    path: app/(app)/me/index.tsx
   - id: location-service
     type: file
     path: lib/bleLocationService.ts

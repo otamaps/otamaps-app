@@ -14,6 +14,7 @@ import {
   getBlePermissionSnapshot,
   hasBleTrackingPermissions,
 } from "./blePermissions";
+import { BLE_FLOOR_RSSI_THRESHOLD } from "./bleFloorCore";
 import {
   BeaconSelectionEngine,
   createLocationFix,
@@ -22,27 +23,57 @@ import {
   parseBeaconAdvertisement,
   pruneStaleObservations,
   smoothBeaconObservation,
+  SelectionResult,
 } from "./bleTrackingCore";
+import { normalizeFloor } from "./blePositionEstimator";
 import {
+  BLE_BEACON_STALE_MS,
+  BLE_BEACON_STALE_SCREEN_OFF_MS,
+  BLE_CHANGE_UPLOAD_MIN_INTERVAL_MS,
   BLE_HEARTBEAT_MS,
   BLE_MOVEMENT_UPLOAD_MIN_INTERVAL_MS,
+  BLE_RSSI_THRESHOLD,
   BeaconObservation,
   BleTrackingSnapshot,
   LocationFix,
+  LocationUpdateResult,
+  LocationUploadReason,
   OTAMAPS_SERVICE_UUID,
   PositionEstimate,
   StartTrackingResult,
   TrackingDiagnostics,
   TrackingRuntimeMode,
 } from "./bleTrackingTypes";
+import { getRoomPrints, loadRoomPrints } from "./roomPrints";
 import { supabase } from "./supabase";
 import { reportHandledError, reportHandledMessage } from "./sentry";
 
 export const BLE_BACKGROUND_CONSENT_KEY = "ble_background_consent_v1";
 const BLE_SNAPSHOT_KEY = "ble_tracking_snapshot_v1";
 const BLE_PENDING_FIX_KEY = "ble_pending_location_fix_v1";
-const SNAPSHOT_PERSIST_THROTTLE_MS = 2_000;
+/**
+ * What is saved is read once, at the next start of the app, to show a place
+ * at once. Every two seconds was thousands of writes in a school day.
+ */
+const SNAPSHOT_PERSIST_THROTTLE_MS = 60_000;
 const FAILED_UPLOAD_RETRY_MS = 30_000;
+/**
+ * React Native on Android sets no time limit of its own. A request that never
+ * came back held up every later one, and friends saw an old place until the
+ * app was restarted.
+ */
+const UPLOAD_TIMEOUT_MS = 30_000;
+const TICK_MS = 5_000;
+/** Just past the engine's settling time, so the first place is not a guess. */
+const FIRST_TICK_MS = 3_200;
+/**
+ * Android moves a scan that has run for long aside without an error, and then
+ * it hears only what other apps scan for: after 30 minutes on Android 11, and
+ * after 10 on Android 14. Starting anew resets the clock.
+ */
+const ANDROID_SCAN_RENEW_MS = 8 * 60_000;
+const SCAN_RETRY_MIN_MS = 30_000;
+const SCAN_RETRY_MAX_MS = 10 * 60_000;
 
 const initialDiagnostics: TrackingDiagnostics = {
   mode: "stopped",
@@ -78,7 +109,15 @@ let snapshot: BleTrackingSnapshot = {
 let manager: BleManager | null = null;
 let stateSubscription: Subscription | null = null;
 let scanActive = false;
+/** Tells the callback of the running scan from that of one already replaced. */
+let scanGeneration = 0;
+let scanIsForScreenOff = false;
+let scanRenewTimer: ReturnType<typeof setInterval> | null = null;
+let scanRetryTimer: ReturnType<typeof setTimeout> | null = null;
+let scanRetryDelay = SCAN_RETRY_MIN_MS;
+let appStateSubscription: { remove: () => void } | null = null;
 let runtimeTimer: ReturnType<typeof setInterval> | null = null;
+let firstTickTimer: ReturnType<typeof setTimeout> | null = null;
 let currentMode: TrackingRuntimeMode = "stopped";
 
 // Read via NSUserDefaults by applicationWillTerminate in ios/OtaMaps/AppDelegate.swift
@@ -105,9 +144,16 @@ let networkConnected: boolean | null = null;
 let retryAfter = 0;
 let lastUploadedCoordinates: [number, number] | null = null;
 let lastAutomaticUploadScheduledAt = 0;
+/** The beacon and floor last sent, to tell a change from a flicker and back. */
+let lastScheduledPlace: string | null = null;
+/** The beacon and floor that `snapshot.currentRoom` was last asked for. */
+let namedPlace: string | null = null;
 const observations = new Map<string, BeaconObservation>();
+/** As above, and also the signals too faint to be a position by. */
+const heard = new Map<string, BeaconObservation>();
 const selection = new BeaconSelectionEngine();
 const listeners = new Set<(value: BleTrackingSnapshot) => void>();
+const readingListeners = new Set<(value: BeaconObservation) => void>();
 
 function sanitizeError(error: unknown): string {
   if (error instanceof Error) return error.message.slice(0, 240);
@@ -166,11 +212,13 @@ function queueSnapshotPersistence(immediate = false): void {
 function emitSnapshot(immediate = false): void {
   snapshot = {
     ...snapshot,
-    beacons: pruneStaleObservations(observations.values()),
+    beacons: pruneStaleObservations(observations.values(), Date.now(), staleAfterMs()),
     lastUpdated: Date.now(),
   };
-  const value = cloneSnapshot();
-  for (const listener of listeners) listener(value);
+  if (listeners.size > 0) {
+    const value = cloneSnapshot();
+    for (const listener of listeners) listener(value);
+  }
   queueSnapshotPersistence(immediate);
 }
 
@@ -277,21 +325,51 @@ export async function initializeIOSStateRestoration(): Promise<void> {
   if (snapshot.diagnostics.consent) ensureManager();
 }
 
+/**
+ * Android with the app out of sight. Only a scan with a filter goes on once
+ * the screen is off, so there it needs one: without it a phone in a pocket
+ * heard nothing at all, while its notification said it was looking. In sight
+ * the app filters for itself, as some phones have missed beacons with it.
+ */
+function isScreenOffScan(): boolean {
+  return (
+    Platform.OS === "android" &&
+    currentMode === "android-background" &&
+    AppState.currentState !== "active"
+  );
+}
+
+/** iOS wakes the app for a few seconds in the background, then stops it. */
+function isBriefWake(): boolean {
+  return currentMode === "ios-background" && AppState.currentState !== "active";
+}
+
+function staleAfterMs(): number {
+  return isScreenOffScan() ? BLE_BEACON_STALE_SCREEN_OFF_MS : BLE_BEACON_STALE_MS;
+}
+
 function startScan(): void {
   if (!manager || scanActive || currentMode === "stopped") return;
+  if (scanRetryTimer) clearTimeout(scanRetryTimer);
+  scanRetryTimer = null;
   scanActive = true;
+  scanIsForScreenOff = isScreenOffScan();
+  const generation = ++scanGeneration;
   snapshot.diagnostics.status = "scanning";
   snapshot.diagnostics.lastError = null;
   emitSnapshot(true);
 
-  const serviceUUIDs = Platform.OS === "ios" ? [OTAMAPS_SERVICE_UUID] : null;
-  manager.startDeviceScan(
-    serviceUUIDs,
+  const filtered = Platform.OS === "ios" || scanIsForScreenOff;
+  const started = manager.startDeviceScan(
+    filtered ? [OTAMAPS_SERVICE_UUID] : null,
     {
       allowDuplicates: true,
-      ...(Platform.OS === "android" ? { scanMode: ScanMode.Balanced } : {}),
+      ...(Platform.OS === "android"
+        ? { scanMode: scanIsForScreenOff ? ScanMode.LowPower : ScanMode.Balanced }
+        : {}),
     },
     (error, device) => {
+      if (generation !== scanGeneration) return;
       if (error) {
         scanActive = false;
         if (error.errorCode === BleErrorCode.BluetoothPoweredOff) {
@@ -305,18 +383,58 @@ function startScan(): void {
         ) {
           return;
         }
-        snapshot.diagnostics.status = "error";
-        snapshot.diagnostics.lastError = sanitizeError(error);
-        reportHandledError(error, {
-          area: "ble.scan",
-          operation: "device_scan_callback",
-        });
-        emitSnapshot(true);
+        handleScanFailure(error);
         return;
       }
       if (device) handleDevice(device);
     }
   );
+  started.catch((error) => {
+    if (generation === scanGeneration) handleScanFailure(error);
+  });
+}
+
+function handleScanFailure(error: unknown): void {
+  scanActive = false;
+  snapshot.diagnostics.status = "error";
+  snapshot.diagnostics.lastError = sanitizeError(error);
+  // Once per run of failures: the retries would otherwise report the same one
+  // again and again.
+  if (scanRetryDelay === SCAN_RETRY_MIN_MS) {
+    reportHandledError(error, {
+      area: "ble.scan",
+      operation: "device_scan_callback",
+    });
+  }
+  scheduleScanRetry();
+  emitSnapshot(true);
+}
+
+function restartScan(): void {
+  if (!manager || currentMode === "stopped") return;
+  // Nothing to stop after a failure, which is no matter.
+  manager.stopDeviceScan().catch(() => undefined);
+  scanActive = false;
+  startScan();
+}
+
+/** Nothing else starts a failed scan again while the app is out of sight. */
+function scheduleScanRetry(): void {
+  if (scanRetryTimer) clearTimeout(scanRetryTimer);
+  scanRetryTimer = setTimeout(() => {
+    scanRetryTimer = null;
+    if (snapshot.diagnostics.status === "error") restartScan();
+  }, scanRetryDelay);
+  scanRetryDelay = Math.min(scanRetryDelay * 2, SCAN_RETRY_MAX_MS);
+}
+
+function handleAppStateChange(): void {
+  if (Platform.OS !== "android" || currentMode === "stopped") return;
+  if (snapshot.diagnostics.status === "error") {
+    if (AppState.currentState === "active") restartScan();
+    return;
+  }
+  if (scanActive && scanIsForScreenOff !== isScreenOffScan()) restartScan();
 }
 
 function handleBluetoothState(state: BleState): void {
@@ -355,15 +473,87 @@ function applyPositionEstimate(
   snapshot.diagnostics.lastEstimateAt = observedAt;
 }
 
-function scheduleAutomaticUpload(
-  selectedBeaconId: string,
+/** Which place the selection says, with the floor and room it was told by. */
+function locationFixFor(
+  result: SelectionResult,
   active: BeaconObservation[],
-  selectedChanged: boolean,
+  now: number,
+  reason?: LocationUploadReason
+): LocationFix | null {
+  if (!result.selectedBeaconId) return null;
+  return createLocationFix(
+    result.selectedBeaconId,
+    active,
+    now,
+    reason,
+    {
+      floor: result.floor,
+      room: result.room
+        ? { id: result.room.roomId, number: result.room.roomNumber }
+        : null,
+    },
+    staleAfterMs()
+  );
+}
+
+function placeKey(fix: LocationFix): string {
+  return `${fix.selectedBeaconId}|${fix.floor ?? ""}`;
+}
+
+/**
+ * Your own room follows the beacon, not the upload: it used to wait for the
+ * server, and stayed at the last room for as long as there was none.
+ */
+function nameCurrentRoom(fix: LocationFix): void {
+  const place = placeKey(fix);
+  if (place === namedPlace) return;
+  namedPlace = place;
+  void BLELocationService.roomNumberFor(fix)
+    .catch(() => null)
+    .then((room) => {
+      if (namedPlace !== place || currentMode === "stopped") return;
+      snapshot.currentRoom = room;
+      emitSnapshot();
+    });
+}
+
+function selectPlace(active: BeaconObservation[], now: number): SelectionResult {
+  const catalog = BLELocationService.peekBeaconCatalog();
+  const result = selection.select(active, now, {
+    heard: Array.from(heard.values()),
+    // An empty catalogue knows no floors, and must not make every beacon a
+    // stranger.
+    floorOf:
+      catalog.size > 0
+        ? (id) => {
+            const beacon = catalog.get(id);
+            return beacon && normalizeFloor(beacon.floor);
+          }
+        : undefined,
+    prints: getRoomPrints(),
+    staleAfterMs: staleAfterMs(),
+    quick: isBriefWake(),
+  });
+  snapshot.diagnostics.selectedBeaconId = result.selectedBeaconId;
+  return result;
+}
+
+function scheduleAutomaticUpload(
+  result: SelectionResult,
+  active: BeaconObservation[],
   now: number,
   estimate: PositionEstimate | null = null
 ): void {
+  const fix = locationFixFor(result, active, now);
+  if (!fix || !result.settled) return;
+  const place = placeKey(fix);
+  const sinceScheduled = now - lastAutomaticUploadScheduledAt;
   const reason = getLocationUploadReason({
-    selectedChanged,
+    // Against what was last sent, not the last signal: a change that came too
+    // soon after another is still sent when its turn comes.
+    selectedChanged:
+      place !== lastScheduledPlace &&
+      (isBriefWake() || sinceScheduled >= BLE_CHANGE_UPLOAD_MIN_INTERVAL_MS),
     lastUploadSuccessAt: snapshot.diagnostics.lastUploadSuccessAt,
     now,
     estimatedCoordinates: estimate?.coordinates,
@@ -371,81 +561,98 @@ function scheduleAutomaticUpload(
   });
   if (!reason) return;
   if (
-    !selectedChanged &&
+    reason !== "selected-change" &&
     (uploadInFlight || queuedFix || pendingFix) &&
-    now - lastAutomaticUploadScheduledAt <
-      BLE_MOVEMENT_UPLOAD_MIN_INTERVAL_MS
+    sinceScheduled < BLE_MOVEMENT_UPLOAD_MIN_INTERVAL_MS
   ) {
     return;
   }
   lastAutomaticUploadScheduledAt = now;
-  scheduleUpload(createLocationFix(selectedBeaconId, active, now, reason));
+  lastScheduledPlace = place;
+  scheduleUpload({ ...fix, uploadReason: reason });
 }
 
 function handleDevice(device: Device): void {
-  const observation = parseBeaconAdvertisement({
-    name: device.name,
-    localName: device.localName,
-    serviceUUIDs: device.serviceUUIDs,
-    serviceData: device.serviceData,
-    manufacturerData: device.manufacturerData,
-    rssi: device.rssi,
-  });
-  if (!observation) return;
-
-  const smoothedObservation = smoothBeaconObservation(
-    observations.get(observation.id),
-    observation
+  const reading = parseBeaconAdvertisement(
+    {
+      name: device.name,
+      localName: device.localName,
+      serviceUUIDs: device.serviceUUIDs,
+      serviceData: device.serviceData,
+      manufacturerData: device.manufacturerData,
+      rssi: device.rssi,
+    },
+    Date.now(),
+    BLE_FLOOR_RSSI_THRESHOLD
   );
-  observations.set(observation.id, smoothedObservation);
-  snapshot.diagnostics.lastScanAt = observation.seenAt;
-  snapshot.diagnostics.lastBeaconId = observation.id;
-  snapshot.diagnostics.lastBeaconRssi = observation.rssi;
+  if (!reading) return;
+  scanRetryDelay = SCAN_RETRY_MIN_MS;
+  for (const listener of readingListeners) listener(reading);
+  heard.set(
+    reading.id,
+    smoothBeaconObservation(heard.get(reading.id), reading)
+  );
+  if (reading.rssi < BLE_RSSI_THRESHOLD) return;
 
-  const active = pruneStaleObservations(observations.values(), observation.seenAt);
-  const result = selection.select(active, observation.seenAt);
-  snapshot.diagnostics.selectedBeaconId = result.selectedBeaconId;
+  observations.set(
+    reading.id,
+    smoothBeaconObservation(observations.get(reading.id), reading)
+  );
+  snapshot.diagnostics.lastScanAt = reading.seenAt;
+  snapshot.diagnostics.lastBeaconId = reading.id;
+  snapshot.diagnostics.lastBeaconRssi = reading.rssi;
+  startTicking();
+
+  const active = pruneStaleObservations(
+    observations.values(),
+    reading.seenAt,
+    staleAfterMs()
+  );
+  const result = selectPlace(active, reading.seenAt);
   emitSnapshot(result.changed);
+  if (result.changed) scheduleAutomaticUpload(result, active, reading.seenAt);
+}
 
-  if (result.selectedBeaconId && result.changed) {
-    scheduleAutomaticUpload(
-      result.selectedBeaconId,
-      active,
-      true,
-      observation.seenAt
-    );
-  }
+/** Runs only while there is a beacon to hear, so not at home all evening. */
+function startTicking(): void {
+  if (runtimeTimer || currentMode === "stopped") return;
+  runtimeTimer = setInterval(runtimeTick, TICK_MS);
+  firstTickTimer = setTimeout(runtimeTick, FIRST_TICK_MS);
+}
+
+function stopTicking(): void {
+  if (runtimeTimer) clearInterval(runtimeTimer);
+  if (firstTickTimer) clearTimeout(firstTickTimer);
+  runtimeTimer = null;
+  firstTickTimer = null;
 }
 
 function runtimeTick(): void {
   const now = Date.now();
-  const active = pruneStaleObservations(observations.values(), now);
-  const activeIds = new Set(active.map((item) => item.id));
-  for (const id of observations.keys()) {
-    if (!activeIds.has(id)) observations.delete(id);
+  for (const signals of [observations, heard]) {
+    const fresh = new Set(
+      pruneStaleObservations(signals.values(), now, staleAfterMs()).map(({ id }) => id)
+    );
+    for (const id of signals.keys()) if (!fresh.has(id)) signals.delete(id);
   }
+  const active = Array.from(observations.values());
 
-  const result = selection.select(active, now);
-  snapshot.diagnostics.selectedBeaconId = result.selectedBeaconId;
-  if (!result.selectedBeaconId) {
+  const result = selectPlace(active, now);
+  const fix = locationFixFor(result, active, now);
+  if (!fix) {
     // Preserve the last uploaded location locally and in the database. The
     // cleared selectedBeaconId and aging upload timestamp communicate that the
     // location is now only a last-seen value, and heartbeats stop here.
+    stopTicking();
     emitSnapshot(result.changed);
     return;
   }
 
-  const fix = createLocationFix(result.selectedBeaconId, active, now);
   const estimate = BLELocationService.estimateLocationFixLocally(fix);
   if (estimate) applyPositionEstimate(estimate, now);
+  nameCurrentRoom(fix);
   emitSnapshot(result.changed);
-  scheduleAutomaticUpload(
-    result.selectedBeaconId,
-    active,
-    result.changed,
-    now,
-    estimate
-  );
+  scheduleAutomaticUpload(result, active, now, estimate);
 }
 
 function scheduleUpload(fix: LocationFix): void {
@@ -468,6 +675,27 @@ async function persistPendingFix(fix: LocationFix): Promise<void> {
   emitSnapshot(true);
 }
 
+async function updateWithTimeLimit(fix: LocationFix): Promise<LocationUpdateResult> {
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<LocationUpdateResult>((resolve) => {
+    timer = setTimeout(() => {
+      // Cancelled too, not only given up on: arriving later it would put an
+      // old place over a newer one.
+      controller.abort();
+      resolve({ success: false, error: "upload_timed_out" });
+    }, UPLOAD_TIMEOUT_MS);
+  });
+  try {
+    return await Promise.race([
+      BLELocationService.updateLocationFix(fix, controller.signal),
+      late,
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function drainUploadQueue(): Promise<void> {
   if (uploadInFlight) return;
   uploadInFlight = true;
@@ -486,7 +714,7 @@ async function drainUploadQueue(): Promise<void> {
       snapshot.diagnostics.lastUploadAttemptAt = Date.now();
       emitSnapshot();
       const uploadGeneration = trackingGeneration;
-      const result = await BLELocationService.updateLocationFix(fix);
+      const result = await updateWithTimeLimit(fix);
       if (uploadGeneration !== trackingGeneration || currentMode === "stopped") {
         queuedFix = null;
         if (discardPendingAfterStop) {
@@ -504,6 +732,7 @@ async function drainUploadQueue(): Promise<void> {
         snapshot.diagnostics.lastError = result.error ?? "upload_failed";
         if (
           result.error !== "signed_out" &&
+          result.error !== "upload_timed_out" &&
           result.error !== "selected_beacon_not_found" &&
           result.error !== "location_estimate_unavailable"
         ) {
@@ -530,15 +759,21 @@ async function drainUploadQueue(): Promise<void> {
       snapshot.diagnostics.lastUploadSuccessAt = Date.now();
       snapshot.diagnostics.lastUploadReason = fix.uploadReason ?? "retry";
       snapshot.diagnostics.lastError = null;
-      snapshot.currentRoom = result.currentRoom ?? null;
-      if (result.estimate) {
-        applyPositionEstimate(result.estimate, fix.observedAt);
-      } else {
-        snapshot.coordinates = result.coordinates ?? null;
-        snapshot.floor = result.floor
-          ? Number.parseInt(result.floor, 10)
-          : null;
-        snapshot.radius = result.radius ?? 50;
+      // You may have walked on while it was on its way, or it may be one kept
+      // from before the network was lost.
+      if (fix.observedAt >= (snapshot.diagnostics.lastEstimateAt ?? 0)) {
+        if (namedPlace === null || namedPlace === placeKey(fix)) {
+          snapshot.currentRoom = result.currentRoom ?? null;
+        }
+        if (result.estimate) {
+          applyPositionEstimate(result.estimate, fix.observedAt);
+        } else {
+          snapshot.coordinates = result.coordinates ?? null;
+          snapshot.floor = result.floor
+            ? Number.parseInt(result.floor, 10)
+            : null;
+          snapshot.radius = result.radius ?? 50;
+        }
       }
       lastUploadedCoordinates = result.coordinates
         ? [...result.coordinates]
@@ -597,7 +832,7 @@ export async function startTrackingRuntime(
 
   // Hydrate the local catalog before scanning. A stale or empty catalog starts
   // one background refresh, but scan callbacks and runtime ticks remain local.
-  await BLELocationService.prepareBeaconCatalog();
+  await Promise.all([BLELocationService.prepareBeaconCatalog(), loadRoomPrints()]);
 
   const bleManager = ensureManager();
   networkSubscription?.();
@@ -627,8 +862,11 @@ export async function startTrackingRuntime(
   }
   handleBluetoothState(state);
 
-  if (!runtimeTimer) {
-    runtimeTimer = setInterval(runtimeTick, 5_000);
+  if (Platform.OS === "android") {
+    appStateSubscription ??= AppState.addEventListener("change", handleAppStateChange);
+    scanRenewTimer ??= setInterval(() => {
+      if (scanActive) restartScan();
+    }, ANDROID_SCAN_RENEW_MS);
   }
   if (pendingFix) scheduleUpload(pendingFix);
 
@@ -644,10 +882,15 @@ export async function startTrackingRuntime(
 async function stopRuntime(clearPending: boolean): Promise<void> {
   trackingGeneration += 1;
   discardPendingAfterStop = clearPending;
-  if (runtimeTimer) {
-    clearInterval(runtimeTimer);
-    runtimeTimer = null;
-  }
+  stopTicking();
+  if (scanRenewTimer) clearInterval(scanRenewTimer);
+  scanRenewTimer = null;
+  if (scanRetryTimer) clearTimeout(scanRetryTimer);
+  scanRetryTimer = null;
+  scanRetryDelay = SCAN_RETRY_MIN_MS;
+  scanGeneration += 1;
+  appStateSubscription?.remove();
+  appStateSubscription = null;
   stateSubscription?.remove();
   stateSubscription = null;
   networkSubscription?.();
@@ -663,7 +906,10 @@ async function stopRuntime(clearPending: boolean): Promise<void> {
   currentMode = "stopped";
   syncIosForceQuitWarning(false);
   observations.clear();
+  heard.clear();
   selection.reset();
+  lastScheduledPlace = null;
+  namedPlace = null;
   queuedFix = null;
   snapshot = {
     ...snapshot,
@@ -743,13 +989,20 @@ export function subscribeToTrackingSnapshot(
   return () => listeners.delete(listener);
 }
 
+/** Every single signal, before any smoothing. For recording what a room hears. */
+export function subscribeToBeaconReadings(
+  listener: (value: BeaconObservation) => void
+): () => void {
+  readingListeners.add(listener);
+  return () => readingListeners.delete(listener);
+}
+
 export async function forceUploadCurrentLocation(): Promise<boolean> {
-  const active = pruneStaleObservations(observations.values());
-  const selectedBeaconId = selection.getSelectedBeaconId();
-  if (!selectedBeaconId || active.length === 0) return false;
-  scheduleUpload(
-    createLocationFix(selectedBeaconId, active, Date.now(), "manual")
-  );
+  const now = Date.now();
+  const active = pruneStaleObservations(observations.values(), now, staleAfterMs());
+  const fix = locationFixFor(selectPlace(active, now), active, now, "manual");
+  if (!fix) return false;
+  scheduleUpload(fix);
   return true;
 }
 

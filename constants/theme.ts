@@ -61,6 +61,9 @@ export const colors = {
   nowLine: "#FF3B30",
   nowLineDark: "#FF453A",
 
+  /** Dims the whole screen behind a question that has to be answered first. */
+  scrim: "rgba(0,0,0,0.42)",
+
   /** Titles and anything the eye should land on first. */
   text: "#222",
   /** Supporting copy that still needs to be read. */
@@ -173,6 +176,129 @@ export const palkkiColors: { light: PalkkiColour[]; dark: PalkkiColour[] } = {
   { edge: "#AC8E68", fill: "#3E372F", text: "#EAE3D9", muted: "#B79D7C", solid: "#887052" }, // brown
   { edge: "#63E6E2", fill: "#2C4E4F", text: "#D8F9F8", muted: "#63E6E2", solid: "#367E7C" }, // mint
   ],
+};
+
+/** The indoor map's colours: floors by kind of room, walls, labels and pins. */
+export type MapColours = {
+  /** Room floors by `RoomCategory` (lib/mapRoomStyleCore), except `custom`. */
+  classroom: string;
+  open: string;
+  wc: string;
+  lift: string;
+  food: string;
+  library: string;
+  office: string;
+  sport: string;
+  storage: string;
+  /** The thin line round each room's floor, so rooms read where a wall is missing. */
+  roomEdge: string;
+  /**
+   * Walls. A shade darker than the rooms either side of them: seen from
+   * straight above there is no shading to tell a pale wall from a pale floor.
+   */
+  wall: string;
+  /** The side of the slab the building stands on, seen along its near edge. */
+  plinth: string;
+  furniture: string;
+  stairs: string;
+  /** Room numbers and names, and the halo that keeps them legible over walls. */
+  label: string;
+  labelSecondary: string;
+  labelHalo: string;
+  /** The ring round your dot and your friends' pins: white in both modes, as in Find My. */
+  pinRing: string;
+  /** The soft shadow under a pin. */
+  pinShadow: string;
+  /**
+   * Place glyphs on the search shortcuts and in the sheet, in the hues of
+   * the map's own badges (`assets/map/`): blue WC, orange food, purple
+   * library, green staff.
+   */
+  placeWc: string;
+  placeFood: string;
+  placeLibrary: string;
+  placeStaff: string;
+  placeHealth: string;
+  placeSport: string;
+  placeLift: string;
+  /** A room in use, and a free one, on the room card. */
+  busy: string;
+  free: string;
+  /** A lesson that starts within the hour. */
+  soon: string;
+};
+
+/**
+ * The map, the same at any hour.
+ *
+ * Pale category tints rather than one colour per room: the map should read as
+ * a building first, and a tint only says what kind of room it is. Hues follow
+ * the place icons in search — blue WC, orange food, purple library, green
+ * staff. Dark mode keeps the same hues, lowered to sit on a dark basemap.
+ */
+export const mapColors: { light: MapColours; dark: MapColours } = {
+  light: {
+    classroom: "#EEF1F5",
+    open: "#FAFBFC",
+    wc: "#DCE9FC",
+    lift: "#E4E6EA",
+    food: "#FCEEDA",
+    library: "#EFE6F9",
+    office: "#E5F2E8",
+    sport: "#E1F1F5",
+    storage: "#E7E8EB",
+    roomEdge: "#C9D0DB",
+    wall: "#CBD3DE",
+    plinth: "#B4BCC8",
+    furniture: "#DCE1E8",
+    stairs: "#E0E3E9",
+    label: "#3F4651",
+    labelSecondary: "#737B87",
+    labelHalo: "#FFFFFF",
+    pinRing: "#FFFFFF",
+    pinShadow: "rgba(0,0,0,0.28)",
+    placeWc: "#0A84FF",
+    placeFood: "#FF9500",
+    placeLibrary: "#AF52DE",
+    placeStaff: "#34C759",
+    placeHealth: "#FF3B30",
+    placeSport: "#30B0C7",
+    placeLift: "#8E8E93",
+    busy: "#E0352B",
+    free: "#248A3D",
+    soon: "#C93400",
+  },
+  dark: {
+    classroom: "#2B2F35",
+    open: "#202327",
+    wc: "#22344C",
+    lift: "#35383E",
+    food: "#3D3121",
+    library: "#352B4B",
+    office: "#243829",
+    sport: "#1F363C",
+    storage: "#2B2D31",
+    roomEdge: "#444A53",
+    wall: "#6A717C",
+    plinth: "#33373E",
+    furniture: "#3B4047",
+    stairs: "#393D44",
+    label: "#E4E7EB",
+    labelSecondary: "#A3A9B2",
+    labelHalo: "#1B1D21",
+    pinRing: "#FFFFFF",
+    pinShadow: "rgba(0,0,0,0.5)",
+    placeWc: "#0A84FF",
+    placeFood: "#FF9F0A",
+    placeLibrary: "#BF5AF2",
+    placeStaff: "#30D158",
+    placeHealth: "#FF453A",
+    placeSport: "#40C8E0",
+    placeLift: "#98989D",
+    busy: "#FF6961",
+    free: "#30D158",
+    soon: "#FF9F0A",
+  },
 };
 
 /**

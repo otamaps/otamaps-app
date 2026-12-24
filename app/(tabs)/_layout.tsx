@@ -41,7 +41,7 @@ export default function TabLayout() {
           name="home"
           disableTransparentOnScrollEdge
         >
-          <NativeTabs.Trigger.Label>Wilma</NativeTabs.Trigger.Label>
+          <NativeTabs.Trigger.Label>Tänään</NativeTabs.Trigger.Label>
           <NativeTabs.Trigger.Icon
             sf={{ default: "graduationcap", selected: "graduationcap.fill" }}
             md={{ default: "school", selected: "school" }}
@@ -72,13 +72,13 @@ export default function TabLayout() {
           />
         </NativeTabs.Trigger>
         <NativeTabs.Trigger
-          name="me"
+          name="friends"
           disableTransparentOnScrollEdge
         >
-          <NativeTabs.Trigger.Label>Minä</NativeTabs.Trigger.Label>
+          <NativeTabs.Trigger.Label>Kaverit</NativeTabs.Trigger.Label>
           <NativeTabs.Trigger.Icon
-            sf={{ default: "person", selected: "person.fill" }}
-            md={{ default: "person", selected: "person" }}
+            sf={{ default: "person.2", selected: "person.2.fill" }}
+            md={{ default: "group", selected: "group" }}
           />
         </NativeTabs.Trigger>
       </NativeTabs>

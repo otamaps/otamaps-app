@@ -1,3 +1,4 @@
+import FriendItem, { FRIEND_ROW_SEPARATOR_INSET } from "@/components/friendItem";
 import { fonts } from "@/constants/typography";
 import DayScheduleSection, {
   type DayScheduleEntry,
@@ -10,6 +11,13 @@ import {
   sheetPalette,
 } from "@/components/sheets/sheetTheme";
 import { colors } from "@/constants/theme";
+import type { PlacedFriend } from "@/lib/friendsHandler";
+import {
+  occupancyText,
+  roomDisplayName,
+  roomKindLine,
+  roomOccupancy,
+} from "@/lib/mapSheetCore";
 import { Room, useRoomStore } from "@/lib/roomService";
 import {
   fetchWilmaRoomSchedule,
@@ -50,6 +58,15 @@ export interface RoomModalSheetMethods {
 
 interface RoomModalSheetProps {
   onDismiss?: () => void;
+  /** Your friends, to say who is in the room now. */
+  friends?: PlacedFriend[];
+  /** Your next lesson, for the card of the room it is in. */
+  ownLesson?: { roomId: string; start: string; code: string; title: string } | null;
+  onFriendPress?: (friendId: string) => void;
+}
+
+function currentClock(): string {
+  return new Date().toTimeString().slice(0, 5);
 }
 
 const equipmentLabels: Record<string, string> = {
@@ -100,25 +117,6 @@ function formatEquipment(equipment: Room["equipment"]): string[] {
     });
 }
 
-function getFloor(room: Room): string {
-  if (room.floor !== null && room.floor !== undefined)
-    return String(room.floor);
-  const match = room.room_number?.match(/\d/);
-  return match?.[0] ?? "–";
-}
-
-function getRoomType(type: string | null): string {
-  const labels: Record<string, string> = {
-    classroom: "Luokkahuone",
-    meeting_room: "Neuvottelutila",
-    auditorium: "Auditorio",
-    lab: "Laboratorio",
-  };
-  return type
-    ? (labels[type.toLowerCase()] ?? type.replaceAll("_", " "))
-    : "Tila";
-}
-
 function equipmentIcon(item: string): Glyph {
   const normalized = item.toLowerCase().replaceAll(" ", "_");
   return equipmentIcons[normalized] ?? { ios: "checkmark.circle", android: "check_circle" };
@@ -164,7 +162,7 @@ function dayScheduleEntries(
 }
 
 const RoomModalSheet = forwardRef<RoomModalSheetMethods, RoomModalSheetProps>(
-  ({ onDismiss }, ref) => {
+  ({ onDismiss, friends = [], ownLesson = null, onFriendPress }, ref) => {
     const sheetRef = useRef<BottomSheetModal>(null);
     const activeRequestRef = useRef(0);
     const [room, setRoom] = useState<Room | null>(null);
@@ -182,6 +180,14 @@ const RoomModalSheet = forwardRef<RoomModalSheetMethods, RoomModalSheetProps>(
     const [scheduleError, setScheduleError] = useState<string | null>(null);
     const { fetchRooms } = useRoomStore();
     const isDark = useColorScheme() === "dark";
+    // The first line reads the clock; a tick keeps it right while open.
+    const [now, setNow] = useState(currentClock);
+    useEffect(() => {
+      if (!roomId) return;
+      setNow(currentClock());
+      const timer = setInterval(() => setNow(currentClock()), 30_000);
+      return () => clearInterval(timer);
+    }, [roomId]);
     const snapPoints = useMemo(() => ["45%", "70%", "94%"], []);
 
     useEffect(() => {
@@ -283,7 +289,8 @@ const RoomModalSheet = forwardRef<RoomModalSheetMethods, RoomModalSheetProps>(
         );
         setError(null);
         sheetRef.current?.present();
-        sheetRef.current?.snapToIndex(1);
+        // Low, so the room it describes is still in sight on the map above.
+        sheetRef.current?.snapToIndex(0);
         void fetchRoomDetails(id);
       },
       [fetchRoomDetails],
@@ -303,23 +310,39 @@ const RoomModalSheet = forwardRef<RoomModalSheetMethods, RoomModalSheetProps>(
     const accent = isDark ? colors.accentDark : colors.accent;
     const sheetLook = glassSheetChrome(isDark);
     const hasImage = Boolean(room?.image_url) && !imageFailed;
-    const subtitle = room
-      ? [
-          room.title && room.title !== room.room_number ? room.title : null,
-          getRoomType(room.type),
-        ]
-          .filter(Boolean)
-          .join(" · ")
-      : "";
+    const subtitle = room ? roomKindLine(room) : "";
+    const scheduleIsToday =
+      scheduleDay.toDateString() === new Date().toDateString();
 
-    // The room's facts as Settings shows values: label left, value right.
-    const facts = room
-      ? [
-          { label: "Kerros", value: getFloor(room) },
-          { label: "Paikkoja", value: room.seats != null ? String(room.seats) : "–" },
-          { label: "Varaus", value: room.bookable ? "Varattavissa" : "Ei varattavissa" },
-        ]
-      : [];
+    // Already in order: seen now, seen a moment ago, then only by timetable.
+    // Each row says which it is.
+    const friendsHere = useMemo(
+      () =>
+        friends.filter(
+          ({ place }) => place.kind !== "unknown" && !!room && place.roomId === room.id,
+        ),
+      [friends, room],
+    );
+
+    // Whether the room is free and until when, from today's bookings, then
+    // its seats. The first is left out of a room Wilma does not book.
+    const facts = useMemo(() => {
+      if (!room) return [];
+      const lines: { label: string; value: string }[] = [];
+      if (wilmaId !== null && scheduleIsToday && !scheduleLoading && !scheduleError) {
+        const occupancy = roomOccupancy(scheduleEntries, now);
+        const yours =
+          ownLesson?.roomId === room.id &&
+          occupancy.state === "free" &&
+          occupancy.nextStart === ownLesson.start;
+        lines.push({
+          label: occupancyText(occupancy),
+          value: yours ? `Sinulla ${ownLesson.code || ownLesson.title}` : "",
+        });
+      }
+      if (room.seats != null) lines.push({ label: "Paikkoja", value: String(room.seats) });
+      return lines;
+    }, [now, ownLesson, room, scheduleEntries, scheduleError, scheduleIsToday, scheduleLoading, wilmaId]);
 
     return (
       <BottomSheetModal
@@ -342,7 +365,7 @@ const RoomModalSheet = forwardRef<RoomModalSheetMethods, RoomModalSheetProps>(
           <View style={styles.header}>
             <View style={styles.headerText}>
               <Text style={[styles.title, { color: list.label }]} numberOfLines={2}>
-                {room ? room.room_number || room.title || "Tila" : "Tila"}
+                {room ? roomDisplayName(room) : "Tila"}
               </Text>
               {subtitle ? (
                 <Text style={[styles.subtitle, { color: list.secondaryLabel }]}>
@@ -401,25 +424,48 @@ const RoomModalSheet = forwardRef<RoomModalSheetMethods, RoomModalSheetProps>(
             </View>
           ) : room ? (
             <>
-              {/* The frame is always there: a quiet placeholder when the room
-                  has no photo, and underneath a real one while it loads. */}
-              <View style={[styles.photo, { backgroundColor: list.fill }]}>
-                {!hasImage || !imageLoaded ? (
-                  <View style={styles.photoPlaceholder}>
-                    <PlatformSymbol
-                      ios="photo"
-                      android="image"
-                      size={34}
-                      tintColor={list.tertiaryLabel}
-                    />
-                    {!hasImage ? (
-                      <Text style={[styles.photoCaption, { color: list.secondaryLabel }]}>
-                        Ei kuvaa
-                      </Text>
-                    ) : null}
+              {facts.map((fact) => (
+                <View
+                  key={fact.label}
+                  accessible
+                  style={[styles.fact, { borderBottomColor: list.separator }]}
+                >
+                  <Text style={[styles.cellText, styles.flex, { color: list.label }]}>
+                    {fact.label}
+                  </Text>
+                  <Text style={[styles.cellText, { color: list.secondaryLabel }]}>
+                    {fact.value}
+                  </Text>
+                </View>
+              ))}
+
+              {friendsHere.length ? (
+                <>
+                  <SectionHeader color={list.label}>Kavereita täällä</SectionHeader>
+                  <View style={styles.friendsHere}>
+                    {friendsHere.map((friend, index) => (
+                      <React.Fragment key={friend.id}>
+                        {index > 0 ? (
+                          <View
+                            style={[
+                              styles.friendSeparator,
+                              { backgroundColor: list.separator },
+                            ]}
+                          />
+                        ) : null}
+                        <FriendItem
+                          friend={friend}
+                          now={new Date()}
+                          onPress={() => onFriendPress?.(friend.id)}
+                        />
+                      </React.Fragment>
+                    ))}
                   </View>
-                ) : null}
-                {hasImage ? (
+                </>
+              ) : null}
+
+              {hasImage ? (
+                <View style={[styles.photo, { backgroundColor: list.fill }]}>
                   <Image
                     source={{ uri: room.image_url! }}
                     style={[styles.photoImage, !imageLoaded && styles.hidden]}
@@ -430,28 +476,12 @@ const RoomModalSheet = forwardRef<RoomModalSheetMethods, RoomModalSheetProps>(
                       setImageFailed(true);
                     }}
                   />
-                ) : null}
-              </View>
-
-              <View style={[styles.group, { backgroundColor: list.fill }]}>
-                {facts.map((fact, index) => (
-                  <React.Fragment key={fact.label}>
-                    {index > 0 && (
-                      <View style={[styles.separator, { backgroundColor: list.separator }]} />
-                    )}
-                    <View style={styles.factRow}>
-                      <Text style={[styles.cellText, { color: list.label }]}>{fact.label}</Text>
-                      <Text style={[styles.cellText, { color: list.secondaryLabel }]}>
-                        {fact.value}
-                      </Text>
-                    </View>
-                  </React.Fragment>
-                ))}
-              </View>
+                </View>
+              ) : null}
 
               {room.description?.trim() ? (
                 <>
-                  <SectionHeader color={list.secondaryLabel}>Tietoja tilasta</SectionHeader>
+                  <SectionHeader color={list.label}>Tietoja tilasta</SectionHeader>
                   <View style={[styles.group, styles.textCell, { backgroundColor: list.fill }]}>
                     <Text style={[styles.description, { color: list.label }]}>
                       {room.description.trim()}
@@ -462,8 +492,7 @@ const RoomModalSheet = forwardRef<RoomModalSheetMethods, RoomModalSheetProps>(
 
               {wilmaId !== null ? (
                 <DayScheduleSection
-                  title="Päivän lukujärjestys"
-                  caption="Wilman varaukset tälle tilalle"
+                  title={scheduleIsToday ? "Tänään" : "Lukujärjestys"}
                   dayLabel={schoolDayLabel(scheduleDay)}
                   entries={scheduleEntries}
                   loading={scheduleLoading}
@@ -474,7 +503,7 @@ const RoomModalSheet = forwardRef<RoomModalSheetMethods, RoomModalSheetProps>(
                 />
               ) : null}
 
-              <SectionHeader color={list.secondaryLabel}>Varustelu</SectionHeader>
+              <SectionHeader color={list.label}>Varustelu</SectionHeader>
               {equipment.length ? (
                 <View style={[styles.group, { backgroundColor: list.fill }]}>
                   {equipment.map((item, index) => {
@@ -519,11 +548,11 @@ const RoomModalSheet = forwardRef<RoomModalSheetMethods, RoomModalSheetProps>(
   },
 );
 
-/** UIKit's grouped section header: small, uppercase, secondary. */
+/** Bold and in sentence case, as every heading in the map's sheets. */
 function SectionHeader({ children, color }: { children: string; color: string }) {
   return (
     <Text accessibilityRole="header" style={[styles.sectionHeader, { color }]}>
-      {children.toLocaleUpperCase("fi-FI")}
+      {children}
     </Text>
   );
 }
@@ -532,36 +561,32 @@ function SectionHeader({ children, color }: { children: string; color: string })
 // and the map's sheet: no fontFamily anywhere below.
 const styles = StyleSheet.create({
   scrollContent: { paddingHorizontal: 20, paddingTop: 8, paddingBottom: 48 },
-  header: { flexDirection: "row", alignItems: "center", gap: 14, marginBottom: 20 },
+  header: { flexDirection: "row", alignItems: "center", gap: 14, marginBottom: 12 },
   headerText: { flex: 1 },
   // UIKit's title2.
   title: { ...fonts.bold, fontSize: 22 },
   subtitle: { ...fonts.regular, fontSize: 15, marginTop: 2 },
   closeButton: { width: 36, height: 36, alignItems: "center", justifyContent: "center" },
+  fact: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    minHeight: 44,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  // The rows bring their own padding, so they run out to the sheet's edges.
+  friendsHere: { marginHorizontal: -20 },
+  friendSeparator: { height: StyleSheet.hairlineWidth, marginLeft: FRIEND_ROW_SEPARATOR_INSET },
   pressed: { opacity: 0.6 },
   state: { minHeight: 200, alignItems: "center", justifyContent: "center", gap: 8 },
   stateTitle: { ...fonts.semiBold, fontSize: 17, textAlign: "center" },
   stateText: { ...fonts.regular, fontSize: 15, textAlign: "center" },
   retryText: { ...fonts.regular, fontSize: 17, marginTop: 6 },
-  photo: { height: 200, borderRadius: 14, borderCurve: "continuous", overflow: "hidden", marginBottom: 20 },
+  photo: { height: 200, borderRadius: 14, borderCurve: "continuous", overflow: "hidden", marginTop: 20 },
   photoImage: { ...StyleSheet.absoluteFill },
-  photoPlaceholder: {
-    ...StyleSheet.absoluteFill,
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 6,
-  },
-  photoCaption: { ...fonts.regular, fontSize: 13 },
   hidden: { opacity: 0 },
   // An inset grouped section, as in Settings.
   group: { borderRadius: 14, borderCurve: "continuous", overflow: "hidden" },
-  factRow: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    minHeight: 46,
-    paddingHorizontal: 16,
-  },
   cellText: { ...fonts.regular, fontSize: 17 },
   flex: { flex: 1 },
   separator: { height: StyleSheet.hairlineWidth, marginLeft: 16 },
@@ -569,7 +594,7 @@ const styles = StyleSheet.create({
   separatorPastIcon: { marginLeft: 16 + 26 + 12 },
   textCell: { paddingHorizontal: 16, paddingVertical: 12 },
   description: { ...fonts.regular, fontSize: 15, lineHeight: 21 },
-  sectionHeader: { ...fonts.regular, fontSize: 13, marginTop: 28, marginBottom: 6, paddingHorizontal: 16 },
+  sectionHeader: { ...fonts.bold, fontSize: 20, marginTop: 24, marginBottom: 8 },
   equipmentRow: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 46, paddingHorizontal: 16 },
   equipmentIcon: { width: 26 },
   footerText: { ...fonts.regular, fontSize: 13, lineHeight: 18, paddingHorizontal: 16 },

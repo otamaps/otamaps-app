@@ -26,8 +26,8 @@ export type StartServiceResult = StartTrackingResult;
 async function ensureChannel(): Promise<string> {
   return notifee.createChannel({
     id: BLE_BG_CHANNEL_ID,
-    name: "Location Service",
-    description: "OtaMaps background BLE location tracking",
+    name: "Sijainti taustalla",
+    description: "Näkyy, kun OtaMaps etsii sijaintiasi koulussa taustalla.",
     importance: AndroidImportance.LOW,
   });
 }
@@ -58,8 +58,8 @@ export async function startBLEBackgroundService(): Promise<StartServiceResult> {
     const channelId = await ensureChannel();
     await notifee.displayNotification({
       id: BLE_BG_NOTIFICATION_ID,
-      title: "OtaMaps Location Service",
-      body: "Scanning for nearby room beacons",
+      title: "Sijaintisi päivittyy taustalla",
+      body: "Voit lopettaa tämän OtaMapsin asetuksista.",
       android: {
         channelId,
         asForegroundService: true,

@@ -8,6 +8,7 @@ import {
 } from "./bleBeaconCatalog";
 import {
   estimatePosition,
+  normalizeFloor,
   resolveBeaconObservations,
 } from "./blePositionEstimator";
 import { refreshLessonLiveActivityFromCache } from "./lessonLiveActivity";
@@ -161,6 +162,19 @@ export const clearBeaconsCache = async (): Promise<void> => {
   await beaconCatalog.clear();
 };
 
+/** The room each beacon hangs in, from the catalogue on the phone. */
+export const getBeaconRooms = async (
+  beaconIds: string[]
+): Promise<Map<string, string>> => {
+  const catalog = await beaconCatalog.resolve(beaconIds);
+  const rooms = new Map<string, string>();
+  for (const id of beaconIds) {
+    const roomId = catalog.get(id)?.room_id;
+    if (roomId) rooms.set(id, roomId);
+  }
+  return rooms;
+};
+
 export const getBeacons = async ({
   forceRefresh = false,
 }: {
@@ -173,6 +187,12 @@ async function getBeacon(beaconId: string): Promise<Beacon | null> {
   const normalizedId = String(beaconId).trim();
   const catalog = await beaconCatalog.resolve([normalizedId]);
   return catalog.get(normalizedId) ?? null;
+}
+
+/** Whether a beacon can name your room. Not knowing either floor, it may. */
+function isOnFloor(beacon: Beacon, floor: string | null): boolean {
+  const own = normalizeFloor(beacon.floor);
+  return own === null || floor === null || own === floor;
 }
 
 async function getRoomNumber(beacon: Beacon): Promise<string | null> {
@@ -230,15 +250,32 @@ export class BLELocationService {
     return estimatePosition(
       fix.selectedBeaconId,
       fix.observations,
-      beaconCatalog.peek()
+      beaconCatalog.peek(),
+      fix.floor
     );
+  }
+
+  /** The room's number for a position, from the phone where it is known. */
+  static async roomNumberFor(fix: LocationFix): Promise<string | null> {
+    const selected = beaconCatalog.peek().get(fix.selectedBeaconId);
+    if (!selected) return null;
+    return isOnFloor(selected, normalizeFloor(fix.floor))
+      ? getRoomNumber(selected)
+      : fix.room?.number ?? null;
+  }
+
+  static peekBeaconCatalog(): ReadonlyMap<string, Beacon> {
+    return beaconCatalog.peek();
   }
 
   static async prepareBeaconCatalog(): Promise<void> {
     await warmBeaconCatalog();
   }
 
-  static async updateLocationFix(fix: LocationFix): Promise<LocationUpdateResult> {
+  static async updateLocationFix(
+    fix: LocationFix,
+    signal?: AbortSignal
+  ): Promise<LocationUpdateResult> {
     try {
       const session = await getBackgroundSession();
       if (!session) return { success: false, error: "signed_out" };
@@ -253,41 +290,60 @@ export class BLELocationService {
       const estimate = estimatePosition(
         fix.selectedBeaconId,
         fix.observations,
-        catalog
+        catalog,
+        fix.floor
       );
       if (!estimate) {
         return { success: false, error: "location_estimate_unavailable" };
       }
+      // Waited on the session and the catalogue for longer than allowed.
+      if (signal?.aborted) return { success: false, error: "upload_timed_out" };
 
-      const writes: PromiseLike<{ error: { message: string } | null }>[] = [];
+      const floor = estimate.floor;
+      const roomId = isOnFloor(selected, floor) ? selected.room_id : fix.room?.id;
+      // Friends' phones, those with older versions too, name the room after
+      // the strongest beacon in the row. One heard through the ceiling would
+      // put a room of another floor beside the right floor.
+      const beaconsOnFloor = infos.filter(({ id }) => {
+        const beacon = catalog.get(id);
+        return beacon && isOnFloor(beacon, floor);
+      });
+
+      type Write = PromiseLike<{ error: { message: string } | null }>;
+      const limited = (write: Write & { abortSignal: (signal: AbortSignal) => Write }) =>
+        signal ? write.abortSignal(signal) : write;
+      const writes: Write[] = [];
       if (consent.friend_location_enabled) {
         const locationData: LocationData = {
           user_id: session.user.id,
-          floor: selected.floor,
+          floor,
           x: estimate.coordinates[0],
           y: estimate.coordinates[1],
           radius: estimate.radius,
-          beacons: infos,
+          beacons: beaconsOnFloor,
           updated_at: new Date(fix.observedAt).toISOString(),
         };
         writes.push(
-          supabase.from("locations").upsert(locationData, {
-            onConflict: "user_id",
-          })
+          limited(
+            supabase.from("locations").upsert(locationData, {
+              onConflict: "user_id",
+            })
+          )
         );
       }
       if (consent.anonymous_analytics_enabled) {
-        const floorNumber =
-          selected.floor == null ? null : Number(selected.floor);
+        const floorNumber = floor == null ? null : Number(floor);
         writes.push(
-          supabase.from("anonymous_crowd_samples").insert({
-            room_id: selected.room_id ?? null,
-            floor:
-              floorNumber !== null && Number.isFinite(floorNumber)
-                ? floorNumber
-                : null,
-            observed_at: new Date(fix.observedAt).toISOString(),
-          })
+          limited(
+            supabase.from("anonymous_crowd_samples").insert({
+              room_id: roomId ?? null,
+              floor:
+                floorNumber !== null && Number.isFinite(floorNumber)
+                  ? floorNumber
+                  : null,
+              observed_at: new Date(fix.observedAt).toISOString(),
+            })
+          )
         );
       }
       const results = await Promise.all(writes);
@@ -302,7 +358,7 @@ export class BLELocationService {
       // reading up to date without the app open. Throttled inside.
       void refreshWidgetQueueInBackground().catch(() => undefined);
 
-      const currentRoom = await getRoomNumber(selected);
+      const currentRoom = await this.roomNumberFor(fix);
       bleLog("BLE location updated", {
         beaconId: fix.selectedBeaconId,
         observedAt: fix.observedAt,
@@ -314,7 +370,7 @@ export class BLELocationService {
         success: true,
         currentRoom,
         coordinates: estimate.coordinates,
-        floor: selected.floor,
+        floor,
         radius: estimate.radius,
         estimate,
       };

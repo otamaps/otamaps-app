@@ -14,7 +14,7 @@ sources:
     path: lib/getUserHandle.tsx
   - id: me-screen
     type: file
-    path: app/(tabs)/me.tsx
+    path: app/(app)/me/index.tsx
   - id: edit-profile
     type: file
     path: app/(app)/me/edit.tsx
@@ -36,6 +36,8 @@ Session and identity in OtaMaps is a layered architecture. Supabase Auth owns th
 ## Session Authority
 
 `lib/supabase.ts` creates the single Supabase client with the configured or fallback Supabase URL and public client key, configures Supabase Auth to use React Native AsyncStorage, enables `autoRefreshToken` and `persistSession`, and disables URL session detection [@supabase-client]. The same file listens for React Native `AppState` changes and starts Supabase auto-refresh when the app is active while stopping it outside the foreground [@supabase-client].
+
+Supabase deletes the saved login on nearly every refusal of a token renewal, including a 404 or 401 from a server that is only half started. `trackedFetch` in `lib/serverStatus.ts` therefore turns every refused renewal into a failed request, which Supabase tries again later, except a 400 with JSON. That is how the login service says that a login is gone. The rule is `isLoginUndecided` in `lib/offlineCore.ts`, tested by `yarn test:offline`.
 
 `AuthProvider` is a small context wrapper around that session source. On mount, it reads `supabase.auth.getSession()`, stores the session in React state, clears the loading flag, and subscribes to `onAuthStateChange` so descendants see later session changes [@auth-context]. This context is useful for UI state, but it does not replace direct Supabase calls in the rest of the codebase.
 

@@ -12,6 +12,15 @@ sources:
   - id: core
     type: file
     path: lib/bleTrackingCore.ts
+  - id: floor
+    type: file
+    path: lib/bleFloorCore.ts
+  - id: room-prints
+    type: file
+    path: lib/roomPrints.ts
+  - id: friend-sharing
+    type: file
+    path: lib/friendSharing.ts
   - id: types
     type: file
     path: lib/bleTrackingTypes.ts
@@ -75,23 +84,47 @@ Android permission checks are API-specific. `hasBleTrackingPermissions(true)` re
 
 iOS background BLE uses Core Bluetooth state restoration rather than a Notifee foreground service. The shared runtime creates an iOS `BleManager` with `restoreStateIdentifier: "otamaps-ble-central-v1"` and resumes iOS background tracking from the restore callback only when the user has consented and a Supabase session exists [@runtime]. `bleBackgroundTask` calls `initializeIOSStateRestoration()` at module load time on iOS so that restoration-capable manager can exist early enough for a background relaunch [@background-task].
 
-The scan filter is platform-specific inside the runtime. iOS scans with the OtaMaps service UUID, while Android passes `null` for service UUIDs and applies OtaMaps advertisement parsing in JavaScript [@runtime]. The Expo BLE plugin is configured with `isBackgroundEnabled: true` and only the `central` background mode, matching the runtime's Core Bluetooth central role [@app-config].
+## Scan Filter, Mode And Renewal
+
+iOS always scans with the OtaMaps service UUID. Android has two scans, and the runtime swaps them when the app goes in or out of sight [@runtime]:
+
+| Android | Filter | Mode | A beacon is dropped after |
+| --- | --- | --- | --- |
+| App in view | none, parsed in JavaScript | balanced | 15 s |
+| Background location on, app out of view | OtaMaps service UUID | low power | 45 s |
+
+The filter is what keeps a scan alive with the screen off: Android stops one without it, so a phone in a pocket used to hear nothing while its notification said it was looking. The scan in view stays without one, because an earlier version found filtering unreliable on some phones. The filtered scan has not been tried on enough Android models yet.
+
+Android also moves a scan that has run for long aside without an error. The runtime starts it anew every eight minutes. A scan that fails is tried again after 30 seconds, then at doubling intervals up to ten minutes, and at once when the app is opened.
+
+The Expo BLE plugin is configured with `isBackgroundEnabled: true` and only the `central` background mode, matching the runtime's Core Bluetooth central role [@app-config].
 
 ## Selection, Upload, And Retry
 
-Beacon parsing and selection are deterministic and isolated from React. `parseBeaconAdvertisement` accepts advertisements that carry the OtaMaps service UUID or service data, rejects missing or weak RSSI values below `BLE_RSSI_THRESHOLD`, decodes beacon ids from service data or manufacturer data, and rejects empty, `none`, overlong, or control-character payloads [@core] [@types]. `BeaconSelectionEngine` prunes observations after `BLE_BEACON_STALE_MS`, switches immediately when a new beacon is at least 6 dB stronger, and otherwise requires three consecutive readings before switching to a weaker-margin candidate [@core] [@types].
+Beacon parsing and selection are deterministic and isolated from React. `parseBeaconAdvertisement` accepts advertisements that carry the OtaMaps service UUID or service data, rejects missing or weak RSSI values below `BLE_RSSI_THRESHOLD`, decodes beacon ids from service data or manufacturer data, and rejects empty, `none`, overlong, or control-character payloads [@core] [@types]. Signals down to -95 dBm are also kept, for the floor only [@floor] [@runtime].
 
-The runtime now separates local estimate cadence from upload cadence. Every five-second runtime tick prunes stale observations, reselects the anchor, builds a `LocationFix`, estimates local coordinates from the currently cached catalog, and updates the snapshot before deciding whether to upload [@runtime] [@location-service] [@estimator]. Uploads happen on the first valid fix, selected-beacon change, after the two-minute `BLE_HEARTBEAT_MS` interval, or when the estimated coordinate has moved at least eight metres and at least 30 seconds have passed since the last successful upload [@core] [@types] [@runtime].
+`BeaconSelectionEngine` first picks the floor, then the beacon on it [@core]:
 
-`BLELocationService.updateLocationFix` refreshes a near-expiry Supabase session before upload, resolves all observed beacon ids through a shared `BeaconCatalogCache`, estimates position from the selected anchor and neighboring observations, and then chooses writes from the saved privacy purposes [@location-service] [@catalog-cache] [@estimator] [@user-preferences]. Friend-location consent upserts the identified live `locations` row on `user_id` with blended `x` and `y` coordinates, anchor-derived floor, radius, and contributing beacon metadata; anonymous-analytics consent inserts a coarse `anonymous_crowd_samples` row without user id, exact coordinates, class, or beacon ids [@location-service]. The older `uploadLocation`, history, room, and cleanup helpers still target `user_locations` and related views, but the active tracking runtime uses `updateLocationFix` and the consent-gated live/crowd write path [@location-service].
+- **Floor.** Each floor is scored by its three best-heard beacons together, and one that is missing counts as unheard. When rooms have been recorded (`RoomPrint`), the phone's signals are compared with them first, and the count decides only when no floor's best room is clearly the likest [@floor]. Another floor has to lead for eight seconds.
+- **Beacon.** The strongest on the chosen floor. Another takes over once it has been 3 dB stronger and then stayed ahead for ten seconds. When none on the floor is near enough, one from another floor gives the position, and the floor stays the chosen one.
+- **At first.** For three seconds after the first signal both follow the strongest at once, and nothing is uploaded.
+- **iOS in the background** decides at once, with the older rule of 6 dB or three readings, as iOS wakes the app only for seconds.
 
-Offline and failed uploads are latest-only. The runtime stores one pending fix under `ble_pending_location_fix_v1`, coalesces queued and pending fixes by `observedAt`, retries after connectivity returns or a short failure backoff expires, and records sanitized diagnostics such as last upload attempt, last success, pending upload state, and last error [@runtime]. The BLE diagnostics route reads the same runtime snapshot and permission snapshot, so debug screens show the actual runtime state instead of creating their own scanner [@debug-screen] [@scanner].
+A beacon that is not in the catalogue is passed over while a known one is heard. Alone it is still selected, which is what makes the catalogue look it up.
+
+Rooms are recorded in Minä, under Hallinta, on the page "Huoneiden mittaus" (`app/(app)/me/admin/room-prints.tsx`). A recording is kept on that phone and used at once. The share button gives the text for `lib/roomPrints.json`, which ships with the app and is empty until then [@room-prints].
+
+The runtime now separates local estimate cadence from upload cadence. It ticks every five seconds while a beacon is heard, and not at all otherwise. Every tick prunes stale observations, reselects the anchor, builds a `LocationFix`, estimates local coordinates from the currently cached catalog, and updates the snapshot before deciding whether to upload [@runtime] [@location-service] [@estimator]. Uploads happen on the first valid fix, when the beacon or the floor is another than the one last sent (at most every 20 seconds, except in the iOS background), after the two-minute `BLE_HEARTBEAT_MS` interval, or when the estimated coordinate has moved at least eight metres and at least 30 seconds have passed since the last successful upload [@core] [@types] [@runtime].
+
+`BLELocationService.updateLocationFix` refreshes a near-expiry Supabase session before upload, resolves all observed beacon ids through a shared `BeaconCatalogCache`, estimates position from the selected anchor and neighboring observations, and then chooses writes from the saved privacy purposes [@location-service] [@catalog-cache] [@estimator] [@user-preferences]. Friend-location consent upserts the identified live `locations` row on `user_id` with blended `x` and `y` coordinates, the chosen floor, radius, and the beacons heard on that floor, because friends' phones name the room after the strongest beacon in the row; anonymous-analytics consent inserts a coarse `anonymous_crowd_samples` row without user id, exact coordinates, class, or beacon ids [@location-service]. The older `uploadLocation`, history, room, and cleanup helpers still target `user_locations` and related views, but the active tracking runtime uses `updateLocationFix` and the consent-gated live/crowd write path [@location-service].
+
+Offline and failed uploads are latest-only, and an upload is given up after 30 seconds, as React Native on Android sets no limit of its own. The runtime stores one pending fix under `ble_pending_location_fix_v1`, coalesces queued and pending fixes by `observedAt`, retries after connectivity returns or a short failure backoff expires, and records sanitized diagnostics such as last upload attempt, last success, pending upload state, and last error [@runtime]. The BLE diagnostics route reads the same runtime snapshot and permission snapshot, so debug screens show the actual runtime state instead of creating their own scanner [@debug-screen] [@scanner].
 
 ## Consent And Storage Boundaries
 
-Background tracking consent is explicit and versioned. `BLE_BACKGROUND_CONSENT_KEY` is `ble_background_consent_v1`; `getBackgroundTrackingConsent()` hydrates it, `setBackgroundTrackingConsent()` writes `"true"` or `"false"`, and `startTrackingRuntime` blocks background modes with `consent_required` when it is absent or false [@runtime]. Settings initialize their background switch to false before reading `isBLEBackgroundEnabled()`, and the manager clears consent when background tracking is stopped or the user signs out [@background-manager].
+Background tracking consent is explicit and versioned. `BLE_BACKGROUND_CONSENT_KEY` is `ble_background_consent_v1`; `getBackgroundTrackingConsent()` hydrates it, `setBackgroundTrackingConsent()` writes `"true"` or `"false"`, and `startTrackingRuntime` blocks background modes with `consent_required` when it is absent or false [@runtime]. `turnOnBackgroundLocation()` is the one way to turn it on after onboarding: it saves the account's consent, starts the scan, and undoes both when either fails. Settings use it, and so does the question asked after accepting a friend and from a row on the map and the Kaverit tab. The question goes only to someone who shares their place, and only until they have answered [@friend-sharing]. Settings initialize their background switch to false before reading `isBLEBackgroundEnabled()`, and the manager clears consent when background tracking is stopped or the user signs out [@background-manager].
 
-The runtime also persists `ble_tracking_snapshot_v1` for diagnostics and latest displayed state, while the location service persists the beacon catalog under `ble_beacon_catalog_v2` with a one-day timestamp [@runtime] [@location-service]. Snapshot persistence, hydration, device-scan callback, foreground-service, iOS restoration, and non-routine upload failures are reported through the shared [mobile observability](../runtime/mobile-observability) helpers without changing the runtime's local retry and diagnostic state [@runtime] [@background-task] [@sentry-runtime]. `BeaconCatalogCache` is single-flight for full refreshes and missing-id fetches, so multiple runtime callers can share one catalog refresh instead of issuing duplicate Supabase reads [@catalog-cache]. The exact cache keys are cataloged in [client caches](../../reference/storage/client-caches).
+The runtime also persists `ble_tracking_snapshot_v1` for diagnostics and latest displayed state, at once when the place changes and otherwise at most once a minute. The snapshot keeps its last position for good and is stamped anew on every tick, so its own time says nothing about the position's age: `diagnostics.lastEstimateAt` does, and the map draws a position only while `isPositionCurrent()` accepts that time, which is five minutes [@core] [@scanner]. The location service persists the beacon catalog under `ble_beacon_catalog_v2` with a one-day timestamp [@runtime] [@location-service]. Snapshot persistence, hydration, device-scan callback, foreground-service, iOS restoration, and non-routine upload failures are reported through the shared [mobile observability](../runtime/mobile-observability) helpers without changing the runtime's local retry and diagnostic state [@runtime] [@background-task] [@sentry-runtime]. `BeaconCatalogCache` is single-flight for full refreshes and missing-id fetches, so multiple runtime callers can share one catalog refresh instead of issuing duplicate Supabase reads [@catalog-cache]. The exact cache keys are cataloged in [client caches](../../reference/storage/client-caches).
 
 ## Operational Constraints
 

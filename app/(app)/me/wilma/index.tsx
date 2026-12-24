@@ -58,12 +58,12 @@ export default function WilmaSettings() {
       .finally(() => setLoading(false));
   }, []);
 
-  const connect = async () => {
+  const connect = async (checkName = true) => {
     if (!username.trim() || !password) return;
     const wasConnected = connected;
     setConnecting(true);
     try {
-      await connectWilmaAccount(username, password);
+      await connectWilmaAccount(username, password, checkName);
       await loadStatus();
       setUsername("");
       setPassword("");
@@ -72,7 +72,14 @@ export default function WilmaSettings() {
         "Wilma-tiedot ja istunto ovat nyt käytettävissä OtaMapsissa.",
       );
     } catch (error) {
-      Alert.alert("Wilma-tiliä ei voitu yhdistää", message(error));
+      if (errorCode(error) === "WILMA_NAME_DIFFERS") {
+        Alert.alert("Onko tämä sinun tilisi?", message(error), [
+          { text: "Peruuta", style: "cancel" },
+          { text: "Yhdistä", onPress: () => void connect(false) },
+        ]);
+      } else {
+        Alert.alert("Wilma-tiliä ei voitu yhdistää", message(error));
+      }
     } finally {
       setConnecting(false);
     }
@@ -189,8 +196,12 @@ export default function WilmaSettings() {
   );
 }
 
+function errorCode(error: unknown): string | undefined {
+  return (error as Error & { code?: string })?.code;
+}
+
 function message(error: unknown): string {
-  const code = (error as Error & { code?: string })?.code;
+  const code = errorCode(error);
   if (code === "WILMA_AUTH_FAILED")
     return "Wilma-käyttäjätunnus tai salasana on väärä.";
   if (code === "WILMA_IDENTITY_CONFLICT") {

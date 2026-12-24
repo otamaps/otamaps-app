@@ -7,9 +7,9 @@ import { AppText, useTheme } from "@/components/ui";
 import { colors } from "@/constants/theme";
 import { formatClassLabel } from "@/lib/classLabel";
 import { getReadableLabelColor } from "@/lib/color";
-import { friendLocationSentence } from "@/lib/friendPresentation";
-import type { Friend } from "@/lib/friendsHandler";
-import { fetchFriendWeek, type FriendWeek } from "@/lib/friendTimetable";
+import { friendPlaceDetails } from "@/lib/friendPresenceCore";
+import type { PlacedFriend } from "@/lib/friendsHandler";
+import { colourFriendWeek, fetchFriendWeek, type FriendWeek } from "@/lib/friendTimetable";
 import { reportHandledError } from "@/lib/sentry";
 import { pageDays, visibleDays } from "@/lib/wilma/dayAgendaCore";
 import {
@@ -31,11 +31,12 @@ import {
   useColorScheme,
   View,
 } from "react-native";
-import { formatLastSeen } from "../friendItem";
 
 type Props = {
-  friend: Friend | null;
+  friend: PlacedFriend | null;
   onClose: () => void;
+  /** Takes the map to them. Absent where the map is already behind the sheet. */
+  onShowOnMap?: (friendId: string) => void;
   onRemove: (friendId: string) => Promise<void>;
   onBlock: (friendId: string) => Promise<void>;
   onReport: (friendId: string, reason: string) => Promise<void>;
@@ -60,6 +61,7 @@ function mondayISO(iso: string): string | null {
 export default function FriendProfileSheetContent({
   friend,
   onClose,
+  onShowOnMap,
   onRemove,
   onBlock,
   onReport,
@@ -82,6 +84,17 @@ export default function FriendProfileSheetContent({
   const [clock, setClock] = useState(nowClock);
   const todayISO = formatLocalISO(new Date());
   const friendId = friend?.id;
+  // Everything about a week is kept under the friend as well as its Monday.
+  // The sheet stays mounted from one friend to the next, and an answer for
+  // the one before can arrive last: under the Monday alone it became this
+  // friend's lessons.
+  const weekKey = useCallback(
+    (iso: string) => {
+      const monday = mondayISO(iso);
+      return friendId && monday ? `${friendId}:${monday}` : null;
+    },
+    [friendId],
+  );
 
   useEffect(() => {
     const id = setInterval(() => setClock(nowClock()), 30_000);
@@ -100,19 +113,24 @@ export default function FriendProfileSheetContent({
 
   const ensureWeek = useCallback(
     (iso: string) => {
-      const key = mondayISO(iso);
+      const key = weekKey(iso);
       if (!friendId || !key || weeks[key] || inFlight.has(key)) return;
       inFlight.add(key);
       setFailedWeeks((current) => current.filter((week) => week !== key));
-      fetchFriendWeek(friendId, getMondayOfWeek(0, parseLocalISO(key) ?? new Date()))
-        .then((week) => setWeeks((current) => ({ ...current, [key]: week })))
+      const monday = getMondayOfWeek(0, parseLocalISO(iso) ?? new Date());
+      fetchFriendWeek(friendId, monday)
+        .then(async (week) => {
+          setWeeks((current) => ({ ...current, [key]: week }));
+          const coloured = await colourFriendWeek(week, monday);
+          setWeeks((current) => ({ ...current, [key]: coloured }));
+        })
         .catch((error) => {
           reportHandledError(error, { area: "friends", operation: "load_friend_week" });
           setFailedWeeks((current) => [...current, key]);
         })
         .finally(() => inFlight.delete(key));
     },
-    [friendId, weeks, inFlight],
+    [friendId, weekKey, weeks, inFlight],
   );
 
   // The three days on screen, and the days either side, so a column
@@ -126,17 +144,17 @@ export default function FriendProfileSheetContent({
 
   const dayFor = useCallback(
     (iso: string) => {
-      const key = mondayISO(iso);
+      const key = weekKey(iso);
       return key ? weeks[key]?.days.find((day) => day.iso === iso) : undefined;
     },
-    [weeks],
+    [weekKey, weeks],
   );
 
-  const visibleWeeks = [...new Set(visible.map(mondayISO))];
+  const visibleWeeks = [...new Set(visible.map(weekKey))];
   const showsStale = visibleWeeks.some((key) => key && weeks[key]?.stale);
   const failed = visibleWeeks.some((key) => key && failedWeeks.includes(key));
   const retry = () => {
-    for (const key of visibleWeeks) if (key) ensureWeek(key);
+    for (const iso of visible) ensureWeek(iso);
   };
 
   if (!friend) {
@@ -192,10 +210,18 @@ export default function FriendProfileSheetContent({
     }
   };
 
-  const locationText = friendLocationSentence(friend.user_friendly_location);
-  const lastSeenText = formatLastSeen(friend.lastSeen ?? undefined);
-
-  const hasLocation = locationText !== "Ei sijaintia vielä";
+  const { title: locationText, detail: locationDetail } = friendPlaceDetails(
+    friend.place,
+    new Date(),
+  );
+  const locationIcon =
+    friend.place.kind === "lesson"
+      ? ({ ios: "calendar", android: "calendar_today" } as const)
+      : friend.place.kind === "unknown"
+        ? ({ ios: "location.slash", android: "location_disabled" } as const)
+        : ({ ios: "location.fill", android: "near_me" } as const);
+  // Nowhere to go to for someone whose place is not known.
+  const canShowOnMap = !!onShowOnMap && friend.place.kind !== "unknown" && friend.place.floor !== null;
   const avatarColor = friend.color || "#3478F5";
 
   // The three ways out of a friendship, as the destructive section that
@@ -272,30 +298,43 @@ export default function FriendProfileSheetContent({
         </Pressable>
       </View>
 
-      <View
-        style={[
+      <Pressable
+        disabled={!canShowOnMap}
+        onPress={() => onShowOnMap?.(friend.id)}
+        accessibilityRole={canShowOnMap ? "button" : "text"}
+        accessibilityHint={canShowOnMap ? "Näyttää kaverin kartalla" : undefined}
+        style={({ pressed }) => [
           styles.group,
           styles.locationCell,
-          { backgroundColor: list.fill },
+          { backgroundColor: pressed ? list.highlight : list.fill },
         ]}
       >
         <PlatformSymbol
-          ios={hasLocation ? "location.fill" : "location.slash"}
-          android={hasLocation ? "near_me" : "location_disabled"}
+          ios={locationIcon.ios}
+          android={locationIcon.android}
           size={18}
-          tintColor={hasLocation ? accent : list.secondaryLabel}
+          tintColor={friend.place.kind === "live" ? accent : list.secondaryLabel}
         />
         <View style={styles.locationText}>
           <Text style={[styles.cellTitle, { color: list.label }]}>
             {locationText}
           </Text>
-          {!!lastSeenText && (
+          {!!locationDetail && (
             <Text style={[styles.cellSubtitle, { color: list.secondaryLabel }]}>
-              Päivitetty {lastSeenText.toLowerCase()}
+              {locationDetail}
             </Text>
           )}
         </View>
-      </View>
+        {canShowOnMap && (
+          <PlatformSymbol
+            ios="chevron.right"
+            android="chevron_right"
+            size={13}
+            weight="semibold"
+            tintColor={list.tertiaryLabel}
+          />
+        )}
+      </Pressable>
 
       <View style={styles.scheduleHeading}>
         <AppText variant="sectionTitle">Lukujärjestys</AppText>

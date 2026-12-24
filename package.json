@@ -10,7 +10,7 @@
     "ios": "expo run:ios",
     "web": "expo start --web",
     "lint": "expo lint",
-    "test:ble": "tsc lib/bleTrackingCore.ts lib/bleTrackingTypes.ts lib/blePositionEstimator.ts lib/bleBeaconCatalog.ts --ignoreConfig --outDir .expo/ble-test-build --module node16 --moduleResolution node16 --target es2020 --esModuleInterop --skipLibCheck && node --test tests/bleTrackingCore.test.cjs tests/bleConfig.test.mjs",
+    "test:ble": "tsc lib/bleTrackingCore.ts lib/bleTrackingTypes.ts lib/blePositionEstimator.ts lib/bleBeaconCatalog.ts lib/bleFloorCore.ts --ignoreConfig --outDir .expo/ble-test-build --module node16 --moduleResolution node16 --target es2020 --esModuleInterop --skipLibCheck && node --test tests/bleTrackingCore.test.cjs tests/bleFloorCore.test.cjs tests/bleConfig.test.mjs",
     "test:queue": "tsc lib/queueFormattingCore.ts --ignoreConfig --outDir .expo/queue-test-build --module node16 --moduleResolution node16 --target es2020 --esModuleInterop --skipLibCheck && node --test tests/queueFormatting.test.cjs",
     "test:lunch-shifts": "tsc lib/lunchShiftCore.ts --ignoreConfig --outDir .expo/lunch-shift-test-build --module node16 --moduleResolution node16 --target es2020 --esModuleInterop --skipLibCheck && node --test tests/lunchShift.test.cjs",
     "test:shared-schedule": "tsc lib/sharedScheduleCore.ts --ignoreConfig --outDir .expo/shared-schedule-test-build --module node16 --moduleResolution node16 --target es2020 --esModuleInterop --skipLibCheck && node --test tests/sharedSchedule.test.cjs",
@@ -19,6 +19,13 @@
     "test:widget-data": "tsc lib/widgetDataCore.ts --ignoreConfig --outDir .expo/widget-data-test-build --module node16 --moduleResolution node16 --target es2020 --esModuleInterop --skipLibCheck && node --test tests/widgetData.test.cjs",
     "test:day-agenda": "tsc lib/wilma/dayAgendaCore.ts --ignoreConfig --outDir .expo/day-agenda-test-build --module node16 --moduleResolution node16 --target es2020 --esModuleInterop --skipLibCheck && node --test tests/dayAgenda.test.cjs",
     "test:message-status": "tsc lib/wilma/messageStatusCore.ts --ignoreConfig --outDir .expo/message-status-test-build --module node16 --moduleResolution node16 --target es2020 --esModuleInterop --skipLibCheck && node --test tests/messageStatus.test.cjs",
+    "test:map-room-style": "tsc lib/mapRoomStyleCore.ts --ignoreConfig --outDir .expo/map-room-style-test-build --module node16 --moduleResolution node16 --target es2020 --esModuleInterop --skipLibCheck && node --test tests/mapRoomStyle.test.cjs",
+    "test:map-shape": "tsc lib/mapShapeCore.ts --ignoreConfig --outDir .expo/map-shape-test-build --module node16 --moduleResolution node16 --target es2020 --esModuleInterop --skipLibCheck && node --test tests/mapShape.test.cjs",
+    "test:map-sheet": "tsc lib/mapSheetCore.ts --ignoreConfig --outDir .expo/map-sheet-test-build --module node16 --moduleResolution node16 --target es2020 --esModuleInterop --skipLibCheck && node --test tests/mapSheet.test.cjs",
+    "test:friend-presence": "tsc lib/friendPresenceCore.ts --ignoreConfig --outDir .expo/friend-presence-test-build --module node16 --moduleResolution node16 --target es2020 --esModuleInterop --skipLibCheck && node --test tests/friendPresence.test.cjs",
+    "test:today-card": "tsc lib/todayCardCore.ts --ignoreConfig --outDir .expo/today-card-test-build --module node16 --moduleResolution node16 --target es2020 --esModuleInterop --skipLibCheck && node --test tests/todayCard.test.cjs",
+    "test:consent": "tsc lib/consentCore.ts --ignoreConfig --outDir .expo/consent-test-build --module node16 --moduleResolution node16 --target es2020 --esModuleInterop --skipLibCheck && node --test tests/consent.test.cjs",
+    "test:offline": "tsc lib/offlineCore.ts --ignoreConfig --outDir .expo/offline-test-build --module node16 --moduleResolution node16 --target es2020 --esModuleInterop --skipLibCheck && node --test tests/offline.test.cjs",
     "test:wilma-errors": "tsc lib/wilma/wilmaErrorText.ts lib/networkErrors.ts --ignoreConfig --outDir .expo/wilma-error-text-test-build --module node16 --moduleResolution node16 --target es2022 --esModuleInterop --skipLibCheck && node --test tests/wilmaErrorText.test.cjs"
   },
   "dependencies": {

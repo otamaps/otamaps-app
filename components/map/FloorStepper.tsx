@@ -18,6 +18,9 @@ type Props = {
   onChange: (floor: number) => void;
   min: number;
   max: number;
+  /** Friends to be found on a higher or a lower floor: a dot on that arrow. */
+  friendsAbove?: boolean;
+  friendsBelow?: boolean;
   /** Hides it the glass-safe way; see `GlassSurface`. */
   visible?: boolean;
 };
@@ -49,6 +52,8 @@ export function FloorStepper({
   onChange,
   min,
   max,
+  friendsAbove = false,
+  friendsBelow = false,
   visible = true,
 }: Props) {
   const theme = useTheme();
@@ -101,7 +106,8 @@ export function FloorStepper({
           <StepButton
             ios="chevron.up"
             android="keyboard_arrow_up"
-            label="Kerros ylös"
+            label={friendsAbove ? "Kerros ylös, kavereita ylempänä" : "Kerros ylös"}
+            dot={friendsAbove ? "top" : undefined}
             disabled={atTop}
             onPress={() => onChange(value + 1)}
           />
@@ -135,7 +141,8 @@ export function FloorStepper({
           <StepButton
             ios="chevron.down"
             android="keyboard_arrow_down"
-            label="Kerros alas"
+            label={friendsBelow ? "Kerros alas, kavereita alempana" : "Kerros alas"}
+            dot={friendsBelow ? "bottom" : undefined}
             disabled={atBottom}
             onPress={() => onChange(value - 1)}
           />
@@ -149,12 +156,14 @@ function StepButton({
   ios,
   android,
   label,
+  dot,
   disabled,
   onPress,
 }: {
   ios: ComponentProps<typeof PlatformSymbol>["ios"];
   android: ComponentProps<typeof PlatformSymbol>["android"];
   label: string;
+  dot?: "top" | "bottom";
   disabled: boolean;
   onPress: () => void;
 }) {
@@ -176,6 +185,15 @@ function StepButton({
         weight="semibold"
         tintColor={disabled ? theme.textFaint : theme.textSecondary}
       />
+      {dot ? (
+        <View
+          style={[
+            styles.dot,
+            dot === "top" ? styles.dotTop : styles.dotBottom,
+            { backgroundColor: theme.accent },
+          ]}
+        />
+      ) : null}
     </Pressable>
   );
 }
@@ -190,6 +208,9 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   pressed: { opacity: 0.4 },
+  dot: { position: "absolute", right: 9, width: 7, height: 7, borderRadius: 3.5 },
+  dotTop: { top: 8 },
+  dotBottom: { bottom: 8 },
   // Clips the strip to one number; the rest slide past out of sight.
   window: { height: ROW, width: "100%", overflow: "hidden" },
   cell: { height: ROW, alignItems: "center", justifyContent: "center" },

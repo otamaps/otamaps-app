@@ -36,9 +36,40 @@ export function isWilmaSessionExpired(error: unknown): boolean {
  */
 export function wilmaErrorText(error: unknown, fallback: string): string | null {
   if (isWilmaSessionExpired(error)) return null;
+  return isConnectionFailure(error) ? WILMA_NETWORK_ERROR_TEXT : fallback;
+}
+
+function isConnectionFailure(error: unknown): boolean {
   const message = error instanceof Error ? error.message : typeof error === "string" ? error : "";
-  if (isTransientNetworkError(error) || (message !== "" && isNetworkError(message))) {
-    return WILMA_NETWORK_ERROR_TEXT;
+  return isTransientNetworkError(error) || (message !== "" && isNetworkError(message));
+}
+
+/**
+ * What to say when a message could not be sent. Without an answer nobody
+ * knows whether it went — Wilma may only have been slow — and "failed, try
+ * again" would have the student send the teacher a second copy. So that case
+ * says so, and every case says where to look first: not every lost connection
+ * is recognised as one, and the server can lose Wilma's answer as well.
+ */
+export function wilmaSendFailure(error: unknown): { title: string; message: string } {
+  if (isWilmaSessionExpired(error)) {
+    // Said on the page the student is on, so the text typed so far is not
+    // lost on the way to the login form.
+    return {
+      title: "Lähetys epäonnistui",
+      message: "Wilma-istunto on vanhentunut. Kirjaudu uudelleen Tänään-välilehdellä.",
+    };
   }
-  return fallback;
+  if (isConnectionFailure(error)) {
+    return {
+      title: "Lähetystä ei voitu vahvistaa",
+      message:
+        "Yhteys Wilmaan ei toiminut. Viesti on silti voinut lähteä, joten katso Wilman Lähetetyt-kansiosta ennen kuin lähetät sen uudelleen.",
+    };
+  }
+  return {
+    title: "Lähetys epäonnistui",
+    message:
+      "Tarkista Wilman Lähetetyt-kansiosta, ettei viesti lähtenyt, ja yritä sitten uudelleen.",
+  };
 }

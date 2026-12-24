@@ -1,21 +1,26 @@
 import { generateCode } from "@/components/functions/codeGen";
 import {
+  isBLEBackgroundEnabled,
   setBLEBackgroundEnabled,
   stopBLEBackgroundService,
 } from "@/lib/bleBackgroundManager";
 import { requestBleTrackingPermissions } from "@/lib/blePermissions";
+import { setBackgroundLocationAnswered } from "@/lib/friendSharing";
 import {
   startForegroundTracking,
   stopAllTracking,
 } from "@/lib/bleTrackingRuntime";
 import { supabase } from "@/lib/supabase";
+import { shareWeeksAheadSoon } from "@/lib/scheduleAhead";
 import {
   clearSharedWeeklySchedules,
   syncSharedWeeklySchedule,
 } from "@/lib/sharedSchedule";
 import {
+  getScheduleAhead,
   getUserPreferences,
   saveOnboardingChoices,
+  setScheduleAhead,
   updateConsentChoices,
 } from "@/lib/userPreferences";
 import { fetchSchedule } from "@/lib/wilma/graphqlClient";
@@ -27,7 +32,6 @@ import {
   ActivityIndicator,
   Alert,
   Pressable,
-  SafeAreaView,
   ScrollView,
   StyleSheet,
   Switch,
@@ -36,6 +40,9 @@ import {
   useColorScheme,
   View,
 } from "react-native";
+// Not React Native's own, which is a plain View on Android: the progress bar
+// lay under the clock there, and "Jatka" under the navigation buttons.
+import { SafeAreaView } from "react-native-safe-area-context";
 import { fonts } from "@/constants/typography";
 
 const COLORS = [
@@ -51,6 +58,7 @@ const COLORS = [
 ];
 
 const STEPS = ["Profiili", "Tietosuoja", "Sisäpaikannus", "Taustakäyttö", "Ilmoitukset"];
+const BACKGROUND_STEP = 3;
 
 type PermissionState = "idle" | "loading" | "granted" | "denied";
 
@@ -131,8 +139,12 @@ export default function PermissionsScreen() {
   const [color, setColor] = useState("#2b7fff");
   const [friendLocation, setFriendLocation] = useState(false);
   const [shareSchedule, setShareSchedule] = useState(false);
+  // `null` where the server cannot keep the answer yet, and it is not asked.
+  const [shareAhead, setShareAhead] = useState<boolean | null>(null);
   const [anonymousAnalytics, setAnonymousAnalytics] = useState(false);
-  const [backgroundTracking, setBackgroundTracking] = useState(false);
+  // `null` until it is answered. It was a switch that began as off, and people
+  // went past it without noticing that they had chosen anything.
+  const [backgroundTracking, setBackgroundTracking] = useState<boolean | null>(null);
   const [notifications, setNotifications] = useState(false);
   const [indoorPermission, setIndoorPermission] =
     useState<PermissionState>("idle");
@@ -143,9 +155,10 @@ export default function PermissionsScreen() {
     let cancelled = false;
     const load = async () => {
       try {
-        const [preferences, sessionResult] = await Promise.all([
+        const [preferences, sessionResult, ahead] = await Promise.all([
           getUserPreferences({ forceRefresh: true }),
           supabase.auth.getSession(),
+          getScheduleAhead().catch(() => "unsupported" as const),
         ]);
         const user = sessionResult.data.session?.user;
         if (!user) throw new Error("Käyttäjä ei ole kirjautunut sisään.");
@@ -167,8 +180,9 @@ export default function PermissionsScreen() {
         setColor(data?.color || user.user_metadata?.color || "#2b7fff");
         setFriendLocation(preferences.friend_location_enabled);
         setShareSchedule(preferences.schedule_sharing_enabled);
+        setShareAhead(ahead === "unsupported" ? null : ahead === "yes");
         setAnonymousAnalytics(preferences.anonymous_analytics_enabled);
-        setBackgroundTracking(preferences.background_tracking_enabled);
+        if (preferences.background_tracking_enabled) setBackgroundTracking(true);
       } catch (error) {
         Alert.alert(
           "Onboardingia ei voitu avata",
@@ -254,7 +268,7 @@ export default function PermissionsScreen() {
         schedule_sharing_enabled: shareSchedule,
         anonymous_analytics_enabled: anonymousAnalytics,
         background_tracking_enabled:
-          trackingPurposeEnabled && backgroundTracking,
+          trackingPurposeEnabled && backgroundTracking === true,
       });
 
       const {
@@ -266,6 +280,10 @@ export default function PermissionsScreen() {
       if (!shareSchedule) {
         await clearSharedWeeklySchedules();
       } else {
+        if (shareAhead !== null) {
+          await setScheduleAhead(shareAhead);
+          if (shareAhead) shareWeeksAheadSoon();
+        }
         try {
           const schedule = await fetchSchedule(undefined, { forceRefresh: true });
           await syncSharedWeeklySchedule(schedule.schedule);
@@ -273,27 +291,43 @@ export default function PermissionsScreen() {
           console.warn("Shared schedule onboarding sync failed", syncError);
           Alert.alert(
             "Lukujärjestys jaetaan myöhemmin",
-            "Jakaminen on päällä. Lukujärjestys synkronoidaan seuraavan kerran, kun avaat Wilma-välilehden."
+            "Jakaminen on päällä. Lukujärjestys synkronoidaan seuraavan kerran, kun avaat Tänään-välilehden."
           );
         }
       }
 
+      // Only what was answered about friends: with nothing but the crowd
+      // estimates on, the question about friends has not come up yet.
+      let backgroundAnswered = friendLocation && backgroundTracking !== null;
       if (!trackingPurposeEnabled) {
         await stopBLEBackgroundService();
         await stopAllTracking(true);
       } else if (backgroundTracking) {
         const result = await setBLEBackgroundEnabled(true);
         if (!result?.success) {
+          // Stopped as well as unsaved: with Bluetooth off the scan stays
+          // armed, and would start by itself later on.
+          await setBLEBackgroundEnabled(false);
           await updateConsentChoices({
             background_tracking_enabled: false,
           });
+          backgroundAnswered = false;
           Alert.alert(
             "Taustapaikannus jäi pois päältä",
             "Voit antaa tarvittavat oikeudet myöhemmin asetuksista."
           );
         }
+      } else if (await isBLEBackgroundEnabled()) {
+        // On from an earlier round and now declined. Starting the foreground
+        // scan leaves a running background one as it is, so it has to be
+        // stopped by name; this starts the foreground one after.
+        await setBLEBackgroundEnabled(false);
       } else if (indoorPermission === "granted") {
         await startForegroundTracking();
+      }
+
+      if (backgroundAnswered) {
+        await setBackgroundLocationAnswered().catch(() => undefined);
       }
 
       if (notifications) {
@@ -419,6 +453,15 @@ export default function PermissionsScreen() {
             onValueChange={setShareSchedule}
             theme={theme}
           />
+          {shareSchedule && shareAhead !== null ? (
+            <ChoiceRow
+              title="Myös tulevat viikot"
+              description="Jaa lisäksi kolmen seuraavan viikon oppitunnit samoille kavereille."
+              value={shareAhead}
+              onValueChange={setShareAhead}
+              theme={theme}
+            />
+          ) : null}
           <ChoiceRow
             title="Anonyymit ruuhka-arviot"
             description="Lähettää vain karkean tila- ja aikatiedon esimerkiksi ruokalan jonon arviointiin. Käyttäjätunnusta, luokkaa tai tarkkaa sijaintia ei tallenneta."
@@ -467,26 +510,46 @@ export default function PermissionsScreen() {
       );
     }
 
-    if (step === 3) {
+    if (step === BACKGROUND_STEP) {
+      const answer = (yes: boolean) => {
+        setBackgroundTracking(yes);
+        setStep(BACKGROUND_STEP + 1);
+      };
       return (
         <>
           <Ionicons name="location-outline" size={54} color="#3478F5" />
-          <Text style={[styles.title, { color: theme.text }]}>Sallitaanko taustapaikannus?</Text>
-          <Text style={[styles.description, { color: theme.secondaryText }]}>
-            Kun tämä on käytössä, OtaMaps voi tunnistaa läheisiä majakoita myös silloin, kun sovellus ei ole näkyvissä. Android näyttää tästä pysyvän ilmoituksen.
+          <Text style={[styles.title, { color: theme.text }]}>
+            {friendLocation
+              ? "Päivitetäänkö sijaintisi myös taustalla?"
+              : "Sallitaanko taustapaikannus?"}
           </Text>
-          <ChoiceRow
-            title="Taustapaikannus"
-            description={
-              trackingPurposeEnabled
-                ? "Käytä vain edellisessä vaiheessa valitsemiisi tarkoituksiin."
-                : "Valitse ensin vähintään yksi sijaintia käyttävä ominaisuus."
-            }
-            value={trackingPurposeEnabled && backgroundTracking}
-            onValueChange={setBackgroundTracking}
-            disabled={!trackingPurposeEnabled}
-            theme={theme}
-          />
+          <Text style={[styles.description, { color: theme.secondaryText }]}>
+            {friendLocation
+              ? "Kaverit näkevät sijaintisi, vaikka puhelin on taskussa eikä OtaMaps ole auki."
+              : "OtaMaps tunnistaa läheisiä majakoita, vaikka puhelin on taskussa eikä sovellus ole auki."}
+          </Text>
+          {trackingPurposeEnabled ? (
+            <View style={styles.answers}>
+              <AnswerButton
+                label="Ota käyttöön"
+                chosen={backgroundTracking === true}
+                onPress={() => answer(true)}
+                theme={theme}
+              />
+              <AnswerButton
+                label="Ei nyt"
+                chosen={backgroundTracking === false}
+                onPress={() => answer(false)}
+                theme={theme}
+              />
+            </View>
+          ) : (
+            <View style={[styles.infoBox, { backgroundColor: theme.infoBackground }]}>
+              <Text style={[styles.infoText, { color: theme.infoText }]}>
+                Et valinnut sijaintia käyttäviä ominaisuuksia, joten sijaintiasi ei päivitetä.
+              </Text>
+            </View>
+          )}
         </>
       );
     }
@@ -516,6 +579,10 @@ export default function PermissionsScreen() {
       </SafeAreaView>
     );
   }
+
+  // The two buttons are the way on from this step until one is chosen.
+  const awaitsAnswer =
+    step === BACKGROUND_STEP && trackingPurposeEnabled && backgroundTracking === null;
 
   return (
     <SafeAreaView style={[styles.safeArea, { backgroundColor: theme.background }]}>
@@ -578,13 +645,15 @@ export default function PermissionsScreen() {
           </Text>
         </Pressable>
         <Pressable
-          style={[styles.nextButton, saving && styles.disabledButton]}
+          style={[styles.nextButton, (saving || awaitsAnswer) && styles.disabledButton]}
           onPress={() =>
             step === STEPS.length - 1
               ? void finishOnboarding()
               : setStep((value) => value + 1)
           }
-          disabled={saving}
+          disabled={saving || awaitsAnswer}
+          accessibilityRole="button"
+          accessibilityState={{ disabled: saving || awaitsAnswer, busy: saving }}
         >
           {saving ? (
             <ActivityIndicator color="#FFFFFF" />
@@ -596,6 +665,38 @@ export default function PermissionsScreen() {
         </Pressable>
       </View>
     </SafeAreaView>
+  );
+}
+
+/**
+ * One of two answers to a question. They look the same until one is chosen,
+ * so that neither is simply the way past the question.
+ */
+function AnswerButton({
+  label,
+  chosen,
+  onPress,
+  theme,
+}: {
+  label: string;
+  chosen: boolean;
+  onPress: () => void;
+  theme: OnboardingTheme;
+}) {
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityState={{ selected: chosen }}
+      style={({ pressed }) => [
+        styles.answer,
+        { backgroundColor: theme.surface, borderColor: chosen ? theme.switchOnTrack : theme.border },
+        pressed && styles.answerPressed,
+      ]}
+    >
+      <Text style={[styles.choiceTitle, { color: theme.text }]}>{label}</Text>
+      {chosen ? <Ionicons name="checkmark-circle" size={22} color={theme.switchOnTrack} /> : null}
+    </Pressable>
   );
 }
 
@@ -732,6 +833,17 @@ const styles = StyleSheet.create({
     padding: 16,
   },
   choiceDisabled: { opacity: 0.5 },
+  answers: { gap: 12 },
+  answer: {
+    alignItems: "center",
+    borderRadius: 14,
+    borderWidth: 1.5,
+    flexDirection: "row",
+    justifyContent: "space-between",
+    minHeight: 60,
+    paddingHorizontal: 18,
+  },
+  answerPressed: { opacity: 0.7 },
   choiceText: { flex: 1 },
   choiceTitle: {
     ...fonts.semiBold,

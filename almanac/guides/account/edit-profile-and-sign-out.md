@@ -5,7 +5,7 @@ topics: [guides, authentication, profiles, storage]
 sources:
   - id: me-screen
     type: file
-    path: app/(tabs)/me.tsx
+    path: app/(app)/me/index.tsx
   - id: edit-profile
     type: file
     path: app/(app)/me/edit.tsx

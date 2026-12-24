@@ -1,4 +1,6 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { type ConsentChoices, mergeConsentChoices } from "./consentCore";
+import { getSessionOrSaved } from "./savedSession";
 import {
   isMissingScheduleSharingSchema,
   scheduleSharingUnavailableError,
@@ -23,13 +25,7 @@ export type UserPreferences = {
   updated_at: string;
 };
 
-export type ConsentChoices = Pick<
-  UserPreferences,
-  | "friend_location_enabled"
-  | "schedule_sharing_enabled"
-  | "anonymous_analytics_enabled"
-  | "background_tracking_enabled"
->;
+export type { ConsentChoices };
 
 const CACHE_PREFIX = "user_preferences_v1:";
 const PREFERENCE_COLUMNS =
@@ -180,9 +176,12 @@ async function requireUserId(): Promise<string> {
 export async function getUserPreferences(options: {
   forceRefresh?: boolean;
 } = {}): Promise<UserPreferences> {
-  const userId = await requireUserId();
+  const { session, offline } = await getSessionOrSaved();
+  const userId = session?.user.id;
+  if (!userId) throw new Error("Käyttäjä ei ole kirjautunut sisään.");
   const cached = await readCachedPreferences(userId);
-  if (!options.forceRefresh && cached) return cached;
+  if (cached && (offline || !options.forceRefresh)) return cached;
+  if (offline) throw new Error("Palvelimeen ei saada yhteyttä.");
 
   let { data, error } = await supabase
     .from("user_preferences")
@@ -293,16 +292,7 @@ export async function updateConsentChoices(
   patch: Partial<ConsentChoices>
 ): Promise<UserPreferences> {
   const previous = await getUserPreferences({ forceRefresh: true });
-  const next: ConsentChoices = {
-    friend_location_enabled:
-      patch.friend_location_enabled ?? previous.friend_location_enabled,
-    schedule_sharing_enabled:
-      patch.schedule_sharing_enabled ?? previous.schedule_sharing_enabled,
-    anonymous_analytics_enabled:
-      patch.anonymous_analytics_enabled ?? previous.anonymous_analytics_enabled,
-    background_tracking_enabled:
-      patch.background_tracking_enabled ?? previous.background_tracking_enabled,
-  };
+  const next = mergeConsentChoices(previous, patch);
   const now = new Date().toISOString();
   const data = await writePreferences({
     user_id: previous.user_id,
@@ -316,6 +306,56 @@ export async function updateConsentChoices(
   await recordConsentEvents(previous.user_id, previous, next);
   await cachePreferences(data);
   return data;
+}
+
+/**
+ * Whether friends may see the three weeks after this one as well. Kept apart
+ * from the choices above: the switch for sharing said "this week", so this is
+ * asked on its own, and a server without the column answers "unsupported",
+ * when nothing about it is shown.
+ */
+export type ScheduleAhead = "unsupported" | "off" | "unasked" | "yes" | "no";
+
+function scheduleAheadOf(row: {
+  schedule_sharing_enabled: boolean;
+  schedule_sharing_ahead: boolean | null;
+} | null): ScheduleAhead {
+  // Sharing itself is off, so there is nothing to widen.
+  if (!row?.schedule_sharing_enabled) return "off";
+  if (row.schedule_sharing_ahead === null) return "unasked";
+  return row.schedule_sharing_ahead ? "yes" : "no";
+}
+
+/** Always from the server: the answer may have changed on another phone. */
+export async function getScheduleAhead(): Promise<ScheduleAhead> {
+  const userId = await requireUserId();
+  const { data, error } = await supabase
+    .from("user_preferences")
+    .select("schedule_sharing_enabled,schedule_sharing_ahead")
+    .eq("user_id", userId)
+    .maybeSingle();
+  if (error && isMissingScheduleSharingSchema(error)) return "unsupported";
+  if (error) throw error;
+  return scheduleAheadOf(data);
+}
+
+/**
+ * Saves the answer. The database records it in the consent history and, on a
+ * no, removes the weeks already shared, all in the same step.
+ */
+export async function setScheduleAhead(granted: boolean): Promise<void> {
+  const userId = await requireUserId();
+  const { data, error } = await supabase
+    .from("user_preferences")
+    .update({ schedule_sharing_ahead: granted, updated_at: new Date().toISOString() })
+    .eq("user_id", userId)
+    .select("schedule_sharing_enabled,schedule_sharing_ahead")
+    .single();
+  if (error) throw error;
+  // Sharing turned off elsewhere in the meantime leaves the answer unset.
+  if (scheduleAheadOf(data) !== (granted ? "yes" : "no")) {
+    throw new Error("Lukujärjestyksen jakaminen ei ole päällä.");
+  }
 }
 
 export async function isOnboardingComplete(): Promise<boolean> {
@@ -340,9 +380,7 @@ export async function getTrackingConsentChoices(): Promise<TrackingConsentChoice
 }
 
 export async function clearCurrentUserPreferencesCache(): Promise<void> {
-  const {
-    data: { session },
-  } = await supabase.auth.getSession();
+  const { session } = await getSessionOrSaved();
   if (session?.user.id) {
     await AsyncStorage.removeItem(cacheKey(session.user.id));
   }

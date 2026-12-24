@@ -20,7 +20,7 @@ sources:
     path: tsconfig.json
   - id: me-screen
     type: file
-    path: app/(tabs)/me.tsx
+    path: app/(app)/me/index.tsx
   - id: wilma-account
     type: file
     path: app/(app)/me/wilma/index.tsx

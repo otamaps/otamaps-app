@@ -4,6 +4,7 @@ import {
   stopBLEBackgroundService,
 } from "@/lib/bleBackgroundManager";
 import { requestBleTrackingPermissions } from "@/lib/blePermissions";
+import { turnOffBackgroundLocation, turnOnBackgroundLocation } from "@/lib/friendSharing";
 import {
   ensureCardNotifications,
   isLessonLiveActivityEnabled,
@@ -14,12 +15,16 @@ import { openExternalUrl } from "@/lib/openExternalUrl";
 import { isLiveActivityAvailable } from "@/modules/lesson-live-activity";
 import { startForegroundTracking, stopAllTracking } from "@/lib/bleTrackingRuntime";
 import { supabase } from "@/lib/supabase";
+import { shareWeeksAheadSoon } from "@/lib/scheduleAhead";
 import {
   clearSharedWeeklySchedules,
   syncSharedWeeklySchedule,
 } from "@/lib/sharedSchedule";
 import {
+  getScheduleAhead,
   getUserPreferences,
+  type ScheduleAhead,
+  setScheduleAhead,
   updateConsentChoices,
 } from "@/lib/userPreferences";
 import { fetchSchedule } from "@/lib/wilma/graphqlClient";
@@ -52,6 +57,7 @@ export default function Settings() {
   const [liveActivitySupported] = useState(() => isLiveActivityAvailable());
   const [friendLocation, setFriendLocation] = useState(false);
   const [shareSchedule, setShareSchedule] = useState(false);
+  const [ahead, setAhead] = useState<ScheduleAhead>("unsupported");
   const [anonymousAnalytics, setAnonymousAnalytics] = useState(false);
   const [backgroundTracking, setBackgroundTracking] = useState(false);
   const [banner, setBanner] = useState<Banner | null>(null);
@@ -77,16 +83,20 @@ export default function Settings() {
           notification,
           debugMode,
           liveActivityEnabled,
+          scheduleAhead,
         ] = await Promise.all([
           getUserPreferences({ forceRefresh: true }),
           isBLEBackgroundEnabled(),
           Notifications.getPermissionsAsync(),
           AsyncStorage.getItem("isDebugMode"),
           isLessonLiveActivityEnabled(),
+          // Its row is left out rather than failing the whole screen.
+          getScheduleAhead().catch((): ScheduleAhead => "unsupported"),
         ]);
         if (cancelled) return;
         setFriendLocation(preferences.friend_location_enabled);
         setShareSchedule(preferences.schedule_sharing_enabled);
+        setAhead(scheduleAhead);
         setAnonymousAnalytics(preferences.anonymous_analytics_enabled);
         setBackgroundTracking(
           preferences.background_tracking_enabled && backgroundEnabled
@@ -163,6 +173,8 @@ export default function Settings() {
     void (async () => {
       try {
         await updateConsentChoices({ schedule_sharing_enabled: enabled });
+        // Turning sharing off clears the answer about the coming weeks.
+        setAhead(await getScheduleAhead().catch((): ScheduleAhead => "unsupported"));
         if (!enabled) {
           await clearSharedWeeklySchedules();
         } else {
@@ -173,7 +185,7 @@ export default function Settings() {
             // The consent itself saved fine — only this week's schedule sync
             // failed, so the switch stays on rather than being reverted.
             showError(
-              "Jakaminen on päällä, mutta tämän viikon lukujärjestystä ei saatu vielä ladattua. Avaa Wilma-välilehti ja yritä uudelleen."
+              "Jakaminen on päällä, mutta tämän viikon lukujärjestystä ei saatu vielä ladattua. Avaa Tänään-välilehti ja yritä uudelleen."
             );
             console.warn("Shared schedule initial sync failed", syncError);
           }
@@ -185,8 +197,23 @@ export default function Settings() {
     })();
   };
 
+  const changeScheduleAhead = (enabled: boolean) => {
+    const previous = ahead;
+    setAhead(enabled ? "yes" : "no");
+    void (async () => {
+      try {
+        await setScheduleAhead(enabled);
+        if (enabled) shareWeeksAheadSoon();
+      } catch (error) {
+        setAhead(previous);
+        showError(`Asetusta ei voitu tallentaa. ${errorMessage(error)}`);
+      }
+    })();
+  };
+
+  // The save that turned off the last purpose turned off the consent to
+  // background tracking with it, so only the phone is left to stop.
   const disableAllTracking = async () => {
-    await updateConsentChoices({ background_tracking_enabled: false });
     setBackgroundTracking(false);
     await stopBLEBackgroundService();
     await stopAllTracking(true);
@@ -194,29 +221,25 @@ export default function Settings() {
 
   const changeBackgroundTracking = (enabled: boolean) => {
     if (!friendLocation && !anonymousAnalytics) return;
-    const previous = backgroundTracking;
     setBackgroundTracking(enabled);
     void (async () => {
       try {
         if (!enabled) {
-          await setBLEBackgroundEnabled(false);
-          await updateConsentChoices({ background_tracking_enabled: false });
+          await turnOffBackgroundLocation();
           return;
         }
-        const result = await setBLEBackgroundEnabled(true);
-        if (!result?.success) {
-          throw new Error(
-            result?.reason === "bluetooth_off"
-              ? "Kytke Bluetooth päälle ja yritä uudelleen."
-              : "Tarkista Bluetooth- ja sijaintioikeudet laitteen asetuksista."
-          );
-        }
-        await updateConsentChoices({ background_tracking_enabled: true });
+        await turnOnBackgroundLocation();
       } catch (error) {
-        setBackgroundTracking(previous);
-        await updateConsentChoices({ background_tracking_enabled: false }).catch(
-          () => undefined
-        );
+        // Off, whichever step failed.
+        setBackgroundTracking(false);
+        if (!enabled) {
+          await setBLEBackgroundEnabled(false).catch(() => undefined);
+          await updateConsentChoices({ background_tracking_enabled: false }).catch(
+            () => undefined
+          );
+          showError(`Asetusta ei voitu tallentaa. ${errorMessage(error)}`);
+          return;
+        }
         showError(
           `Taustapaikannusta ei voitu ottaa käyttöön. ${errorMessage(error)}`,
           { label: "Avaa asetukset", onPress: () => Linking.openSettings() }
@@ -289,6 +312,14 @@ export default function Settings() {
                 value={shareSchedule}
                 onValueChange={changeScheduleSharing}
               />
+              {shareSchedule && ahead !== "unsupported" && ahead !== "off" ? (
+                <SettingSwitch
+                  title="Myös tulevat viikot"
+                  description="Jaa lisäksi kolmen seuraavan viikon oppitunnit samoille kavereille."
+                  value={ahead === "yes"}
+                  onValueChange={changeScheduleAhead}
+                />
+              ) : null}
               <SettingSwitch
                 title="Anonyymit ruuhka-arviot"
                 description="Lähetä karkea tila- ja aikatieto ilman käyttäjätunnusta, luokkaa tai tarkkoja koordinaatteja."

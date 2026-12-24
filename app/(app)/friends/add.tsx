@@ -1,3 +1,4 @@
+import { askForBackgroundLocation } from "@/components/friends/BackgroundLocationPrompt";
 import { PlatformSymbol } from "@/components/PlatformSymbol";
 import {
   AppText,
@@ -20,6 +21,7 @@ import {
   type FriendCandidate,
   type FriendCodeRelation,
 } from "@/lib/friendsHandler";
+import { shouldAskForBackgroundLocation } from "@/lib/friendSharing";
 import { reportHandledError } from "@/lib/sentry";
 import { Stack, useLocalSearchParams } from "expo-router";
 import React, { useCallback, useEffect, useRef, useState } from "react";
@@ -140,6 +142,13 @@ const AddFriendScreen = () => {
     try {
       if (accept) {
         await acceptFriendRequest(requesterId);
+        // Somebody can see you from now on, which is when it starts to matter
+        // that they only do while the app is open.
+        void shouldAskForBackgroundLocation()
+          .then((ask) => {
+            if (ask) askForBackgroundLocation();
+          })
+          .catch(() => undefined);
       } else {
         await rejectFriendRequest(requesterId);
       }

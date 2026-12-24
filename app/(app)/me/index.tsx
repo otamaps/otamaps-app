@@ -3,9 +3,9 @@ import {
   AppText,
   Row,
   RowIcon,
-  Screen,
   StateView,
   Surface,
+  useNativeHeader,
   useTheme,
 } from "@/components/ui";
 import { FABLAB_VISIBLE } from "@/constants/features";
@@ -18,7 +18,7 @@ import { signOutGoogleAndSupabase } from "@/lib/googleAuth";
 import { getUserPreferences } from "@/lib/userPreferences";
 import { fetchOwnProfile, subscribeToOwnProfile } from "@/lib/userProfile";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
+import { router, Stack, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
 import { Alert, ScrollView, StyleSheet, View } from "react-native";
 
@@ -49,8 +49,10 @@ function Badge({ label }: { label: string }) {
   );
 }
 
+/** Your own profile and everything behind it, opened from the Kaverit tab. */
 export default function MeScreen() {
   const theme = useTheme();
+  const header = useNativeHeader({ title: "Minä" });
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isDebugMode, setIsDebugMode] = useState(false);
@@ -186,20 +188,18 @@ export default function MeScreen() {
       .catch((caught) => console.error("Sign-out failed:", caught))
       .finally(() => {
         clearUserCache();
-        // Replace, not push: a pushed "/" leaves the signed-in tabs beneath
-        // it, and Android's back button or an iOS back swipe would return a
-        // signed-out user to this screen with the old profile on it.
+        // Everything over the tabs is closed first, then the tabs are
+        // replaced, not pushed over: otherwise Android's back button or an
+        // iOS back swipe would return a signed-out user to the old profile.
+        if (router.canDismiss()) router.dismissAll();
         router.replace("/");
       });
   };
 
-  // No navigation bar: the tab bar already names this screen, and a large
-  // title would only say "Minä" a second time. `Screen` supplies the shell
-  // the bar would otherwise have provided — the safe-area inset and the page
-  // colour the groups sit on.
   return (
-    <Screen background="page">
-      <ScrollView contentContainerStyle={styles.content}>
+    <>
+      <Stack.Screen options={header} />
+      <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={styles.content}>
         {isLoading ? (
           <StateView loading />
         ) : (
@@ -303,6 +303,16 @@ export default function MeScreen() {
                     Ruokailuvuorojen hallinta
                   </AppText>
                 </Row>
+                <Row onPress={() => router.push("/me/admin/room-prints" as never)}>
+                  <RowIcon
+                    ios="dot.radiowaves.left.and.right"
+                    android="settings_input_antenna"
+                    color={theme.accent}
+                  />
+                  <AppText variant="body" style={styles.rowLabel}>
+                    Huoneiden mittaus
+                  </AppText>
+                </Row>
               </Surface>
             ) : null}
 
@@ -365,7 +375,7 @@ export default function MeScreen() {
           </>
         )}
       </ScrollView>
-    </Screen>
+    </>
   );
 }
 

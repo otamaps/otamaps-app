@@ -76,6 +76,27 @@ export function buildSharedWeek(
   return { weekStart, lessons: shared };
 }
 
+/** How many weeks after this one the wider consent covers. In the database too. */
+export const WEEKS_AHEAD = 3;
+
+/**
+ * The weeks after the one `baseDate` is in, as they are shared. A week with
+ * no lessons is listed as empty instead of being shared as free: it is as
+ * often one that Wilma has not published yet as a holiday.
+ */
+export function buildWeeksAhead(
+  lessons: ShareableScheduleLesson[],
+  baseDate = new Date()
+): { weeks: { weekStart: string; lessons: SharedScheduleLesson[] }[]; empty: string[] } {
+  const all = Array.from({ length: WEEKS_AHEAD }, (_, index) =>
+    buildSharedWeek(lessons, getMondayOfWeek(index + 1, baseDate))
+  );
+  return {
+    weeks: all.filter((week) => week.lessons.length > 0),
+    empty: all.filter((week) => week.lessons.length === 0).map((week) => week.weekStart),
+  };
+}
+
 export type WeeklyScheduleSnapshot = {
   week_start: string;
   lessons: SharedScheduleLesson[];

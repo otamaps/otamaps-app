@@ -1,9 +1,18 @@
+import { getSessionOrSaved } from "@/lib/savedSession";
 import { supabase } from "@/lib/supabase";
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { isAuthRetryableFetchError } from "@supabase/supabase-js";
 
 const getUserFromSupabase = async () => {
+  // With the server out of reach this is still the same person. Answering
+  // `null` made every caller treat them as signed out, and the friends list
+  // was then saved as empty.
+  const { session, offline } = await getSessionOrSaved();
+  if (offline) return session?.user ?? null;
+
   const { data: userData, error: userError } = await supabase.auth.getUser();
   if (userError) {
+    if (isAuthRetryableFetchError(userError)) return session?.user ?? null;
     console.error("Error fetching user:", userError);
     return null;
   }

@@ -69,7 +69,7 @@ The active GraphQL URL is not a hardcoded LAN address. It is `${(EXPO_PUBLIC_OTA
 | `/v1/auth/wilma/start` | POST | `lib/wilma/authBroker.ts` | Starts Wilma credential verification and returns either a Supabase session exchange or a legacy-match attempt token [@auth-broker]. |
 | `/v1/auth/wilma/create` | POST | `lib/wilma/authBroker.ts` | Creates a new OtaMaps account from a Wilma-authenticated legacy-match attempt token [@auth-broker]. |
 | `/v1/auth/wilma/link-legacy` | POST with Supabase bearer token | `lib/wilma/authBroker.ts` | Links a pending Wilma attempt to an already signed-in legacy Supabase account [@auth-broker]. |
-| `/v1/auth/wilma/connect` | POST with Supabase bearer token | `lib/wilma/authBroker.ts`, `app/(app)/me/wilma/index.tsx` | Connects or refreshes Wilma credentials for the currently signed-in Supabase user, then saves the GraphQL session and credentials after verifying the expected user id [@auth-broker] [@account-route]. |
+| `/v1/auth/wilma/connect` | POST with Supabase bearer token | `lib/wilma/authBroker.ts`, `app/(app)/me/wilma/index.tsx` | Connects or refreshes Wilma credentials for the currently signed-in Supabase user, then saves the GraphQL session and credentials after verifying the expected user id [@auth-broker] [@account-route]. An account belongs to one student, so a second one is refused with `ACCOUNT_HAS_OTHER_STUDENT`. The app also sends `checkName: true`, and the server then answers `WILMA_NAME_DIFFERS` when the account has no student yet and is under another name. The screen asks the student and, on a yes, sends the request again without the check [@auth-broker] [@account-route]. |
 
 ## Active SecureStore Keys
 

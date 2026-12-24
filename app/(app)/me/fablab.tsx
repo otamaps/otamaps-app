@@ -64,7 +64,7 @@ const Fablab = () => {
 	);
 
 	if (!FABLAB_VISIBLE) {
-		return <Redirect href="/(tabs)/me" />;
+		return <Redirect href="/me" />;
 	}
 
 	const onToggle = async (nextValue: boolean) => {

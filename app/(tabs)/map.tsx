@@ -1,8 +1,10 @@
 import CanteenStatusModal from "@/components/canteen/CanteenStatusModal";
+import { OfflineNotice } from "@/components/OfflineNotice";
 import FriendProfileSheetContent from "@/components/friends/FriendProfileSheetContent";
 import { FriendsSectionHeader, MeRow } from "@/components/friends/MeRow";
-import useBLEScanner, {
+import {
   LocalUserLocation,
+  useBLELocationReader,
 } from "@/components/functions/bleScanner";
 import GlobalSearch, { SEARCH_HEIGHT } from "@/components/globalSearch";
 import { FloorStepper } from "@/components/map/FloorStepper";
@@ -12,6 +14,7 @@ import {
   MapBlurProvider,
   MapBlurTarget,
 } from "@/components/map/GlassSurface";
+import { BackgroundLocationRow, InviteFriendsCard, NotSharingRow } from "@/components/map/FriendPrompts";
 import { MapGlassPill } from "@/components/map/MapGlassPill";
 import MapBottomSheet, {
   BottomSheetMethods,
@@ -24,18 +27,30 @@ import RoomModalSheet, {
   RoomModalSheetMethods,
 } from "@/components/sheets/roomModalSheet";
 import { nativeListColors, sheetPalette } from "@/components/sheets/sheetTheme";
-import { StateView } from "@/components/ui";
+import { StateView, useTheme } from "@/components/ui";
 import { colors, DEFAULT_USER_COLOR } from "@/constants/theme";
 import { BLELocationService } from "@/lib/bleLocationService";
 import { getReadableLabelColor } from "@/lib/color";
+import { comparePlaced, friendPlace } from "@/lib/friendPresenceCore";
 import {
   Friend,
   getFriends,
   getRequests,
+  reportFriend,
   handleBlockFriend,
   handleRemoveFriend,
+  type PlacedFriend,
 } from "@/lib/friendsHandler";
 import { getUser } from "@/lib/getUserHandle";
+import {
+  customRoomColour,
+  roomCategory,
+  roomLabel,
+  roomSubtitle,
+} from "@/lib/mapRoomStyleCore";
+import { useNextLesson } from "@/lib/mapNextLesson";
+import { useWhileVisible } from "@/lib/useWhileVisible";
+import { finnishTime, matchRoomByText } from "@/lib/mapSheetCore";
 import { isTransientNetworkError } from "@/lib/networkErrors";
 import {
   formatElapsedSince,
@@ -46,8 +61,10 @@ import {
   QueueStatus,
 } from "@/lib/queueService";
 import { Room, useFeatureStore, useRoomStore } from "@/lib/roomService";
-import { supabase } from "@/lib/supabase";
 import { reportHandledError } from "@/lib/sentry";
+import { labelShift, ringCentre } from "@/lib/mapShapeCore";
+import { fetchOwnProfile } from "@/lib/userProfile";
+import { getUserPreferences } from "@/lib/userPreferences";
 import { updateWidgetQueue } from "@/lib/widgetData";
 import {
   BottomSheetFlatList,
@@ -63,8 +80,9 @@ import {
   FillExtrusionLayer,
   FillLayer,
   Images,
+  Light,
+  LineLayer,
   MapView,
-  RasterLayer,
   ShapeSource,
   SymbolLayer,
 } from "@rnmapbox/maps";
@@ -75,6 +93,7 @@ import {
   useNavigation,
 } from "expo-router";
 import { StatusBar } from "expo-status-bar";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { Feature, MultiPolygon, Polygon } from "geojson";
 import React, {
   useCallback,
@@ -84,11 +103,12 @@ import React, {
   useState,
 } from "react";
 import {
+  Platform,
   Pressable,
   StyleSheet,
   Text,
-  TextInput,
   useColorScheme,
+  useWindowDimensions,
   View,
 } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
@@ -108,11 +128,10 @@ import { fonts } from "@/constants/typography";
 // Define the shape of our room feature properties
 type RoomFeatureProperties = {
   id: string;
-  roomNumber: string;
-  title: string;
   isSelected: boolean;
-  color: string;
-  rgba: string;
+  /** Your next lesson is here. */
+  isLesson: boolean;
+  fill: string;
 };
 
 type OnPressEvent = {
@@ -139,10 +158,6 @@ type myFeature = {
 //   features?: myFeature[];
 // };
 
-type FriendWithLocation = Friend & {
-  location: [number, number] | null; // [longitude, latitude]
-};
-
 type RoomWithEquipment = {
   id: string;
   room_number: string;
@@ -159,73 +174,47 @@ const emptyGeoJSON: GeoJSON.FeatureCollection = {
   features: [],
 };
 
-/** Loose match key for a room name/number coming from free text (e.g. Wilma). */
-function normalizeRoomText(value: string | null | undefined): string {
-  return (value ?? "").trim().toUpperCase().replace(/\s+/g, "");
-}
+/** The camera's tilt: enough to stand the walls up, and still a floor plan. */
+const MAP_PITCH = 35;
+/**
+ * Wall and furniture heights in metres: knee-high, not real. At their true
+ * height the walls hide the rooms behind them and cover the room numbers.
+ */
+const WALL_HEIGHT_M = 1.2;
+const FURNITURE_HEIGHT_M = 0.5;
+/**
+ * How far off the light stands. rnmapbox 10.3.5 turns this distance from
+ * degrees into radians on iOS, as if it were an angle, which leaves a light
+ * too weak to tell one wall from another. Undone here.
+ */
+const LIGHT_DISTANCE = Platform.OS === "ios" ? (1.5 * 180) / Math.PI : 1.5;
+/**
+ * From the south at any hour, and white, which is the map's default. Leave
+ * the colour out: rnmapbox 10.3.5 reads every light colour as red on iOS, even
+ * white, and the walls turn red with it.
+ */
+const WALL_LIGHT = {
+  anchor: "map" as const,
+  position: [LIGHT_DISTANCE, 180, 50],
+  intensity: 0.2,
+};
+/** Opening zoom: close enough to read the room numbers around you. */
+const MAP_START_ZOOM = 17.6;
+/** Zoom when the map flies to a room or a person, with the rooms beside it still in view. */
+const FOCUS_ZOOM = 18.5;
+/** A face this close to a room's label would cover it. */
+const LABEL_CLEARANCE_M = 4;
 
-const ROOM_LABEL_REFERENCE_ZOOM = 21;
-const MAX_ROOM_LABEL_TEXT_SIZE = 18;
-const MIN_ROOM_LABEL_TEXT_SIZE = 1;
+/**
+ * How much of the screen's height each sheet covers when it opens. The map
+ * runs on underneath, so the camera aims for the middle of what is left:
+ * aimed at the middle of the screen, a room ends up behind its own card.
+ */
+const COVERED_AT_REST = 0.35;
+const COVERED_BY_ROOM_CARD = 0.45;
+const COVERED_BY_FRIEND_CARD = 0.42;
 
-function collectGeometryCoordinates(
-  value: unknown,
-  coordinates: [number, number][] = [],
-): [number, number][] {
-  if (!Array.isArray(value)) return coordinates;
-
-  if (
-    value.length >= 2 &&
-    typeof value[0] === "number" &&
-    typeof value[1] === "number"
-  ) {
-    coordinates.push([value[0], value[1]]);
-    return coordinates;
-  }
-
-  value.forEach((child) => collectGeometryCoordinates(child, coordinates));
-  return coordinates;
-}
-
-function getRoomNumberMaxTextSize(
-  geometry: Polygon | MultiPolygon,
-  roomNumber: unknown,
-): number {
-  const coordinates = collectGeometryCoordinates(geometry.coordinates);
-  if (coordinates.length < 3) return MAX_ROOM_LABEL_TEXT_SIZE;
-
-  const normalizedRoomNumber =
-    roomNumber == null ? "" : String(roomNumber).trim();
-
-  const longitudes = coordinates.map(([longitude]) => longitude);
-  const latitudes = coordinates.map(([, latitude]) => latitude);
-  const averageLatitude =
-    latitudes.reduce((sum, latitude) => sum + latitude, 0) / latitudes.length;
-  const latitudeRadians = (averageLatitude * Math.PI) / 180;
-  const widthMeters =
-    (Math.max(...longitudes) - Math.min(...longitudes)) *
-    111_320 *
-    Math.cos(latitudeRadians);
-  const heightMeters =
-    (Math.max(...latitudes) - Math.min(...latitudes)) * 110_574;
-  const metersPerPixel =
-    (156_543.03392 * Math.cos(latitudeRadians)) /
-    2 ** ROOM_LABEL_REFERENCE_ZOOM;
-  const widthPixels = widthMeters / metersPerPixel;
-  const heightPixels = heightMeters / metersPerPixel;
-  const characterCount = Math.max(Array.from(normalizedRoomNumber).length, 1);
-
-  // Keep a little padding inside each room and account for average glyph width.
-  const widthLimitedSize = (widthPixels * 0.82) / (characterCount * 0.62);
-  const heightLimitedSize = heightPixels * 0.68;
-
-  return Math.max(
-    MIN_ROOM_LABEL_TEXT_SIZE,
-    Math.min(MAX_ROOM_LABEL_TEXT_SIZE, widthLimitedSize, heightLimitedSize),
-  );
-}
-
-/** How long the map must be still before the queue pill returns. */
+/** How long the map must be still before the pills return. */
 const PILLS_REAPPEAR_MS = 250;
 
 /** How close the camera must rest to your marker to count as on you. */
@@ -238,9 +227,6 @@ function metersBetween(a: [number, number], b: [number, number]): number {
   const y = (b[1] - a[1]) * toRad;
   return Math.hypot(x, y) * 6_371_000;
 }
-
-/** How long after the last beacon was heard the "Minä" row still names a room. */
-const BEACON_RECENT_MS = 5 * 60_000;
 
 /**
  * The queue pill's whole text: the level while reporting is open — "Jono ·
@@ -275,8 +261,30 @@ const scrollOffsetHook = (
     };
   };
 
+/** Whether two readings would draw the same marker and debug line. */
+function sameLocation(a: LocalUserLocation | null, b: LocalUserLocation | null): boolean {
+  if (!a || !b) return a === b;
+  return (
+    a.coordinates?.[0] === b.coordinates?.[0] &&
+    a.coordinates?.[1] === b.coordinates?.[1] &&
+    a.floor === b.floor &&
+    a.radius === b.radius &&
+    a.currentRoom === b.currentRoom &&
+    a.beacons.length === b.beacons.length
+  );
+}
+
+/** The middle of a room's outline, where its pin and the camera go. */
+function roomCentroid(room: Room): [number, number] | null {
+  return ringCentre(room.geometry?.coordinates?.[0]);
+}
+
 export default function HomeScreen() {
   const isDark = useColorScheme() === "dark";
+  const { height: windowHeight } = useWindowDimensions();
+  const { top: safeTop } = useSafeAreaInsets();
+  const theme = useTheme();
+  const mapPalette = theme.map;
   const sheetColors = sheetPalette(isDark);
   const listColors = nativeListColors(isDark);
   const accentColor = isDark ? colors.accentDark : colors.accent;
@@ -308,11 +316,20 @@ export default function HomeScreen() {
       })
       .then((style) => {
         if (cancelled) return;
-        style.layers = (style.layers ?? []).map((layer: any) =>
-          layer["source-layer"] === "poi"
-            ? { ...layer, layout: { ...layer.layout, visibility: "none" } }
-            : layer,
-        );
+        style.layers = (style.layers ?? []).map((layer: any) => {
+          if (layer["source-layer"] === "poi") {
+            return { ...layer, layout: { ...layer.layout, visibility: "none" } };
+          }
+          // Hallways that nobody has drawn as rooms show the basemap's own
+          // building, whose brown fill looked like a hole in the floor.
+          if (layer["source-layer"] === "building" && layer.type === "fill") {
+            return {
+              ...layer,
+              paint: { ...layer.paint, "fill-color": mapPalette.open, "fill-opacity": 1 },
+            };
+          }
+          return layer;
+        });
         setMapStyleJSON(JSON.stringify(style));
       })
       .catch((error) => {
@@ -322,26 +339,17 @@ export default function HomeScreen() {
     return () => {
       cancelled = true;
     };
-  }, [isDark, mapTilerKey]);
+  }, [isDark, mapPalette.open, mapTilerKey]);
 
   const [geoData, setGeoData] = useState(null);
   const friendModalRef = useRef<FriendModalSheetRef>(null);
   const mapBottomSheetRef = useRef<BottomSheetMethods>(null);
   const roomModalRef = useRef<RoomModalSheetMethods>(null);
 
-  // BLE Scanner for location tracking
-  const { currentRoom, getScannedBeacons, getCurrentLocation } =
-    useBLEScanner();
-  const scannedBeacons = getScannedBeacons();
-  if (process.env.EXPO_PUBLIC_DEBUG_BLE === "true")
-    console.log("Scanned beacons:", scannedBeacons);
+  // Read every two seconds below, not subscribed to: the tracker announces
+  // every Bluetooth signal, and this whole screen was redrawn for each.
+  const getCurrentLocation = useBLELocationReader();
 
-  // Helper function to check if user is in any room
-  const isInAnyRoom = () => {
-    return currentRoom !== null && currentRoom !== undefined;
-  };
-
-  const [searchQuery, setSearchQuery] = useState("");
   // const [friends, setFriends] = useState([
   //   {
   //     name: "Faru Yusupov",
@@ -374,29 +382,18 @@ export default function HomeScreen() {
   // ]);
   const [friends, setFriends] = useState<Friend[]>([]);
   const [requests, setRequests] = useState<any[]>([]);
-  const filteredFriends = useMemo(() => {
-    return friends
-      .filter((friend) =>
-        friend.name.toLowerCase().includes(searchQuery.toLowerCase()),
-      )
-      .sort((a, b) => {
-        if (!a.lastSeen && !b.lastSeen) return 0;
-        if (!a.lastSeen) return 1;
-        if (!b.lastSeen) return -1;
-        return new Date(b.lastSeen).getTime() - new Date(a.lastSeen).getTime();
-      });
-  }, [friends, searchQuery]);
+  // The clock the friends' ages are counted from. Moved on with every
+  // refresh, so a position goes stale on screen even with no connection.
+  const [now, setNow] = useState(() => new Date());
   const [selectedFloor, setSelectedFloor] = useState<number>(1);
-  const friendsWithLocations = friends as FriendWithLocation[];
   const [isDebugMode, setIsDebugMode] = useState(false);
   const [localUserLocation, setLocalUserLocation] =
     useState<LocalUserLocation | null>(null);
   const [queueStatus, setQueueStatus] = useState<QueueStatus | null>(null);
 
-  // The pill row — queue on the left, your location on the right — rides
-  // just above the sheet's top edge, so it tracks the sheet continuously
-  // rather than only at its resting height, and fades out as the sheet
-  // approaches full height where there is no room left for it.
+  // The row above the sheet — your next lesson and the queue on the left, the
+  // floors on the right — rides just above the sheet's top edge, so it tracks
+  // the sheet continuously rather than only at its resting height.
   const sheetPosition = useSharedValue(0);
   const sheetIndex = useSharedValue(1);
   // How far the friends list is scrolled, so a swipe down on the sheet can tell
@@ -420,6 +417,8 @@ export default function HomeScreen() {
       if (tappable !== previous) scheduleOnRN(setPillsTappable, tappable);
     },
   );
+
+  const nextLesson = useNextLesson();
   const [canteenVisible, setCanteenVisible] = useState(false);
 
   // Camera state for dynamic positioning
@@ -428,42 +427,77 @@ export default function HomeScreen() {
       number,
       number,
     ],
-    zoomLevel: 16,
+    zoomLevel: MAP_START_ZOOM,
     animationDuration: 1000,
+    covered: COVERED_AT_REST,
   });
+  const cameraMoves = useRef(0);
+  // Whether the map has been moved, by hand or by opening something, since it
+  // appeared. From then on it no longer goes to you by itself.
+  const mapTouched = useRef(false);
+  const moveCamera = useCallback(
+    (
+      centerCoordinate: [number, number],
+      zoomLevel: number,
+      duration: number,
+      covered?: number,
+    ) => {
+      // React Native only passes on props that changed, so asking for the
+      // same place twice, having panned away in between, would do nothing.
+      // A millisecond more or less each time makes every move a new one.
+      mapTouched.current = true;
+      cameraMoves.current += 1;
+      const animationDuration = duration + (cameraMoves.current % 2);
+      setCameraConfig((current) => ({
+        centerCoordinate,
+        zoomLevel,
+        animationDuration,
+        covered: covered ?? current.covered,
+      }));
+    },
+    [],
+  );
+  const cameraPadding = useMemo(
+    () => ({
+      paddingTop: safeTop + SEARCH_HEIGHT,
+      paddingLeft: 0,
+      paddingRight: 0,
+      paddingBottom: Math.round(windowHeight * cameraConfig.covered),
+    }),
+    [cameraConfig.covered, safeTop, windowHeight],
+  );
 
   const currentLocation = useMemo(() => {
     return BLELocationService.getCurrentLocation();
   }, []);
 
-  // When a beacon was last heard, and whether that was recent enough for the
-  // "Minä" row to name a room. The tracker itself keeps its last position
-  // indefinitely — across restarts too — and only remembers beacons for 15s,
-  // so neither says how long it has really been since anything was heard.
-  const lastBeaconSeenAt = useRef(0);
-  const [beaconsRecent, setBeaconsRecent] = useState(false);
-  const recentLocation = beaconsRecent ? localUserLocation : null;
-
   // Your own name and colour for the "Minä" row heading the friends list.
   // Read straight from the database, as the Me tab does: UserContext is only
   // filled in once the profile has been edited, so it is empty on most launches.
-  const [me, setMe] = useState<{ name: string; color: string } | null>(null);
+  const [me, setMe] = useState<{
+    name: string;
+    color: string;
+    code: string | null;
+  } | null>(null);
+  // Whether friends can see you; `null` until known, when nothing is said.
+  const [sharing, setSharing] = useState<boolean | null>(null);
   useFocusEffect(
     useCallback(() => {
       let active = true;
       void (async () => {
         const user = await getUser();
         if (!user) return;
-        const { data } = await supabase
-          .from("users")
-          .select("name, color")
-          .eq("id", user.id)
-          .maybeSingle();
+        const [data, preferences] = await Promise.all([
+          fetchOwnProfile(user.id).catch(() => null),
+          getUserPreferences().catch(() => null),
+        ]);
         if (!active) return;
         setMe({
           name: data?.name || user.user_metadata?.full_name || "?",
           color: data?.color || user.user_metadata?.color || DEFAULT_USER_COLOR,
+          code: data?.code ?? null,
         });
+        setSharing(preferences?.friend_location_enabled ?? null);
       })();
       return () => {
         active = false;
@@ -471,54 +505,49 @@ export default function HomeScreen() {
     }, []),
   );
 
-  // Fetch local user location from BLE scanner
+  // Fetch local user location from BLE scanner. It is `null` when the last one
+  // is too old, so the marker, the camera and the "Minä" row all agree.
   const fetchLocalUserLocation = useCallback(async () => {
     try {
       const location = await getCurrentLocation();
-      const now = Date.now();
-      if (location?.beacons.length) lastBeaconSeenAt.current = now;
-      setBeaconsRecent(now - lastBeaconSeenAt.current <= BEACON_RECENT_MS);
+      // The tracker hands out a new object each time; keeping the old one
+      // when nothing moved saves redrawing the map every two seconds.
+      setLocalUserLocation((current) =>
+        sameLocation(current, location) ? current : location,
+      );
       if (location) {
-        setLocalUserLocation(location);
         if (process.env.EXPO_PUBLIC_DEBUG_BLE === "true")
           console.log("📍 Local user location updated:", location);
-      } else {
-        setLocalUserLocation(null);
       }
     } catch (error) {
       console.error("Error fetching local user location:", error);
     }
   }, [getCurrentLocation]);
 
-  const handleReportFriend = async (friendId: string, reason: string) => {
-    const { error } = await supabase
-      .from("reports")
-      .insert([{ user_id: friendId, reason }]);
-    if (error) throw error;
-  };
-
   // Update local user location periodically
+  useWhileVisible(
+    useCallback(() => {
+      void fetchLocalUserLocation();
+      // Update every 2 seconds (more frequent than Supabase uploads)
+      const locationUpdateInterval = setInterval(fetchLocalUserLocation, 2000);
+      return () => clearInterval(locationUpdateInterval);
+    }, [fetchLocalUserLocation]),
+  );
+
+  // The first position heard after opening the map takes it there: your floor,
+  // and the rooms around you. Only once, and not if you have already gone
+  // somewhere else on the map yourself.
+  const hasFoundUserRef = useRef(false);
   useEffect(() => {
-    // Initial fetch
-    fetchLocalUserLocation();
-
-    // Update every 2 seconds (more frequent than Supabase uploads)
-    const locationUpdateInterval = setInterval(fetchLocalUserLocation, 2000);
-
-    return () => {
-      clearInterval(locationUpdateInterval);
-    };
-  }, [fetchLocalUserLocation]);
-
-  // Auto-select the floor the user is detected on when the map is opened.
-  // Only runs once (on first location fix) so it doesn't override manual floor changes later.
-  const hasAutoSelectedFloorRef = useRef(false);
-  useEffect(() => {
-    if (hasAutoSelectedFloorRef.current) return;
+    if (hasFoundUserRef.current) return;
     if (localUserLocation?.floor == null) return;
-    hasAutoSelectedFloorRef.current = true;
+    hasFoundUserRef.current = true;
+    if (mapTouched.current) return;
     setSelectedFloor(localUserLocation.floor);
-  }, [localUserLocation]);
+    if (localUserLocation.coordinates) {
+      moveCamera(localUserLocation.coordinates, MAP_START_ZOOM, 700, COVERED_AT_REST);
+    }
+  }, [localUserLocation, moveCamera]);
 
   const fetchQueueStatus = useCallback(async () => {
     try {
@@ -534,15 +563,11 @@ export default function HomeScreen() {
     }
   }, []);
 
-  useEffect(() => {
-    void fetchQueueStatus();
-    const queueRefreshInterval = setInterval(fetchQueueStatus, 30_000);
-    return () => clearInterval(queueRefreshInterval);
-  }, [fetchQueueStatus]);
-
-  useFocusEffect(
+  useWhileVisible(
     useCallback(() => {
       void fetchQueueStatus();
+      const queueRefreshInterval = setInterval(fetchQueueStatus, 30_000);
+      return () => clearInterval(queueRefreshInterval);
     }, [fetchQueueStatus]),
   );
   const { rooms, fetchRooms } = useRoomStore();
@@ -555,9 +580,18 @@ export default function HomeScreen() {
   const [selectedRoomId, setSelectedRoomId] = useState<string | null>(null);
   const fetchRoomsRef = useRef(fetchRooms);
   const [friendId, setFriendId] = useState("");
+  // Every friend with where they are, worked out once here for the pins, the
+  // list, the floor badges and the cards, so no two of them can disagree.
+  const placedFriends = useMemo(
+    () =>
+      friends
+        .map((friend): PlacedFriend => ({ ...friend, place: friendPlace(friend, rooms, now) }))
+        .sort(comparePlaced),
+    [friends, rooms, now],
+  );
   const selectedFriend = useMemo(
-    () => friends.find((friend) => friend.id === friendId) ?? null,
-    [friendId, friends],
+    () => placedFriends.find((friend) => friend.id === friendId) ?? null,
+    [friendId, placedFriends],
   );
 
   const [friendsLoading, setFriendsLoading] = useState(true);
@@ -571,6 +605,7 @@ export default function HomeScreen() {
   const friendsFailingRef = useRef(false);
 
   const refreshFriends = useCallback(async () => {
+    setNow(new Date());
     try {
       const refreshedFriends = await getFriends(true);
       setFriends(refreshedFriends);
@@ -588,14 +623,6 @@ export default function HomeScreen() {
   const retryFriends = useCallback(() => {
     setFriendsLoading(true);
     void refreshFriends().finally(() => setFriendsLoading(false));
-  }, [refreshFriends]);
-
-  useEffect(() => {
-    const interval = setInterval(() => {
-      void refreshFriends();
-    }, 30_000);
-
-    return () => clearInterval(interval);
   }, [refreshFriends]);
 
   useEffect(() => {
@@ -620,38 +647,7 @@ export default function HomeScreen() {
     });
   }, []);
 
-  useEffect(() => {
-    if (features.length > 0) {
-      console.log("🏗️ Features debug:");
-      console.log("Total features:", features.length);
-      console.log("Sample features with types:");
-      features.slice(0, 5).forEach((feature) => {
-        console.log(
-          `  ${feature.id} -> floor ${feature.floor}, type: ${feature.type}`,
-        );
-      });
-
-      const featureTypeCounts = features.reduce(
-        (acc, feature) => {
-          acc[feature.type] = (acc[feature.type] || 0) + 1;
-          return acc;
-        },
-        {} as Record<string, number>,
-      );
-      console.log("Features by type:", featureTypeCounts);
-
-      const floorCounts = features.reduce(
-        (acc, feature) => {
-          acc[feature.floor] = (acc[feature.floor] || 0) + 1;
-          return acc;
-        },
-        {} as Record<number, number>,
-      );
-      console.log("Features per floor:", floorCounts);
-    }
-  }, [features]);
-
-  useFocusEffect(
+  useWhileVisible(
     useCallback(() => {
       const loadFriends = async () => {
         try {
@@ -665,12 +661,13 @@ export default function HomeScreen() {
       const loadRequests = async () => {
         const data = await getRequests();
         setRequests(data);
-        console.log("[HomeScreen] Requests refreshed on focus:", data);
       };
       void loadFriends();
       // Offline this rejects; the requests already on screen are kept, and
       // the friends list above is what shows the failure.
       void loadRequests().catch(() => undefined);
+      const interval = setInterval(() => void refreshFriends(), 30_000);
+      return () => clearInterval(interval);
     }, [refreshFriends]),
   );
 
@@ -724,65 +721,24 @@ export default function HomeScreen() {
       }
 
       // Center the map on the selected room if requested or if room has geometry
-      if (room?.geometry && options?.focusMap !== false) {
-        // Calculate centroid of the polygon
-        const coordinates = room.geometry.coordinates[0];
-        type Coordinate = [number, number];
-
-        // Safely calculate the centroid of the polygon
-        let sumLng = 0;
-        let sumLat = 0;
-        let validPoints = 0;
-
-        for (const coord of coordinates) {
-          if (Array.isArray(coord) && coord.length >= 2) {
-            const [lng, lat] = coord;
-            if (typeof lng === "number" && typeof lat === "number") {
-              sumLng += lng;
-              sumLat += lat;
-              validPoints++;
-            }
-          }
-        }
-
-        const centroid: Coordinate =
-          validPoints > 0
-            ? [sumLng / validPoints, sumLat / validPoints]
-            : [0, 0]; // Fallback to [0,0] if no valid points
-
-        // Update camera to focus on the room
-        setCameraConfig({
-          centerCoordinate: [centroid[0], centroid[1]],
-          zoomLevel: 18,
-          animationDuration: 1000,
-        });
-
-        console.log(
-          `🎯 Focusing map on room ${room.room_number} at coordinates:`,
-          centroid,
-        );
+      const centroid = room && options?.focusMap !== false ? roomCentroid(room) : null;
+      if (centroid) {
+        moveCamera(centroid, FOCUS_ZOOM, 1000, COVERED_BY_ROOM_CARD);
       }
     },
-    [rooms, selectedRoomId, selectedFloor, queueStatus],
+    [rooms, selectedRoomId, selectedFloor, queueStatus, moveCamera],
   );
 
   // A lesson tapped on the Wilma tab hands off its room as free text (Wilma
   // doesn't share a room id with the map's own room records), so it's
   // resolved to a room here once the room list is loaded.
-  const { roomQuery } = useLocalSearchParams<{ roomQuery?: string }>();
+  const { roomQuery, friend: friendParam } = useLocalSearchParams<{
+    roomQuery?: string;
+    friend?: string;
+  }>();
   useEffect(() => {
     if (!roomQuery || !rooms.length) return;
-    const query = normalizeRoomText(roomQuery);
-    if (!query) return;
-
-    const match =
-      rooms.find((r) => normalizeRoomText(r.room_number) === query) ||
-      rooms.find((r) => normalizeRoomText(r.title) === query) ||
-      rooms.find((r) => {
-        const num = normalizeRoomText(r.room_number);
-        return num.length > 0 && (query.includes(num) || num.includes(query));
-      });
-
+    const match = matchRoomByText(rooms, roomQuery);
     if (match) handleRoomPress(match.id, { focusMap: true });
     router.setParams({ roomQuery: "" });
   }, [roomQuery, rooms, handleRoomPress]);
@@ -795,11 +751,79 @@ export default function HomeScreen() {
     }
   }, [selectedRoomId]);
 
+  // The room of the next lesson, for its pill and its colour on the map. Wilma names it as free text, so it is matched to a map room.
+  const lessonRoom = useMemo(
+    () => (nextLesson ? matchRoomByText(rooms, nextLesson.lesson.room) : null),
+    [nextLesson, rooms],
+  );
+  const lessonPillLabel = nextLesson
+    ? [
+        lessonRoom?.room_number?.trim() ||
+          lessonRoom?.title?.trim() ||
+          nextLesson.lesson.room ||
+          nextLesson.lesson.code ||
+          nextLesson.lesson.title,
+        nextLesson.when === "now"
+          ? `${finnishTime(nextLesson.lesson.end)} asti`
+          : finnishTime(nextLesson.lesson.start),
+      ]
+        .filter(Boolean)
+        .join(" · ")
+    : "";
+  // Counted down only once it is time to start thinking of going.
+  const lessonCountdown =
+    nextLesson?.when === "next" && nextLesson.minutes <= 60
+      ? `${nextLesson.minutes} min`
+      : null;
+
+  // Friends who have a place on the map: where their phone was heard, or the
+  // middle of the room their timetable names.
+  const friendPins = useMemo(() => {
+    const roomById = new Map(rooms.map((room) => [room.id, room]));
+    return placedFriends.flatMap((friend) => {
+      const { place } = friend;
+      if (place.kind === "unknown" || place.floor === null) return [];
+      const room = place.roomId ? roomById.get(place.roomId) : undefined;
+      const coordinates =
+        (place.kind === "lesson" ? null : friend.location) ??
+        (room ? roomCentroid(room) : null);
+      return coordinates
+        ? [{ friend, kind: place.kind, floor: Number(place.floor), coordinates }]
+        : [];
+    });
+  }, [placedFriends, rooms]);
+
+  // Whether to look for friends above or below the floor on show.
+  const friendsAbove = friendPins.some(({ floor }) => floor > selectedFloor);
+  const friendsBelow = friendPins.some(({ floor }) => floor < selectedFloor);
+
   const handleFriendOpen = useCallback((friendId: string) => {
     setFriendId(friendId);
     friendModalRef.current?.present();
     mapBottomSheetRef.current?.snapToMin();
   }, []);
+
+  // Opens a friend's card and takes the map to them, from the friends list
+  // or from a search result alike.
+  const focusFriend = useCallback(
+    (friend: Friend) => {
+      handleFriendOpen(friend.id);
+      const pin = friendPins.find((candidate) => candidate.friend.id === friend.id);
+      if (!pin) return;
+      setSelectedFloor(pin.floor);
+      moveCamera(pin.coordinates, FOCUS_ZOOM, 1000, COVERED_BY_FRIEND_CARD);
+    },
+    [handleFriendOpen, friendPins, moveCamera],
+  );
+
+  // A friend handed over by the Kaverit tab, once the list here has them.
+  useEffect(() => {
+    if (!friendParam) return;
+    const friend = friends.find((candidate) => candidate.id === friendParam);
+    if (!friend) return;
+    focusFriend(friend);
+    router.setParams({ friend: "" });
+  }, [friendParam, friends, focusFriend]);
 
   // Re-pressing the already-focused "Kartta" tab normally does nothing here,
   // so it's repurposed as a one-tap way to step back: collapse the friend
@@ -857,16 +881,6 @@ export default function HomeScreen() {
     rgba: string;
   };
 
-  // Helper function to ensure valid hex color
-  const getValidColor = (color?: string): string => {
-    if (!color) return "#3478F5";
-    // Check if it's a valid hex color
-    if (/^#([A-Fa-f0-9]{6}|[A-Fa-f0-9]{3})$/.test(color)) {
-      return color;
-    }
-    return "#3478F5"; // Default color if invalid
-  };
-
   // Create GeoJSON features from rooms with geometry
   const roomsWithGeometry = useMemo(
     () =>
@@ -882,48 +896,26 @@ export default function HomeScreen() {
     });
   }, [roomsWithGeometry, selectedFloor]);
 
-  // Helper function to determine WC type from room name
-  const getWCType = (roomName: unknown): "wc" | "men" | "women" | null => {
-    const name = roomName == null ? "" : String(roomName).toLowerCase();
-    if (name.includes("wc")) {
-      if (name.includes("miehet")) return "men";
-      if (name.includes("naiset")) return "women";
-      return "wc";
-    }
-    return null;
-  };
-
+  // One tint for WCs and one for the areas you walk through; every other room
+  // is the same grey, so that the blue of your lesson is what stands out. A
+  // colour picked by hand in the editor (Helmet's orange) is kept.
   const roomsGeoJSON = useMemo(() => {
     const features = filteredRoomsWithGeometry.map((room) => {
-      const roomColor = getValidColor(room.color);
-      const [r, g, b] = [
-        parseInt(roomColor.slice(1, 3), 16),
-        parseInt(roomColor.slice(3, 5), 16),
-        parseInt(roomColor.slice(5, 7), 16),
-      ];
-
-      const roomNumber =
-        room.room_number == null ? "" : String(room.room_number).trim();
-      const roomTitle = room.title == null ? "" : String(room.title).trim();
-      const isWC = getWCType(roomTitle || roomNumber) !== null;
-
+      const category = roomCategory(room.title, room.room_number, room.color);
       return {
         type: "Feature",
         geometry: room.geometry,
         properties: {
           id: room.id,
-          roomNumber,
-          roomNumberMaxTextSize: getRoomNumberMaxTextSize(
-            room.geometry,
-            roomNumber,
-          ),
-          title: roomTitle || "Untitled Room",
           isSelected: selectedRoomId === room.id,
-          color: roomColor,
-          isWC: isWC,
-          // Pre-calculate RGBA values for unselected state
-          rgba: `rgba(${r}, ${g}, ${b}, 0.5)`,
-        },
+          isLesson: lessonRoom?.id === room.id,
+          fill:
+            category === "custom"
+              ? (customRoomColour(room.color) ?? mapPalette.classroom)
+              : category === "wc" || category === "open"
+                ? mapPalette[category]
+                : mapPalette.classroom,
+        } satisfies RoomFeatureProperties,
       };
     });
 
@@ -931,7 +923,35 @@ export default function HomeScreen() {
       type: "FeatureCollection",
       features,
     } as any; // Type assertion to fix the TypeScript error with rnmapbox/maps
-  }, [filteredRoomsWithGeometry, selectedRoomId]);
+  }, [filteredRoomsWithGeometry, selectedRoomId, lessonRoom, mapPalette]);
+
+  // Labels are points of their own, so that one can step aside when a friend
+  // stands in the middle of the room it names.
+  const roomLabelsGeoJSON = useMemo(() => {
+    const faces = friendPins
+      .filter((pin) => pin.floor === selectedFloor)
+      .map((pin) => pin.coordinates);
+    const features = filteredRoomsWithGeometry.flatMap((room) => {
+      const category = roomCategory(room.title, room.room_number, room.color);
+      const label = roomLabel(room.title, room.room_number, category);
+      const centre = roomCentroid(room);
+      if (!label || !centre) return [];
+      return [
+        {
+          type: "Feature",
+          geometry: { type: "Point", coordinates: centre },
+          properties: {
+            label,
+            subtitle: roomSubtitle(room.title, room.room_number),
+            shift: labelShift(centre, faces, LABEL_CLEARANCE_M),
+            minor: category === "wc" || category === "lift",
+            accent: selectedRoomId === room.id || lessonRoom?.id === room.id,
+          },
+        },
+      ];
+    });
+    return { type: "FeatureCollection", features } as GeoJSON.FeatureCollection;
+  }, [filteredRoomsWithGeometry, friendPins, selectedFloor, selectedRoomId, lessonRoom]);
 
   const queueGeoJSON = useMemo(() => {
     if (
@@ -966,129 +986,69 @@ export default function HomeScreen() {
     } as any;
   }, [queueStatus, roomsWithGeometry, selectedFloor]);
 
-  // Create GeoJSON for WC room symbols
-  const wcRoomsGeoJSON = useMemo(() => {
-    const wcFeatures = filteredRoomsWithGeometry
-      .filter((room) => getWCType(room.title || room.room_number))
-      .map((room) => {
-        const wcType = getWCType(room.title || room.room_number);
+  // Filter features by selected floor. "floor-plan" records describe the
+  // editor's traced image overlay, not anything in the building: one of them
+  // spans the whole campus, and drawing it laid a blue slab over floor 1.
+  const filteredFeatures = useMemo(
+    () =>
+      features.filter(
+        (feature) =>
+          feature &&
+          typeof feature.floor === "number" &&
+          feature.floor === selectedFloor &&
+          feature.type !== "floor-plan",
+      ),
+    [features, selectedFloor],
+  );
 
-        return {
-          type: "Feature",
-          geometry: room.geometry,
-          properties: {
-            id: room.id,
-            wcType: wcType,
-          },
-        };
-      });
-
-    return {
-      type: "FeatureCollection",
-      features: wcFeatures,
-    } as any;
-  }, [filteredRoomsWithGeometry]);
-
-  // Filter features by selected floor
-  const filteredFeatures = useMemo(() => {
-    const filtered = features.filter((feature) => {
-      // Add safety checks for feature structure
-      if (!feature || typeof feature.floor !== "number") {
-        console.warn("🏗️ Invalid feature found:", feature);
-        return false;
-      }
-      return feature.floor === selectedFloor;
-    });
-
-    console.log(`🏗️ Filtering features for floor ${selectedFloor}:`, {
-      totalFeatures: features.length,
-      filteredFeatures: filtered.length,
-      invalidFeatures:
-        features.length -
-        features.filter((f) => f && typeof f.floor === "number").length,
-    });
-
-    return filtered;
-  }, [features, selectedFloor]);
-
-  // Create GeoJSON for features with extrusion heights
+  // Create GeoJSON for features
   const featuresGeoJSON = useMemo(() => {
     const geoFeatures = filteredFeatures
-      .filter((feature) => {
-        // Safety checks for geometry
-        if (!feature.geometry) {
-          console.warn("🏗️ Feature missing geometry:", feature.id);
-          return false;
-        }
-        if (!feature.geometry.type || !feature.geometry.coordinates) {
-          console.warn(
-            "🏗️ Feature has invalid geometry structure:",
-            feature.id,
-            feature.geometry,
-          );
-          return false;
-        }
-        // Check if coordinates are properly formatted
-        if (!Array.isArray(feature.geometry.coordinates)) {
-          console.warn(
-            "🏗️ Feature geometry coordinates not an array:",
-            feature.id,
-          );
-          return false;
-        }
-        return true;
-      })
-      .map((feature) => {
-        // Set height based on feature type
-        const height = feature.type === "wall" ? 5 : 2; // 5m for walls, 2m for other features
-
-        return {
-          type: "Feature",
-          geometry: feature.geometry,
-          properties: {
-            id: feature.id,
-            type: feature.type,
-            floor: feature.floor,
-            height: height,
-            ...feature.properties,
-          },
-        };
-      });
-
-    console.log(`🏗️ Features GeoJSON for floor ${selectedFloor}:`, {
-      totalFiltered: filteredFeatures.length,
-      validFeatures: geoFeatures.length,
-      invalidFeatures: filteredFeatures.length - geoFeatures.length,
-      wallFeatures: geoFeatures.filter((f) => f.properties.type === "wall")
-        .length,
-    });
+      .filter(
+        (feature) =>
+          !!feature.geometry?.type && Array.isArray(feature.geometry.coordinates),
+      )
+      .map((feature) => ({
+        type: "Feature",
+        geometry: feature.geometry,
+        properties: {
+          ...feature.properties,
+          id: feature.id,
+          type: feature.type,
+          floor: feature.floor,
+        },
+      }));
 
     return {
       type: "FeatureCollection",
       features: geoFeatures,
     } as any;
-  }, [filteredFeatures, selectedFloor]);
+  }, [filteredFeatures]);
 
   // Create GeoJSON for friend locations
   // Spiderfy logic: spread friends at the same coordinates in a circle
   const friendsGeoJSON = useMemo(() => {
-    // Filter friends to show on the selected floor and with valid location
-    const friendsToShow = friendsWithLocations.filter((friend) => {
-      const hasLocation = !!friend.location;
-      const friendFloor = Number(friend.floor);
-      const selectedFloorNum = Number(selectedFloor);
-      return hasLocation && friendFloor === selectedFloorNum;
-    });
-
     // Group friends by their coordinates (rounded to 5 decimals)
-    const coordKey = (loc: [number, number]) =>
-      loc[0].toFixed(5) + "," + loc[1].toFixed(5);
-    const groups: Record<string, FriendWithLocation[]> = {};
-    friendsToShow.forEach((friend) => {
-      if (!friend.location) return;
-      const key = coordKey(friend.location);
-      if (!groups[key]) groups[key] = [];
-      groups[key].push(friend);
+    const groups: Record<string, typeof friendPins> = {};
+    for (const pin of friendPins) {
+      if (pin.floor !== selectedFloor) continue;
+      const key = pin.coordinates.map((value) => value.toFixed(5)).join(",");
+      (groups[key] ??= []).push(pin);
+    }
+
+    const toFeature = (
+      { friend, kind }: (typeof friendPins)[number],
+      coordinates: [number, number],
+    ) => ({
+      type: "Feature",
+      geometry: { type: "Point", coordinates },
+      properties: {
+        id: friend.id,
+        kind,
+        color: friend.color || DEFAULT_USER_COLOR,
+        initial: friend.name.charAt(0).toUpperCase(),
+        textColor: getReadableLabelColor(friend.color || DEFAULT_USER_COLOR),
+      },
     });
 
     // For each group, if more than one friend, offset their positions in a circle
@@ -1104,57 +1064,28 @@ export default function HomeScreen() {
       return { dLat, dLng };
     };
 
-    Object.entries(groups).forEach(([key, group]) => {
+    for (const group of Object.values(groups)) {
       if (group.length === 1) {
-        const friend = group[0];
-        features.push({
-          type: "Feature",
-          geometry: {
-            type: "Point",
-            coordinates: friend.location!,
-          },
-          properties: {
-            id: friend.id,
-            name: friend.name,
-            status: friend.status || "at school",
-            color: friend.color,
-            initial: friend.name.charAt(0).toUpperCase(),
-            textColor: getReadableLabelColor(friend.color || "#2b7fff"),
-          },
-        });
-      } else {
-        // Spread friends in a circle
-        const [lng, lat] = group[0].location!;
-        const { dLat, dLng } = metersToDegrees(offsetMeters, lat);
-        const angleStep = (2 * Math.PI) / group.length;
-        group.forEach((friend, idx) => {
-          const angle = idx * angleStep;
-          const offsetLng = lng + Math.cos(angle) * dLng;
-          const offsetLat = lat + Math.sin(angle) * dLat;
-          features.push({
-            type: "Feature",
-            geometry: {
-              type: "Point",
-              coordinates: [offsetLng, offsetLat],
-            },
-            properties: {
-              id: friend.id,
-              name: friend.name,
-              status: friend.status || "at school",
-              color: friend.color,
-              initial: friend.name.charAt(0).toUpperCase(),
-              textColor: getReadableLabelColor(friend.color || "#2b7fff"),
-            },
-          });
-        });
+        features.push(toFeature(group[0], group[0].coordinates));
+        continue;
       }
-    });
+      // Spread friends in a circle
+      const [lng, lat] = group[0].coordinates;
+      const { dLat, dLng } = metersToDegrees(offsetMeters, lat);
+      const angleStep = (2 * Math.PI) / group.length;
+      group.forEach((pin, idx) => {
+        const angle = idx * angleStep;
+        features.push(
+          toFeature(pin, [lng + Math.cos(angle) * dLng, lat + Math.sin(angle) * dLat]),
+        );
+      });
+    }
 
     return {
       type: "FeatureCollection",
       features,
     } as any;
-  }, [friendsWithLocations, selectedFloor]);
+  }, [friendPins, selectedFloor]);
 
   // Create GeoJSON for local user location
   const localUserLocationGeoJSON = useMemo(() => {
@@ -1223,20 +1154,29 @@ export default function HomeScreen() {
     if (localUserLocation.floor != null) {
       setSelectedFloor(localUserLocation.floor);
     }
-    setCameraConfig({
-      centerCoordinate: localUserLocation.coordinates,
-      zoomLevel: 20,
-      animationDuration: 700,
-    });
-  }, [localUserLocation]);
+    moveCamera(localUserLocation.coordinates, FOCUS_ZOOM, 700, COVERED_AT_REST);
+  }, [localUserLocation, moveCamera]);
 
-  // The queue pill steps aside while the map is being moved, and comes
-  // back once it has been still for a moment.
+  // Whether the camera is resting on your marker. Measured where the map
+  // settles rather than flagged by `recenterOnUser`, so anything else that
+  // moves it — a pan, opening a room — clears it without being told to.
+  const [cameraCenter, setCameraCenter] = useState<[number, number] | null>(
+    null,
+  );
+  const userCoordinates = localUserLocation?.coordinates ?? null;
+  const isCentered =
+    !!cameraCenter &&
+    !!userCoordinates &&
+    metersBetween(cameraCenter, userCoordinates) < CENTERED_WITHIN_M;
+
+  // The pills step aside while the map is being moved, and come back once it
+  // has been still for a moment.
   const [pillsResting, setPillsResting] = useState(true);
   const mapMoving = useRef(false);
   const restTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const onMapGesture = useCallback(() => {
+    mapTouched.current = true;
     if (restTimer.current) clearTimeout(restTimer.current);
     restTimer.current = null;
     if (mapMoving.current) return;
@@ -1262,18 +1202,28 @@ export default function HomeScreen() {
     },
     [],
   );
+  const pillsShown = pillsTappable && pillsResting;
 
-  // Whether the camera is resting on your marker. Measured where the map
-  // settles rather than flagged by `recenterOnUser`, so anything else that
-  // moves it — a pan, opening a room — clears it without being told to.
-  const [cameraCenter, setCameraCenter] = useState<[number, number] | null>(
-    null,
-  );
-  const userCoordinates = localUserLocation?.coordinates ?? null;
-  const isCentered =
-    !!cameraCenter &&
-    !!userCoordinates &&
-    metersBetween(cameraCenter, userCoordinates) < CENTERED_WITHIN_M;
+  const handleFloorChange = useCallback((floor: number) => {
+    mapTouched.current = true;
+    setSelectedFloor(floor);
+  }, []);
+
+  // Search lowers the sheet, and raises it again when it closes — unless it
+  // closed because something was picked, whose card needs the sheet low.
+  // A ref, as the field reports its closing a moment after the pick.
+  const cardOpen = useRef(false);
+  useEffect(() => {
+    cardOpen.current = Boolean(selectedRoomId || friendId || canteenVisible);
+  }, [selectedRoomId, friendId, canteenVisible]);
+  const handleSearchFocus = useCallback(() => {
+    roomModalRef.current?.close();
+    friendModalRef.current?.close();
+    mapBottomSheetRef.current?.snapToMin();
+  }, []);
+  const handleSearchBlur = useCallback(() => {
+    if (!cardOpen.current) mapBottomSheetRef.current?.snapToMid();
+  }, []);
 
   // A function of whether the search shows it, so its glass can hide itself.
   const recenterButton = (visible: boolean) => (
@@ -1284,9 +1234,7 @@ export default function HomeScreen() {
       disabled={!userCoordinates || !visible}
       onPress={recenterOnUser}
       // Real glass answers a touch itself; the blur fallback needs a cue.
-      style={({ pressed }) => [
-        !HAS_LIQUID_GLASS && pressed && { opacity: 0.6 },
-      ]}
+      style={({ pressed }) => [!HAS_LIQUID_GLASS && pressed && { opacity: 0.6 }]}
     >
       <GlassSurface
         radius={SEARCH_HEIGHT / 2}
@@ -1295,19 +1243,13 @@ export default function HomeScreen() {
         style={styles.recenterButton}
       >
         {/* Filled while the map is on you, an outline once it isn't — the
-          same cue Apple Maps gives with its own location button. */}
+            same cue Apple Maps gives with its own location button. */}
         <PlatformSymbol
           ios={isCentered ? "location.fill" : "location"}
           android={isCentered ? "my_location" : "location_searching"}
           size={20}
           tintColor={
-            isCentered
-              ? isDark
-                ? colors.accentDark
-                : colors.accent
-              : userCoordinates
-                ? colors.textMuted
-                : colors.textFaint
+            isCentered ? theme.accent : userCoordinates ? theme.textMuted : theme.textFaint
           }
         />
       </GlassSurface>
@@ -1353,15 +1295,20 @@ export default function HomeScreen() {
               simultaneousRotateAndPinchZoomEnabled: true,
             }}
           >
-            {/* Map image assets */}
             <Images
-              images={{ stairsIcon: require("../../assets/icons/stairs.png") }}
+              images={{
+                stairsIcon: isDark
+                  ? require("../../assets/map/stairs-dark.png")
+                  : require("../../assets/map/stairs-light.png"),
+                lessonRing: require("../../assets/map/lesson-ring.png"),
+              }}
             />
             <Camera
               centerCoordinate={cameraConfig.centerCoordinate}
               zoomLevel={cameraConfig.zoomLevel}
               animationDuration={cameraConfig.animationDuration}
-              pitch={5}
+              pitch={MAP_PITCH}
+              padding={cameraPadding}
               maxBounds={{
                 ne: [24.858, 60.205],
                 sw: [24.777, 60.161],
@@ -1372,355 +1319,453 @@ export default function HomeScreen() {
               allowUpdates={true}
               followUserLocation={false}
             />
-            {/* Room Geometries */}
-            {roomsGeoJSON.features.length > 0 && (
-              <ShapeSource
-                id="roomsSource"
-                shape={roomsGeoJSON}
-                onPress={handleRoomFeaturePress}
-              >
-                <SymbolLayer
-                  id="room-numbers"
-                  style={{
-                    textField: ["get", "roomNumber"],
-                    textSize: [
-                      "interpolate",
-                      ["exponential", 2],
-                      ["zoom"],
-                      13.5,
-                      [
-                        "max",
-                        MIN_ROOM_LABEL_TEXT_SIZE,
-                        ["*", ["get", "roomNumberMaxTextSize"], 0.005524],
-                      ],
-                      ROOM_LABEL_REFERENCE_ZOOM,
-                      [
-                        "max",
-                        MIN_ROOM_LABEL_TEXT_SIZE,
-                        ["get", "roomNumberMaxTextSize"],
-                      ],
-                    ],
-                    textAnchor: "center",
-                    textAllowOverlap: true,
-                    textIgnorePlacement: true,
-                    textOpacity: 0.9,
-                    textColor: isDark ? "#ffffffff" : "#424853ff",
-                    textHaloColor: isDark ? "#20242A" : "#FFFFFF",
-                    textHaloWidth: 0.75,
-                  }}
-                />
-                <SymbolLayer
-                  id="room-symbols"
-                  minZoomLevel={20}
-                  style={{
-                    textField: ["get", "title"],
-                    textSize: 12,
-                    textAnchor: "center",
-                    textAllowOverlap: false,
-                    textIgnorePlacement: false,
-                    textOpacity: 1,
-                    textColor: isDark ? "#ffffffff" : "#606875",
-                    textHaloColor: "white",
-                    textHaloWidth: 0,
-                    textTranslate: [0, 10],
-                  }}
-                />
-                <FillLayer
-                  id="room-fill"
-                  style={{
-                    fillColor: [
-                      "case",
-                      ["==", ["get", "isSelected"], true],
-                      ["get", "color"],
-                      ["get", "isWC"],
-                      "#E7F0FF", // Blue color for WC rooms
-                      ["get", "rgba"],
-                    ],
-                    fillOpacity: 0.8,
-                    fillOutlineColor: "#fff",
-                  }}
-                />
-              </ShapeSource>
-            )}
+            <Light style={WALL_LIGHT} />
+            {/* Every source below stays mounted, empty when there is nothing to
+                draw. The map stacks layers in the order they are added, so
+                one that came and went would return on top of all the rest:
+                the walls over the room labels, say. */}
+            {/* Room floors. Their labels are a separate source further down,
+                so the walls drawn in between cannot cover them. */}
+            <ShapeSource
+              id="roomsSource"
+              shape={roomsGeoJSON}
+              onPress={handleRoomFeaturePress}
+            >
+              {/* The building under its rooms: a pale base that shows a little way
+                  outside them, over the same shape a few points lower on the screen
+                  as the side of the slab, so the floor reads as one solid thing.
+                  Both are lines round every room, as wide in metres at every zoom.
+                  A blurred shadow broke into spikes where the rooms' lines met. */}
+              <LineLayer
+                id="building-plinth"
+                style={{
+                  lineColor: mapPalette.plinth,
+                  lineJoin: "round",
+                  lineWidth: ["interpolate", ["exponential", 2], ["zoom"], 15, 1.1, 21, 70],
+                  lineTranslate: [0, 4],
+                  lineTranslateAnchor: "viewport",
+                }}
+              />
+              <LineLayer
+                id="building-base"
+                style={{
+                  lineColor: mapPalette.open,
+                  lineJoin: "round",
+                  lineWidth: ["interpolate", ["exponential", 2], ["zoom"], 15, 1.1, 21, 70],
+                }}
+              />
+              <FillLayer
+                id="room-fill"
+                style={{
+                  fillColor: [
+                    "case",
+                    ["any", ["==", ["get", "isSelected"], true], ["==", ["get", "isLesson"], true]],
+                    // Opaque: the dark accent tint is an 8-digit hex,
+                    // which the map's colour parser is not sure to read.
+                    theme.event,
+                    ["get", "fill"],
+                  ],
+                  fillOpacity: 1,
+                }}
+              />
+              <LineLayer
+                id="room-edge"
+                style={{
+                  lineColor: mapPalette.roomEdge,
+                  lineWidth: ["interpolate", ["linear"], ["zoom"], 16, 0.5, 18, 1, 20, 1.5],
+                }}
+              />
+            </ShapeSource>
 
-            {queueGeoJSON.features.length > 0 && (
-              <ShapeSource id="queueStatusSource" shape={queueGeoJSON}>
-                <FillLayer
-                  id="queue-status-fill"
-                  style={{
-                    fillColor: ["get", "color"],
-                    fillOpacity: 0.34,
-                    fillOutlineColor: ["get", "color"],
-                  }}
-                />
-                <SymbolLayer
-                  id="queue-status-label"
-                  minZoomLevel={16}
-                  style={{
-                    textField: ["get", "label"],
-                    textSize: 13,
-                    textAnchor: "center",
-                    textAllowOverlap: false,
-                    textIgnorePlacement: false,
-                    textColor: isDark ? "#FFFFFF" : "#20242A",
-                    textHaloColor: isDark ? "#20242A" : "#FFFFFF",
-                    textHaloWidth: 1.5,
-                  }}
-                />
-              </ShapeSource>
-            )}
+            <ShapeSource id="queueStatusSource" shape={queueGeoJSON}>
+              <FillLayer
+                id="queue-status-fill"
+                style={{
+                  fillColor: ["get", "color"],
+                  fillOpacity: 0.34,
+                  fillOutlineColor: ["get", "color"],
+                }}
+              />
+            </ShapeSource>
 
-            {/* WC Room Symbols */}
-            {wcRoomsGeoJSON.features.length > 0 && (
-              <ShapeSource id="wcRoomsSource" shape={wcRoomsGeoJSON}>
-                <SymbolLayer
-                  id="wc-symbols"
-                  minZoomLevel={18}
-                  maxZoomLevel={22}
-                  style={{
-                    textField: [
-                      "case",
-                      ["==", ["get", "wcType"], "men"],
-                      "♂",
-                      ["==", ["get", "wcType"], "women"],
-                      "♀",
-                      "WC",
+            {/* Low walls and furniture. They rise from nothing as the map
+                zooms in, so the campus view stays a clean plan. */}
+            <ShapeSource id="featuresSource" shape={featuresGeoJSON}>
+              <FillLayer
+                id="stairs-fill"
+                filter={["==", ["get", "type"], "stairs"]}
+                style={{ fillColor: mapPalette.stairs }}
+              />
+              <FillExtrusionLayer
+                id="walls-and-furniture"
+                filter={["in", ["get", "type"], ["literal", ["wall", "furniture"]]]}
+                minZoomLevel={15.5}
+                // The typings ask for both ends; the map itself stops at 21.
+                maxZoomLevel={24}
+                style={{
+                  fillExtrusionColor: [
+                    "match",
+                    ["get", "type"],
+                    "wall",
+                    mapPalette.wall,
+                    mapPalette.furniture,
+                  ],
+                  fillExtrusionHeight: [
+                    "interpolate",
+                    ["linear"],
+                    ["zoom"],
+                    16,
+                    0,
+                    17.3,
+                    [
+                      "match",
+                      ["get", "type"],
+                      "wall",
+                      WALL_HEIGHT_M,
+                      FURNITURE_HEIGHT_M,
                     ],
-                    textSize: [
-                      "interpolate",
-                      ["linear"],
-                      ["zoom"],
-                      18,
-                      16,
-                      19,
-                      20,
-                      22,
-                      26,
-                    ],
-                    textAnchor: "center",
-                    textAllowOverlap: true,
-                    textIgnorePlacement: true,
-                    textOpacity: 0.9,
-                    textColor: "#888",
-                    textHaloColor: "white",
-                    textHaloWidth: 1,
-                    textTranslate: [0, -10],
-                  }}
-                />
-              </ShapeSource>
-            )}
+                  ],
+                  // Darkens a wall towards its foot, which on one this low
+                  // reads as a dirty edge round every room.
+                  fillExtrusionVerticalGradient: false,
+                }}
+              />
+              <SymbolLayer
+                id="stairs-icons"
+                filter={["==", ["get", "type"], "stairs"]}
+                minZoomLevel={16}
+                style={{
+                  iconImage: "stairsIcon",
+                  iconSize: ["interpolate", ["linear"], ["zoom"], 16, 0.12, 18, 0.24, 21, 0.36],
+                  iconAllowOverlap: true,
+                  iconIgnorePlacement: true,
+                }}
+              />
+            </ShapeSource>
 
-            {/* Building Features (walls, etc.) */}
-            {featuresGeoJSON.features.length > 0 && (
-              <ShapeSource id="featuresSource" shape={featuresGeoJSON}>
-                <FillExtrusionLayer
-                  id="features-extrusion"
-                  minZoomLevel={10}
-                  maxZoomLevel={22}
-                  style={{
-                    fillExtrusionColor: [
-                      "case",
-                      ["==", ["get", "type"], "wall"],
-                      isDark ? "#666666" : "#EFF2F7", // Brown color for walls
-                      "#B0C9F2", // Gray for other features
-                    ],
-                    fillExtrusionHeight: ["get", "height"],
-                    fillExtrusionBase: 0,
-                    fillExtrusionOpacity: 0.9,
-                  }}
-                />
-                {/* Stair Icons for stairs features */}
-                <SymbolLayer
-                  id="stairs-icons"
-                  filter={["==", ["get", "type"], "stairs"]}
-                  minZoomLevel={16}
-                  maxZoomLevel={22}
-                  style={{
-                    iconImage: "stairsIcon",
-                    iconSize: [
-                      "interpolate",
-                      ["linear"],
-                      ["zoom"],
-                      16,
-                      0.5,
-                      18,
-                      0.75,
-                      22,
-                      1.1,
-                    ],
-                    iconAllowOverlap: true,
-                    iconIgnorePlacement: true,
-                    iconAnchor: "center",
-                  }}
-                />
-              </ShapeSource>
-            )}
+            {/* Your next lesson's room and the one you opened, outlined over
+                the walls, which would hide a line drawn with the floors. */}
+            <ShapeSource id="roomOutlinesSource" shape={roomsGeoJSON}>
+              <LineLayer
+                id="room-outlines"
+                filter={[
+                  "any",
+                  ["==", ["get", "isSelected"], true],
+                  ["==", ["get", "isLesson"], true],
+                ]}
+                style={{
+                  lineColor: theme.accent,
+                  lineJoin: "round",
+                  lineWidth: ["case", ["==", ["get", "isSelected"], true], 3, 2],
+                }}
+              />
+            </ShapeSource>
 
-            <RasterLayer
-              id="buildingImageLayer"
-              sourceID="buildingImage"
-              style={{
-                rasterOpacity: 0,
-              }}
-            />
+            {/* A fixed screen size with collision: a room whose label does
+                not fit waits for the next zoom level instead of piling on
+                top of its neighbours'. */}
+            <ShapeSource id="roomLabelsSource" shape={roomLabelsGeoJSON}>
+              <SymbolLayer
+                id="room-labels"
+                minZoomLevel={16.5}
+                style={{
+                  textField: ["get", "label"],
+                  textFont: ["Noto Sans Bold"],
+                  textSize: [
+                    "interpolate",
+                    ["linear"],
+                    ["zoom"],
+                    16.5,
+                    ["case", ["get", "minor"], 8, 10],
+                    18.5,
+                    ["case", ["get", "minor"], 10, 13],
+                    21,
+                    ["case", ["get", "minor"], 12, 15],
+                  ],
+                  textMaxWidth: 7,
+                  textAnchor: "center",
+                  // Clear of a face, whose radius is about two lines of text.
+                  textOffset: [
+                    "match",
+                    ["get", "shift"],
+                    "up",
+                    ["literal", [0, -2.1]],
+                    "down",
+                    ["literal", [0, 2.1]],
+                    ["literal", [0, 0]],
+                  ],
+                  textColor: [
+                    "case",
+                    ["get", "accent"],
+                    theme.accent,
+                    ["get", "minor"],
+                    mapPalette.labelSecondary,
+                    mapPalette.label,
+                  ],
+                  textHaloColor: mapPalette.labelHalo,
+                  textHaloWidth: 1.2,
+                  // Yours is never the one left out for want of space.
+                  symbolSortKey: ["case", ["get", "accent"], 0, ["get", "minor"], 2, 1],
+                }}
+              />
+              <SymbolLayer
+                id="room-subtitles"
+                filter={[
+                  "all",
+                  ["!=", ["get", "subtitle"], ""],
+                  ["==", ["get", "shift"], "none"],
+                ]}
+                minZoomLevel={18.8}
+                style={{
+                  textField: ["get", "subtitle"],
+                  textFont: ["Noto Sans Regular"],
+                  textSize: 10,
+                  textAnchor: "top",
+                  textOffset: [0, 0.9],
+                  textMaxWidth: 8,
+                  textColor: mapPalette.labelSecondary,
+                  textHaloColor: mapPalette.labelHalo,
+                  textHaloWidth: 1.2,
+                }}
+              />
+            </ShapeSource>
 
-            {/*            <CustomUserLocation ref={customUserLocationRef} />
-          </ShapeSource>
+            <ShapeSource id="queueStatusLabelSource" shape={queueGeoJSON}>
+              <SymbolLayer
+                id="queue-status-label"
+                minZoomLevel={16}
+                style={{
+                  textField: ["get", "label"],
+                  textFont: ["Noto Sans Bold"],
+                  textSize: 13,
+                  textAnchor: "center",
+                  textColor: mapPalette.label,
+                  textHaloColor: mapPalette.labelHalo,
+                  textHaloWidth: 1.5,
+                }}
+              />
+            </ShapeSource>
 
-          {/* Friend Location Markers */}
-            {friendsGeoJSON.features.length > 0 && (
-              <ShapeSource
-                id="friendsSource"
-                shape={friendsGeoJSON}
-                onPress={handleFriendFeaturePress}
-                cluster={true}
-                clusterRadius={40}
-                clusterMaxZoomLevel={16}
-              >
-                <CircleLayer
-                  id="friend-cluster-circles"
-                  filter={["has", "point_count"]}
-                  style={{
-                    circleColor: "#888",
-                    circleRadius: [
-                      "step",
-                      ["get", "point_count"],
-                      16,
-                      5,
-                      20,
-                      10,
-                      24,
-                      25,
-                      28,
-                    ],
-                    circleOpacity: 0.8,
-                  }}
-                />
-                <SymbolLayer
-                  id="friend-cluster-count"
-                  filter={["has", "point_count"]}
-                  style={{
-                    textField: ["get", "point_count"],
-                    textSize: 15,
-                    textColor: "white",
-                    textFont: ["Open Sans Bold", "Arial Unicode MS Bold"],
-                    textAnchor: "center",
-                    textOffset: [0, 0],
-                  }}
-                />
-                <CircleLayer
-                  id="friend-circles"
-                  filter={["!", ["has", "point_count"]]}
-                  style={{
-                    circleRadius: [
-                      "interpolate",
-                      ["linear"],
-                      ["zoom"],
-                      10,
-                      4,
-                      18,
-                      16,
-                    ],
-                    circleStrokeColor: isDark ? "#171717" : "#fff",
-                    circleColor: ["get", "color"],
-                    circleStrokeWidth: 2,
-                    circleOpacity: 1,
-                  }}
-                />
-                <SymbolLayer
-                  id="friend-labels"
-                  filter={["!", ["has", "point_count"]]}
-                  style={{
-                    textField: ["get", "initial"],
-                    textSize: 15,
-                    textColor: ["get", "textColor"],
-                    textAnchor: "center",
-                    textHaloColor: ["get", "color"],
-                    textHaloWidth: 1,
-                  }}
-                />
-              </ShapeSource>
-            )}
+            {/* Friends as Find My draws people: a filled disc in their own
+                colour with a white ring and a soft shadow under it. Faded
+                when the position is a few minutes old, and with a dashed ring
+                in place of the white one where only their timetable puts them. */}
+            <ShapeSource
+              id="friendsSource"
+              shape={friendsGeoJSON}
+              onPress={handleFriendFeaturePress}
+              cluster={true}
+              clusterRadius={40}
+              clusterMaxZoomLevel={16}
+            >
+              <CircleLayer
+                id="friend-cluster-circles"
+                filter={["has", "point_count"]}
+                style={{
+                  circleColor: theme.accent,
+                  circleRadius: [
+                    "step",
+                    ["get", "point_count"],
+                    14,
+                    5,
+                    18,
+                    10,
+                    22,
+                  ],
+                  circleStrokeColor: mapPalette.pinRing,
+                  circleStrokeWidth: 2.5,
+                }}
+              />
+              <SymbolLayer
+                id="friend-cluster-count"
+                filter={["has", "point_count"]}
+                style={{
+                  textField: ["get", "point_count"],
+                  textFont: ["Noto Sans Bold"],
+                  textSize: 14,
+                  textColor: "white",
+                  textAllowOverlap: true,
+                }}
+              />
+              <CircleLayer
+                id="friend-shadows"
+                filter={[
+                  "all",
+                  ["!", ["has", "point_count"]],
+                  ["==", ["get", "kind"], "live"],
+                ]}
+                style={{
+                  circleRadius: [
+                    "interpolate",
+                    ["linear"],
+                    ["zoom"],
+                    15,
+                    9,
+                    18,
+                    15,
+                    21,
+                    18,
+                  ],
+                  circleColor: mapPalette.pinShadow,
+                  circleBlur: 0.6,
+                  circleTranslate: [0, 2],
+                }}
+              />
+              <CircleLayer
+                id="friend-circles"
+                filter={["!", ["has", "point_count"]]}
+                style={{
+                  circleRadius: [
+                    "interpolate",
+                    ["linear"],
+                    ["zoom"],
+                    15,
+                    7,
+                    18,
+                    13,
+                    21,
+                    16,
+                  ],
+                  circleColor: ["get", "color"],
+                  circleOpacity: [
+                    "match",
+                    ["get", "kind"],
+                    "live",
+                    1,
+                    "recent",
+                    0.6,
+                    1,
+                  ],
+                  circleStrokeColor: [
+                    "case",
+                    ["==", ["get", "kind"], "lesson"],
+                    ["get", "color"],
+                    mapPalette.pinRing,
+                  ],
+                  circleStrokeWidth: 3,
+                  circleStrokeOpacity: [
+                    "match",
+                    ["get", "kind"],
+                    "live",
+                    1,
+                    "recent",
+                    0.7,
+                    1,
+                  ],
+                  circlePitchAlignment: "viewport",
+                  // One size across the tilted map, as the letters and the
+                  // dashed ring have, or the ring would come off its pin.
+                  circlePitchScale: "viewport",
+                }}
+              />
+              <SymbolLayer
+                id="friend-lesson-rings"
+                filter={[
+                  "all",
+                  ["!", ["has", "point_count"]],
+                  ["==", ["get", "kind"], "lesson"],
+                ]}
+                style={{
+                  iconImage: "lessonRing",
+                  // The ring is 60px in radius in its file; these lay it over
+                  // the circle's own stroke at each zoom.
+                  iconSize: [
+                    "interpolate",
+                    ["linear"],
+                    ["zoom"],
+                    15,
+                    0.142,
+                    18,
+                    0.242,
+                    21,
+                    0.292,
+                  ],
+                  iconAllowOverlap: true,
+                  iconIgnorePlacement: true,
+                }}
+              />
+              <SymbolLayer
+                id="friend-labels"
+                filter={["!", ["has", "point_count"]]}
+                minZoomLevel={16.5}
+                style={{
+                  textField: ["get", "initial"],
+                  textFont: ["Noto Sans Bold"],
+                  textSize: [
+                    "interpolate",
+                    ["linear"],
+                    ["zoom"],
+                    16.5,
+                    9,
+                    18,
+                    13,
+                    21,
+                    15,
+                  ],
+                  textColor: ["get", "textColor"],
+                  textAllowOverlap: true,
+                  textIgnorePlacement: true,
+                }}
+              />
+            </ShapeSource>
 
-            {/* Local User Location - Add this after friend locations */}
-            {localUserLocationGeoJSON.features.length > 0 && (
-              <ShapeSource
-                id="localUserLocationSource"
-                shape={localUserLocationGeoJSON}
-              >
-                {/* User accuracy circle */}
-                <CircleLayer
-                  id="local-user-accuracy-circle"
-                  style={{
-                    circleRadius: [
-                      "interpolate",
-                      ["linear"],
-                      ["zoom"],
-                      10,
-                      ["*", ["get", "radius"], 0.0132], // Meters to pixels at zoom 10
-                      12,
-                      ["*", ["get", "radius"], 0.0527], // Meters to pixels at zoom 12
-                      15,
-                      ["*", ["get", "radius"], 0.4219], // Meters to pixels at zoom 15
-                      17,
-                      ["*", ["get", "radius"], 1.6892], // Meters to pixels at zoom 17
-                      19,
-                      ["*", ["get", "radius"], 6.7568], // Meters to pixels at zoom 19
-                      20,
-                      ["*", ["get", "radius"], 13.5135], // Meters to pixels at zoom 20
-                      21,
-                      ["*", ["get", "radius"], 27.027], // Meters to pixels at zoom 21
-                    ],
-                    circleColor: "#3478F5",
-                    circleOpacity: 0.15, // Increased for testing
-                    circleStrokeColor: "#3478F5",
-                    circleStrokeWidth: 2,
-                    circleStrokeOpacity: 0.4,
-                  }}
-                />
-                {/* User location dot */}
-                <CircleLayer
-                  id="local-user-location-dot"
-                  style={{
-                    circleRadius: [
-                      "interpolate",
-                      ["linear"],
-                      ["zoom"],
-                      3,
-                      5,
-                      8,
-                      10,
-                    ],
-                    // circleRadius: 10,
-                    circleColor: "#3478F5",
-                    circleStrokeColor: isDark ? "#171717" : "#fff",
-                    circleStrokeWidth: 4,
-                    circleOpacity: 1,
-                  }}
-                />
-                {/* User indicator pulse effect */}
-                {/* <CircleLayer
-                  id="local-user-pulse"
-                  style={{
-                    circleRadius: [
-                      "interpolate",
-                      ["linear"],
-                      ["zoom"],
-                      10,
-                      12,
-                      18,
-                      28,
-                    ],
-                    // circleRadius: 12,
-                    circleColor: "#3478F5",
-                    circleOpacity: 0.3,
-                    circleStrokeColor: "#3478F5",
-                    circleStrokeWidth: 1,
-                    circleStrokeOpacity: 0.6,
-                  }}
-                /> */}
-              </ShapeSource>
-            )}
+            {/* Your position: the accent dot with a white ring, inside a
+                faint circle as wide as the beacon estimate's uncertainty. */}
+            <ShapeSource
+              id="localUserLocationSource"
+              shape={localUserLocationGeoJSON}
+            >
+              <CircleLayer
+                id="local-user-accuracy-circle"
+                style={{
+                  // Metres to pixels at Otaniemi's latitude, per zoom.
+                  circleRadius: [
+                    "interpolate",
+                    ["linear"],
+                    ["zoom"],
+                    10,
+                    ["*", ["get", "radius"], 0.0132],
+                    12,
+                    ["*", ["get", "radius"], 0.0527],
+                    15,
+                    ["*", ["get", "radius"], 0.4219],
+                    17,
+                    ["*", ["get", "radius"], 1.6892],
+                    19,
+                    ["*", ["get", "radius"], 6.7568],
+                    20,
+                    ["*", ["get", "radius"], 13.5135],
+                    21,
+                    ["*", ["get", "radius"], 27.027],
+                  ],
+                  circleColor: theme.accent,
+                  circleOpacity: 0.12,
+                  circleStrokeColor: theme.accent,
+                  circleStrokeWidth: 1,
+                  circleStrokeOpacity: 0.3,
+                  circlePitchAlignment: "map",
+                }}
+              />
+              <CircleLayer
+                id="local-user-shadow"
+                style={{
+                  circleRadius: 12,
+                  circleColor: mapPalette.pinShadow,
+                  circleBlur: 0.6,
+                  circleTranslate: [0, 1.5],
+                }}
+              />
+              <CircleLayer
+                id="local-user-location-dot"
+                style={{
+                  circleRadius: 8,
+                  circleColor: theme.accent,
+                  circleStrokeColor: mapPalette.pinRing,
+                  circleStrokeWidth: 3,
+                  circlePitchAlignment: "viewport",
+                }}
+              />
+            </ShapeSource>
           </MapView>
           </MapBlurTarget>
 
@@ -1732,26 +1777,65 @@ export default function HomeScreen() {
               }}
               style={[styles.pillRow, pillRowStyle]}
             >
-              {queueStatus ? (
-                <View
-                  style={styles.pillShrink}
-                  pointerEvents={pillsResting ? "auto" : "none"}
-                >
+              <View
+                style={styles.pillColumn}
+                pointerEvents={pillsResting ? "box-none" : "none"}
+              >
+                {nextLesson && lessonPillLabel ? (
                   <MapGlassPill
-                    visible={pillsTappable && pillsResting}
+                    visible={pillsShown}
+                    onPress={
+                      lessonRoom
+                        ? () => handleRoomPress(lessonRoom.id, { focusMap: true })
+                        : undefined
+                    }
+                    accessibilityLabel={[
+                      nextLesson.when === "now" ? "Tunti nyt" : "Seuraava tunti",
+                      nextLesson.lesson.code || nextLesson.lesson.title,
+                      lessonPillLabel,
+                      lessonCountdown,
+                    ]
+                      .filter(Boolean)
+                      .join(", ")}
+                    style={styles.pillShrink}
+                  >
+                    <View style={[styles.pillBadge, { backgroundColor: theme.accent }]}>
+                      <PlatformSymbol
+                        ios="graduationcap.fill"
+                        android="school"
+                        size={11}
+                        tintColor={mapPalette.pinRing}
+                      />
+                    </View>
+                    <Text
+                      numberOfLines={1}
+                      style={[styles.pillLabel, { color: theme.text }]}
+                    >
+                      {lessonPillLabel}
+                    </Text>
+                    {lessonCountdown ? (
+                      <Text style={[styles.pillDetail, { color: theme.textMuted }]}>
+                        {lessonCountdown}
+                      </Text>
+                    ) : null}
+                  </MapGlassPill>
+                ) : null}
+                {queueStatus ? (
+                  <MapGlassPill
+                    visible={pillsShown}
                     onPress={() => setCanteenVisible(true)}
                     accessibilityLabel={`Ruokalinjasto: ${queuePillLabel(queueStatus)}. Avaa vilkkaus ja ruokalista.`}
                     style={styles.pillShrink}
                   >
                     {/* Dressed as a button rather than a label: a filled badge
-                        leading, a semibold title, a chevron trailing. */}
+                        leading, a chevron trailing. */}
                     <View
                       style={[
-                        styles.queueBadge,
+                        styles.pillBadge,
                         {
                           backgroundColor: queueStatus.reporting_open
                             ? getQueueColor(queueStatus.status_level)
-                            : colors.textMuted,
+                            : theme.textMuted,
                         },
                       ]}
                     >
@@ -1759,19 +1843,19 @@ export default function HomeScreen() {
                         ios="fork.knife"
                         android="restaurant"
                         size={11}
-                        tintColor="#fff"
+                        tintColor={mapPalette.pinRing}
                       />
                     </View>
                     <Text
                       numberOfLines={1}
                       style={[
                         styles.pillLabel,
-                        styles.queuePillLabel,
-                        { color: isDark ? colors.textOnDark : colors.text },
-                        // A stale or closed reading is shown, but quieter.
-                        (!queueStatus.reporting_open ||
-                          queueStatus.status_is_stale) && {
-                          color: colors.textMuted,
+                        {
+                          // A stale or closed reading is shown, but quieter.
+                          color:
+                            !queueStatus.reporting_open || queueStatus.status_is_stale
+                              ? theme.textMuted
+                              : theme.text,
                         },
                       ]}
                     >
@@ -1782,38 +1866,38 @@ export default function HomeScreen() {
                       android="chevron_right"
                       size={11}
                       weight="semibold"
-                      tintColor={colors.textMuted}
+                      tintColor={theme.textMuted}
                     />
                   </MapGlassPill>
-                </View>
-              ) : (
-                <View />
-              )}
-
-              <View style={styles.pillRowEnd} pointerEvents="box-none">
-                <FloorStepper
-                  visible={pillsTappable}
-                  value={selectedFloor}
-                  onChange={setSelectedFloor}
-                  min={0}
-                  max={4}
-                />
+                ) : null}
               </View>
+
+              <FloorStepper
+                visible={pillsTappable}
+                value={selectedFloor}
+                onChange={handleFloorChange}
+                min={0}
+                max={4}
+                friendsAbove={friendsAbove}
+                friendsBelow={friendsBelow}
+              />
             </Animated.View>
           )}
 
           <GlobalSearch
-            roomModalRef={
-              roomModalRef as React.MutableRefObject<RoomModalSheetMethods>
-            }
-            onFocus={() => mapBottomSheetRef.current?.snapToMin()}
-            onBlur={() => mapBottomSheetRef.current?.snapToMid()}
-            selectedFloor={selectedFloor}
-            onFloorChange={setSelectedFloor}
+            friends={placedFriends}
+            now={now}
+            onFocus={handleSearchFocus}
+            onBlur={handleSearchBlur}
             accessory={recenterButton}
-            onRoomSelect={(roomId: string) =>
-              handleRoomPress(roomId, { focusMap: true })
-            }
+            onRoomSelect={(roomId) => {
+              cardOpen.current = true;
+              handleRoomPress(roomId, { focusMap: true });
+            }}
+            onFriendSelect={(friend) => {
+              cardOpen.current = true;
+              focusFriend(friend);
+            }}
           />
 
           <RoomModalSheet
@@ -1821,12 +1905,25 @@ export default function HomeScreen() {
             onDismiss={() => {
               setSelectedRoomId(null);
             }}
+            friends={placedFriends}
+            ownLesson={
+              nextLesson && lessonRoom
+                ? { roomId: lessonRoom.id, ...nextLesson.lesson }
+                : null
+            }
+            onFriendPress={(id) => {
+              const friend = friends.find((candidate) => candidate.id === id);
+              if (!friend) return;
+              roomModalRef.current?.close();
+              focusFriend(friend);
+            }}
           />
 
           <FriendModalSheet
             ref={friendModalRef}
             onDismiss={() => setFriendId("")}
-            initialSnap="mid"
+            // Low, so the friend is still in sight on the map above it.
+            initialSnap="min"
           >
             <FriendProfileSheetContent
               friend={selectedFriend}
@@ -1839,7 +1936,7 @@ export default function HomeScreen() {
                 await handleBlockFriend(id);
                 await refreshFriends();
               }}
-              onReport={handleReportFriend}
+              onReport={reportFriend}
             />
           </FriendModalSheet>
 
@@ -1932,55 +2029,12 @@ export default function HomeScreen() {
                   keyboardShouldPersistTaps="handled"
                   ListHeaderComponent={
                     <>
-                      {/* A native search field — system fill, magnifying
-                          glass, clear button — with adding a friend as a
-                          plain accent glyph beside it, as iOS sets an add
-                          action next to a list's search. */}
-                      <View style={styles.friendsListHeader}>
-                        <View
-                          style={[
-                            styles.friendSearchField,
-                            { backgroundColor: listColors.fill },
-                          ]}
-                        >
-                          <PlatformSymbol
-                            ios="magnifyingglass"
-                            android="search"
-                            size={16}
-                            weight="medium"
-                            tintColor={listColors.secondaryLabel}
-                          />
-                          <TextInput
-                            placeholder="Hae kavereita"
-                            value={searchQuery}
-                            onChangeText={setSearchQuery}
-                            placeholderTextColor={listColors.secondaryLabel}
-                            selectionColor={accentColor}
-                            returnKeyType="search"
-                            onFocus={() => {
-                              mapBottomSheetRef.current?.snapToMax();
-                            }}
-                            style={[
-                              styles.friendSearchInput,
-                              { color: listColors.label },
-                            ]}
-                          />
-                          {!!searchQuery && (
-                            <Pressable
-                              accessibilityRole="button"
-                              accessibilityLabel="Tyhjennä haku"
-                              hitSlop={10}
-                              onPress={() => setSearchQuery("")}
-                            >
-                              <PlatformSymbol
-                                ios="xmark.circle.fill"
-                                android="cancel"
-                                size={16}
-                                tintColor={listColors.tertiaryLabel}
-                              />
-                            </Pressable>
-                          )}
-                        </View>
+                      <OfflineNotice />
+                      {/* Adding a friend sits on the friends' own heading,
+                          as iOS sets an add action beside a section, with
+                          the waiting requests as a badge on it. */}
+                      <View style={styles.friendsSectionRow}>
+                        <FriendsSectionHeader />
                         <Pressable
                           onPress={() => router.push("/friends/add")}
                           accessibilityRole="button"
@@ -2010,66 +2064,24 @@ export default function HomeScreen() {
                           )}
                         </Pressable>
                       </View>
-                      {/* You, first — as Find My leads its list with "Me".
-                          Tapping takes the map to you. Out of the way while
-                          searching, where it would only ever be noise. */}
-                      {me && !searchQuery && (
-                        <MeRow
-                          name={me.name}
-                          color={me.color}
-                          location={
-                            recentLocation
-                              ? [
-                                  recentLocation.currentRoom ??
-                                    "Tuntematon tila",
-                                  recentLocation.floor != null
-                                    ? `${recentLocation.floor}. krs`
-                                    : null,
-                                ]
-                                  .filter(Boolean)
-                                  .join(" · ")
-                              : null
-                          }
-                          onPress={
-                            userCoordinates ? recenterOnUser : undefined
-                          }
-                        />
-                      )}
-                      {me && !searchQuery && <FriendsSectionHeader />}
+                      {/* Only once there is somebody to be seen by. */}
+                      {sharing === false && friends.length > 0 ? (
+                        <NotSharingRow onShared={() => setSharing(true)} />
+                      ) : null}
+                      {sharing && friends.length > 0 ? <BackgroundLocationRow /> : null}
                     </>
                   }
-                  data={filteredFriends}
+                  data={placedFriends}
                   keyExtractor={(item) => item.id}
                   renderItem={({ item }) => (
                     <FriendItem
                       friend={item}
-                      onPress={() => {
-                        handleFriendOpen(item.id);
-                        if (
-                          item.location &&
-                          Array.isArray(item.location) &&
-                          item.location.length === 2
-                        ) {
-                          if (
-                            typeof item.floor === "number" &&
-                            Number.isFinite(item.floor)
-                          ) {
-                            setSelectedFloor(item.floor);
-                          }
-                          setCameraConfig({
-                            centerCoordinate: [
-                              item.location[0],
-                              item.location[1],
-                            ],
-                            zoomLevel: 20,
-                            animationDuration: 1000,
-                          });
-                        }
-                      }}
+                      now={now}
+                      onPress={() => focusFriend(item)}
                     />
                   )}
                   // Hairlines between rows, inset to start under the
-                  // name as UIKit's are, and never after the last.
+                  // name as UIKit's are.
                   ItemSeparatorComponent={() => (
                     <View
                       style={[
@@ -2078,6 +2090,37 @@ export default function HomeScreen() {
                       ]}
                     />
                   )}
+                  ListFooterComponent={
+                    me ? (
+                      <>
+                        {placedFriends.length > 0 ? (
+                          <View
+                            style={[
+                              styles.friendSeparator,
+                              { backgroundColor: listColors.separator },
+                            ]}
+                          />
+                        ) : null}
+                        <MeRow
+                          name={me.name}
+                          color={me.color}
+                          location={
+                            localUserLocation
+                              ? [
+                                  localUserLocation.currentRoom ?? "Tuntematon tila",
+                                  localUserLocation.floor != null
+                                    ? `${localUserLocation.floor}. krs`
+                                    : null,
+                                ]
+                                  .filter(Boolean)
+                                  .join(" · ")
+                              : null
+                          }
+                          onPress={userCoordinates ? recenterOnUser : undefined}
+                        />
+                      </>
+                    ) : null
+                  }
                   scrollEnabled={currentSnapIndex === 2}
                   contentContainerStyle={{ paddingBottom: 80 }}
                   ListEmptyComponent={
@@ -2091,39 +2134,8 @@ export default function HomeScreen() {
                         onAction={retryFriends}
                       />
                     ) : (
-                      <Text
-                        style={[
-                          styles.friendsEmpty,
-                          { color: listColors.secondaryLabel },
-                        ]}
-                      >
-                        Kavereita ei löytynyt
-                      </Text>
+                      <InviteFriendsCard code={me?.code ?? null} />
                     )
-                  }
-                  ListFooterComponent={
-                    // A plain accent row, as iOS ends a list with its
-                    // "Add…" action, rather than a boxed button.
-                    <Pressable
-                      accessibilityRole="button"
-                      style={({ pressed }) => [
-                        styles.addFriendRow,
-                        pressed && { backgroundColor: listColors.highlight },
-                      ]}
-                      onPress={() => router.push("/friends/add")}
-                    >
-                      <PlatformSymbol
-                        ios="person.badge.plus"
-                        android="person_add"
-                        size={20}
-                        tintColor={accentColor}
-                      />
-                      <Text
-                        style={[styles.addFriendText, { color: accentColor }]}
-                      >
-                        Lisää kaveri
-                      </Text>
-                    </Pressable>
                   }
                 />
               </BottomSheetView>
@@ -2142,29 +2154,14 @@ const styles = StyleSheet.create({
   },
   // The friends list, laid out as a native iOS list: system font, system
   // fills and separators, sizes from UIKit's own search field and rows.
-  friendsListHeader: {
+  // The Kaverit heading with the add button at its end, on one baseline.
+  friendsSectionRow: {
     flexDirection: "row",
     alignItems: "center",
-    // Small, because the button's box already pads its glyph by 9pt.
-    gap: 6,
-    paddingHorizontal: 16,
-    paddingTop: 4,
-    paddingBottom: 12,
+    justifyContent: "space-between",
+    paddingRight: 8,
   },
-  // A capsule, as iOS 26 shapes a search field inside a glass sheet, so it
-  // echoes the sheet's own rounded corners instead of iOS 18's rectangle.
-  friendSearchField: {
-    flex: 1,
-    height: 40,
-    borderRadius: 20,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    paddingHorizontal: 12,
-  },
-  friendSearchInput: { ...fonts.regular, flex: 1, fontSize: 17, paddingVertical: 0 },
-  // The search field's own height, with the glyph centred in it, so the
-  // two share a centre line rather than the glyph riding on its padding.
+  // A 40pt target with the glyph centred in it.
   addFriendIconButton: {
     width: 40,
     height: 40,
@@ -2190,16 +2187,6 @@ const styles = StyleSheet.create({
     height: StyleSheet.hairlineWidth,
     marginLeft: FRIEND_ROW_SEPARATOR_INSET,
   },
-  friendsEmpty: { ...fonts.regular, fontSize: 15, textAlign: "center", padding: 20 },
-  addFriendRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    marginTop: 4,
-  },
-  addFriendText: { ...fonts.regular, fontSize: 17 },
   map: {
     flex: 1,
   },
@@ -2222,21 +2209,12 @@ const styles = StyleSheet.create({
     alignItems: "flex-end",
     gap: 10,
   },
-  pillRowEnd: {
-    flexDirection: "row",
-    alignItems: "flex-end",
-    gap: 8,
-    flexShrink: 1,
-  },
-  // Either pill gives way rather than pushing the other off screen.
+  // Gives way rather than pushing the floor stepper off screen.
+  pillColumn: { flexShrink: 1, alignItems: "flex-start", gap: 8 },
   pillShrink: { flexShrink: 1 },
-  pillLabel: {
-    ...fonts.medium,
-    fontSize: 13,
-    flexShrink: 1,
-  },
-  queuePillLabel: { ...fonts.medium, fontSize: 14 },
-  queueBadge: {
+  pillLabel: { ...fonts.medium, fontSize: 14, flexShrink: 1 },
+  pillDetail: { ...fonts.medium, fontSize: 14, fontVariant: ["tabular-nums"] },
+  pillBadge: {
     width: 22,
     height: 22,
     borderRadius: 11,

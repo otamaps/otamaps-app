@@ -4,6 +4,7 @@ import {
   BLE_HEARTBEAT_MS,
   BLE_MOVEMENT_UPLOAD_METERS,
   BLE_MOVEMENT_UPLOAD_MIN_INTERVAL_MS,
+  BLE_POSITION_CURRENT_MS,
   BLE_RSSI_THRESHOLD,
   BeaconAdvertisement,
   BeaconObservation,
@@ -11,10 +12,19 @@ import {
   LocationUploadReason,
   OTAMAPS_SERVICE_UUID,
 } from "./bleTrackingTypes";
+import { FloorOf, RoomPrint, guessFloor } from "./bleFloorCore";
 import { distanceBetweenCoordinatesMeters } from "./blePositionEstimator";
 
-const SWITCH_MARGIN_DB = 6;
-const SWITCH_CONSECUTIVE_READINGS = 3;
+const SWITCH_MARGIN_DB = 3;
+const SWITCH_HOLD_MS = 10_000;
+const QUICK_SWITCH_MARGIN_DB = 6;
+const QUICK_SWITCH_READINGS = 3;
+/** How long another floor has to be the likelier one before it is believed. */
+const FLOOR_HOLD_MS = 8_000;
+/** Beacons are heard one by one, so the first few say little about the floor. */
+const SETTLE_MS = 3_000;
+/** Comparing with every recorded room for every signal would be waste. */
+const FLOOR_CHECK_MS = 1_000;
 const MAX_BEACON_ID_LENGTH = 64;
 const RSSI_EMA_ALPHA = 0.25;
 
@@ -51,12 +61,10 @@ function decodeBeaconId(encoded: string | null | undefined): string | null {
 
 export function parseBeaconAdvertisement(
   advertisement: BeaconAdvertisement,
-  seenAt = Date.now()
+  seenAt = Date.now(),
+  threshold = BLE_RSSI_THRESHOLD
 ): BeaconObservation | null {
-  if (
-    advertisement.rssi == null ||
-    advertisement.rssi < BLE_RSSI_THRESHOLD
-  ) {
+  if (advertisement.rssi == null || advertisement.rssi < threshold) {
     return null;
   }
 
@@ -88,6 +96,19 @@ export function pruneStaleObservations(
   );
 }
 
+/**
+ * Whether a position worked out at `estimatedAt` still says where the phone
+ * is. The tracker keeps its last position for good, across restarts too, and
+ * stamps its snapshot anew on every tick, beacons or none, so only the time
+ * of the estimate itself tells yesterday's classroom from this one.
+ */
+export function isPositionCurrent(
+  estimatedAt: number | null | undefined,
+  now = Date.now()
+): boolean {
+  return estimatedAt != null && now - estimatedAt <= BLE_POSITION_CURRENT_MS;
+}
+
 export function smoothBeaconObservation(
   previous: BeaconObservation | null | undefined,
   next: BeaconObservation,
@@ -110,81 +131,183 @@ export function smoothBeaconObservation(
 
 export interface SelectionResult {
   selectedBeaconId: string | null;
+  /** The floor you are on, which may not be the selected beacon's own. */
+  floor: string | null;
+  /** The recorded room it was told from, when it was told from one. */
+  room: RoomPrint | null;
+  /** The beacon or the floor is another than at the last call. */
   changed: boolean;
+  /** Heard for long enough to be told to anyone else. */
+  settled: boolean;
 }
 
+export interface SelectionOptions {
+  /** Everything heard, the signals too faint to be a position by included. */
+  heard?: BeaconObservation[];
+  /** `undefined` for a beacon that is not in the catalogue. */
+  floorOf?: FloorOf;
+  prints?: RoomPrint[];
+  staleAfterMs?: number;
+  /**
+   * Decide on the first clear signal. iOS wakes the app for seconds at a time
+   * in the background, where waiting to be sure means never deciding.
+   */
+  quick?: boolean;
+}
+
+/**
+ * Picks the floor, then the beacon on it that the position is told by.
+ *
+ * Both are held on to. A phone lying between two beacons hears now one and now
+ * the other better, and changing with every signal moved it between rooms
+ * hundreds of times an hour, with an upload each time.
+ */
 export class BeaconSelectionEngine {
   private selectedBeaconId: string | null = null;
-  private candidateBeaconId: string | null = null;
-  private candidateCount = 0;
+  private candidate: { id: string; since: number; readings: number } | null = null;
+  private floor: string | null = null;
+  private room: RoomPrint | null = null;
+  private otherFloorSince: number | null = null;
+  private floorCheckedAt = Number.NEGATIVE_INFINITY;
+  private firstHeardAt: number | null = null;
 
   reset(): void {
     this.selectedBeaconId = null;
-    this.candidateBeaconId = null;
-    this.candidateCount = 0;
+    this.candidate = null;
+    this.floor = null;
+    this.room = null;
+    this.otherFloorSince = null;
+    this.floorCheckedAt = Number.NEGATIVE_INFINITY;
+    this.firstHeardAt = null;
   }
 
   getSelectedBeaconId(): string | null {
     return this.selectedBeaconId;
   }
 
+  getFloor(): string | null {
+    return this.floor;
+  }
+
+  getRoom(): RoomPrint | null {
+    return this.room;
+  }
+
   select(
     observations: BeaconObservation[],
-    now = Date.now()
+    now = Date.now(),
+    options: SelectionOptions = {}
   ): SelectionResult {
-    const active = pruneStaleObservations(observations, now).sort(
-      (a, b) => b.rssi - a.rssi
-    );
-    const strongest = active[0] ?? null;
-    const previous = this.selectedBeaconId;
+    const { floorOf, quick = false, staleAfterMs } = options;
+    const previous = { id: this.selectedBeaconId, floor: this.floor };
+    let active = pruneStaleObservations(observations, now, staleAfterMs);
 
-    if (!strongest) {
+    if (active.length === 0) {
       this.reset();
-      return { selectedBeaconId: null, changed: previous !== null };
+      return this.result(previous, false);
+    }
+    this.firstHeardAt ??= now;
+    const settled = quick || now - this.firstHeardAt >= SETTLE_MS;
+
+    if (floorOf) {
+      // A new beacon that is not in the catalogue yet has no place to be at.
+      // It hid the known ones beside it. With no known one it is still
+      // selected, as that is what makes the catalogue look it up.
+      const known = active.filter((item) => floorOf(item.id) !== undefined);
+      if (known.length > 0) active = known;
+
+      if (quick || !settled || now - this.floorCheckedAt >= FLOOR_CHECK_MS) {
+        this.floorCheckedAt = now;
+        this.chooseFloor(
+          pruneStaleObservations(options.heard ?? observations, now, staleAfterMs),
+          floorOf,
+          options.prints,
+          now,
+          quick || !settled
+        );
+      }
+      // None of its beacons may be near enough, on a floor with few of them.
+      const onFloor = active.filter((item) => floorOf(item.id) === this.floor);
+      if (onFloor.length > 0) active = onFloor;
     }
 
-    const selected = this.selectedBeaconId
-      ? active.find((item) => item.id === this.selectedBeaconId)
-      : null;
+    active.sort((a, b) => b.rssi - a.rssi);
+    this.chooseBeacon(active, now, quick, settled);
+    return this.result(previous, settled);
+  }
 
-    if (!selected) {
+  private result(
+    previous: { id: string | null; floor: string | null },
+    settled: boolean
+  ): SelectionResult {
+    return {
+      selectedBeaconId: this.selectedBeaconId,
+      floor: this.floor,
+      room: this.room,
+      changed:
+        previous.id !== this.selectedBeaconId || previous.floor !== this.floor,
+      settled,
+    };
+  }
+
+  private chooseFloor(
+    heard: BeaconObservation[],
+    floorOf: FloorOf,
+    prints: RoomPrint[] | undefined,
+    now: number,
+    atOnce: boolean
+  ): void {
+    const guess = guessFloor(heard, floorOf, prints);
+    if (!guess) return;
+    if (guess.floor === this.floor) {
+      this.otherFloorSince = null;
+      this.room = guess.room;
+      return;
+    }
+    this.otherFloorSince ??= now;
+    if (
+      atOnce ||
+      this.floor === null ||
+      now - this.otherFloorSince >= FLOOR_HOLD_MS
+    ) {
+      this.floor = guess.floor;
+      this.room = guess.room;
+      this.otherFloorSince = null;
+    }
+  }
+
+  private chooseBeacon(
+    active: BeaconObservation[],
+    now: number,
+    quick: boolean,
+    settled: boolean
+  ): void {
+    const strongest = active[0];
+    const selected = active.find((item) => item.id === this.selectedBeaconId);
+    if (!selected || !settled || selected.id === strongest.id) {
       this.selectedBeaconId = strongest.id;
-      this.candidateBeaconId = null;
-      this.candidateCount = 0;
-      return {
-        selectedBeaconId: strongest.id,
-        changed: previous !== strongest.id,
-      };
+      this.candidate = null;
+      return;
     }
 
-    if (selected.id === strongest.id) {
-      this.candidateBeaconId = null;
-      this.candidateCount = 0;
-      return { selectedBeaconId: selected.id, changed: false };
+    const lead = strongest.rssi - selected.rssi;
+    if (!this.candidate || (quick && this.candidate.id !== strongest.id)) {
+      // Started by a clear lead, and kept until the selected one is strongest
+      // again. Asking for the clear lead all the way through would leave you
+      // in the room you came from whenever the two are only a few dB apart.
+      if (!quick && lead < SWITCH_MARGIN_DB) return;
+      this.candidate = { id: strongest.id, since: now, readings: 0 };
     }
-
-    if (strongest.rssi - selected.rssi >= SWITCH_MARGIN_DB) {
+    this.candidate.readings += 1;
+    if (
+      quick
+        ? lead >= QUICK_SWITCH_MARGIN_DB ||
+          this.candidate.readings >= QUICK_SWITCH_READINGS
+        : now - this.candidate.since >= SWITCH_HOLD_MS
+    ) {
       this.selectedBeaconId = strongest.id;
-      this.candidateBeaconId = null;
-      this.candidateCount = 0;
-      return { selectedBeaconId: strongest.id, changed: true };
+      this.candidate = null;
     }
-
-    if (this.candidateBeaconId === strongest.id) {
-      this.candidateCount += 1;
-    } else {
-      this.candidateBeaconId = strongest.id;
-      this.candidateCount = 1;
-    }
-
-    if (this.candidateCount >= SWITCH_CONSECUTIVE_READINGS) {
-      this.selectedBeaconId = strongest.id;
-      this.candidateBeaconId = null;
-      this.candidateCount = 0;
-      return { selectedBeaconId: strongest.id, changed: true };
-    }
-
-    return { selectedBeaconId: selected.id, changed: false };
   }
 }
 
@@ -248,12 +371,15 @@ export function createLocationFix(
   selectedBeaconId: string,
   observations: BeaconObservation[],
   observedAt = Date.now(),
-  uploadReason?: LocationUploadReason
+  uploadReason?: LocationUploadReason,
+  place: Pick<LocationFix, "floor" | "room"> = {},
+  staleAfterMs?: number
 ): LocationFix {
   return {
     selectedBeaconId,
-    observations: pruneStaleObservations(observations, observedAt),
+    observations: pruneStaleObservations(observations, observedAt, staleAfterMs),
     observedAt,
+    ...place,
     ...(uploadReason ? { uploadReason } : {}),
   };
 }

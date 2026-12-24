@@ -40,6 +40,14 @@ test("exams match on the course code without the group", () => {
   assert.equal(rows[1].exam, false);
 });
 
+test("exams match when Wilma names the group and the course together", () => {
+  // As Wilma sends it: see the server's fixture in `src/__tests__/helpers.ts`.
+  const lessons = [L("08:15", "09:30", "KE06.07"), L("09:45", "11:00", "ENA04.1")];
+  for (const course of ["KE06.07 KE06", "KE06 KE06.07", " ke06.07  ke06 ", "KE06.07", "KE06"]) {
+    assert.deepEqual(buildAgenda(lessons, null, [course]).map((r) => r.exam), [true, false], course);
+  }
+});
+
 test("times are normalised and empty lessons dropped", () => {
   const rows = buildAgenda([L("8:15:00", "9:30:00", "A1"), L("10:00", "10:00", "B1")], null);
   assert.equal(rows.length, 1);
@@ -199,4 +207,20 @@ test("names a room by its number alone, or by name for the named rooms", () => {
   assert.equal(roomBadge("Yrityskylä (3001)"), "Yrityskylä");
   assert.equal(roomBadge("Liikuntasali"), "Liikuntasali");
   assert.equal(roomBadge(""), "");
+});
+
+const { colourLessons } = require("../.expo/day-agenda-test-build/dayAgendaCore.js");
+
+test("lessons take their palkki when it arrives, and stay as they were otherwise", () => {
+  const plain = [L("08:15", "09:30", "FY08.D2"), L("09:45", "11:00", "ENA04.1")];
+  const palkit = new Map([["FY08.D2", 4]]);
+  const coloured = colourLessons(plain, palkit);
+  assert.deepEqual(coloured.map((lesson) => lesson.palkki ?? null), [4, null]);
+  // The lesson with no palkki is the same object, and so is a whole day the
+  // palkit do not change: the grid redraws only what is new.
+  assert.equal(coloured[1], plain[1]);
+  assert.equal(colourLessons(coloured, palkit), coloured);
+  assert.equal(colourLessons(plain, new Map()), plain);
+  // A course moved out of its palkki loses the colour.
+  assert.equal(colourLessons(coloured, new Map())[0].palkki, null);
 });

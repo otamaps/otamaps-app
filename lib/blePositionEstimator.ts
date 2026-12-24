@@ -16,7 +16,8 @@ function isFiniteCoordinate(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value);
 }
 
-function normalizeFloor(floor: string | null | undefined): string | null {
+/** The database may hand a floor over as a number, and the ground floor is 0. */
+export function normalizeFloor(floor: string | number | null | undefined): string | null {
   if (floor == null) return null;
   const normalized = String(floor).trim();
   return normalized.length > 0 ? normalized : null;
@@ -78,19 +79,28 @@ function ensureAnchorIncluded(
   );
 }
 
+/**
+ * `floor` is the one told from everything heard. When no beacon of it is near
+ * enough to be a position by, the ones above and below still say where on the
+ * floor you are.
+ */
 export function estimatePosition(
   selectedBeaconId: string,
   observations: BeaconObservation[],
-  catalog: ReadonlyMap<string, BeaconCatalogEntry>
+  catalog: ReadonlyMap<string, BeaconCatalogEntry>,
+  floor?: string | null
 ): PositionEstimate | null {
   const resolved = resolveBeaconObservations(observations, catalog);
   const anchor = resolved.find((beacon) => beacon.id === selectedBeaconId);
   if (!anchor) return null;
 
+  const chosenFloor = normalizeFloor(floor) ?? anchor.floor;
+  const betweenFloors = chosenFloor !== anchor.floor;
+
   const singleBeaconEstimate = (): PositionEstimate => ({
     anchorBeaconId: anchor.id,
     coordinates: anchor.coordinates,
-    floor: anchor.floor,
+    floor: chosenFloor,
     radius: calculateLocationRadius([anchor]),
     method: "single-beacon",
     contributorIds: [anchor.id],
@@ -101,7 +111,7 @@ export function estimatePosition(
   if (anchor.floor == null) return singleBeaconEstimate();
 
   const strongestOnFloor = resolved
-    .filter((beacon) => beacon.floor === anchor.floor)
+    .filter((beacon) => betweenFloors || beacon.floor === anchor.floor)
     .sort((a, b) => b.rssi - a.rssi)
     .slice(0, MAX_CONTRIBUTING_BEACONS);
   const contributors = ensureAnchorIncluded(strongestOnFloor, anchor);
@@ -128,7 +138,7 @@ export function estimatePosition(
   return {
     anchorBeaconId: anchor.id,
     coordinates: [longitudeTotal / weightTotal, latitudeTotal / weightTotal],
-    floor: anchor.floor,
+    floor: chosenFloor,
     radius: calculateLocationRadius(contributors),
     method: "weighted-centroid",
     contributorIds: contributors.map((beacon) => beacon.id),

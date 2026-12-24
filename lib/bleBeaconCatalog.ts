@@ -99,7 +99,9 @@ export class BeaconCatalogCache {
     if (this.refreshPromise) return this.refreshPromise;
     this.refreshPromise = (async () => {
       const fetched = await this.remote.fetchAll();
-      if (fetched) {
+      // An empty answer is what a signed-out phone gets, not a school without
+      // beacons, and must not take away the ones already known.
+      if (fetched && (fetched.length > 0 || this.entries.size === 0)) {
         this.replace(fetched, this.now());
         await this.storage.write(this.snapshot());
       }

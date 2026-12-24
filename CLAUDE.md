@@ -28,7 +28,7 @@ The owner, Farrukh, builds the app locally and tests every change on a real phon
 
 | Path | What is in it |
 | --- | --- |
-| `app/` | Routes. `(tabs)/` holds the three visible tabs (`home` = Wilma, `map`, `me`). `(app)/` holds the screens pushed from them (`wilma/`, `me/`, `friends/`, `debug/`). `welcome/` is login and onboarding. `_layout.tsx` is the root shell and `index.tsx` decides where a launch goes. |
+| `app/` | Routes. `(tabs)/` holds the three visible tabs (`home` = Tänään, the Wilma timetable; `map`; `friends` = Kaverit). `(app)/` holds the screens pushed from them (`wilma/`, `me/` = your own profile and settings, `friends/`, `debug/`). `welcome/` is login and onboarding. `_layout.tsx` is the root shell and `index.tsx` decides where a launch goes. |
 | `components/ui/` | The **design layer**: the theme and the shared building blocks every new screen is made from. Import from `@/components/ui`. |
 | `components/` (rest) | Feature components: `home/` (the Wilma dashboard), `map/` (glass controls), `sheets/` (bottom sheets), `schedule/`, `friends/`, `canteen/`. |
 | `constants/` | `theme.ts` (colours, radii) and `typography.ts` (fonts and the type scale). |
@@ -78,7 +78,7 @@ yarn test:lesson-labels
 yarn test:now-next
 ```
 
-There is no `yarn test` that runs everything. Seven test files in `tests/` have no script yet (`networkErrors`, `messageThread`, `scheduleDates`, `courseSelectionGrouping`, `friendPresentation`, `scheduleSharingSchema`, `canteenMenu`). To run one, copy the pattern of a `test:*` script: compile the helper with `tsc` into the `.expo/<name>-test-build` folder that the test file's `require` names, then run `node --test` on the test file.
+There is no `yarn test` that runs everything. Six test files in `tests/` have no script yet (`networkErrors`, `messageThread`, `scheduleDates`, `courseSelectionGrouping`, `scheduleSharingSchema`, `canteenMenu`). To run one, copy the pattern of a `test:*` script: compile the helper with `tsc` into the `.expo/<name>-test-build` folder that the test file's `require` names, then run `node --test` on the test file.
 
 If `npx tsc` prints "This is not the tsc command you are looking for", `node_modules` is missing. Run `yarn install`.
 

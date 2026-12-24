@@ -3,7 +3,7 @@ const ABORT_ERROR_CODES = new Set(["ABORT_ERR", "ERR_CANCELED"]);
 const ABORT_ERROR_MESSAGE =
   /(?:fetch request has been cancel(?:ed|led)|operation was aborted)/i;
 const TRANSIENT_NETWORK_MESSAGE =
-  /(?:network (?:connection )?(?:was )?lost|network request failed|could not connect|failed to connect|unable to resolve host|unknown host|name or service not known|temporary failure in name resolution|request timed out|timed out acquiring connection|error code:\s*50[234]|http\s*50[234]|pgrst003|statement timeout|canceling statement due to statement timeout)/i;
+  /(?:network (?:connection )?(?:was )?lost|network request failed|could not connect|failed to connect|unable to resolve host|unknown host|name or service not known|temporary failure in name resolution|request timed out|timed out acquiring connection|error code:\s*(?:50[234]|52\d|530|1033)\b|http\s*(?:50[234]|52\d|530)\b|pgrst003|statement timeout|canceling statement due to statement timeout)/i;
 const TRANSIENT_NETWORK_CODES = new Set([
   "ETIMEDOUT",
   "ECONNABORTED",

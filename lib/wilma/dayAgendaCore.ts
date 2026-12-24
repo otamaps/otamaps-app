@@ -76,7 +76,10 @@ export function buildAgenda(
     .sort((a, b) => minutesOf(a.start) - minutesOf(b.start) || minutesOf(a.end) - minutesOf(b.end));
   if (sorted.length === 0) return [];
 
-  const examCodes = new Set(examCourseCodes.map((code) => code.trim().toUpperCase()).filter(Boolean));
+  // Wilma names an exam's group and its course together: "KE06.07 KE06".
+  const examCodes = new Set(
+    examCourseCodes.flatMap((codes) => codes.toUpperCase().split(/\s+/)).filter(Boolean)
+  );
   const lunchWindow = lunch ? { start: clock(lunch.start), end: clock(lunch.end) } : null;
   const host = lunchWindow
     ? sorted.find(
@@ -275,6 +278,25 @@ export function palkkiByCode(
   }
   for (const code of conflicting) found.delete(code);
   return found;
+}
+
+/**
+ * The same lessons with their palkki from `palkkiByCode`. Returns the very
+ * same array when that changes nothing, so a column whose colours are already
+ * right is not drawn again.
+ */
+export function colourLessons(
+  agenda: AgendaLesson[],
+  palkit: Map<string, number>
+): AgendaLesson[] {
+  let changed = false;
+  const coloured = agenda.map((lesson) => {
+    const palkki = palkit.get(lesson.code.trim().toUpperCase()) ?? null;
+    if (palkki === (lesson.palkki ?? null)) return lesson;
+    changed = true;
+    return { ...lesson, palkki };
+  });
+  return changed ? coloured : agenda;
 }
 
 /**

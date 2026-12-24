@@ -52,6 +52,12 @@ test("recognizes temporary connectivity and backend-capacity failures", () => {
   );
   assert.equal(isTransientNetworkError({ code: "57014", message: "statement timeout" }), true);
   assert.equal(isTransientNetworkError(new Error("error code: 504")), true);
+  // Cloudflare's answers while the tunnel to the server is down.
+  assert.equal(isTransientNetworkError(new Error("error code: 1033")), true);
+  assert.equal(
+    isTransientNetworkError(new Error("Palvelin palautti virheellisen vastauksen (HTTP 530)")),
+    true
+  );
 });
 
 test("does not classify authentication or validation failures as network failures", () => {

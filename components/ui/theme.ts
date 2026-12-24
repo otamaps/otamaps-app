@@ -1,4 +1,10 @@
-import { colors, palkkiColors, type PalkkiColour } from "@/constants/theme";
+import {
+  colors,
+  mapColors,
+  palkkiColors,
+  type MapColours,
+  type PalkkiColour,
+} from "@/constants/theme";
 import { useColorScheme } from "react-native";
 
 /**
@@ -36,6 +42,8 @@ export type Palette = {
   /** Fill behind an accent icon or a quiet accent button. */
   accentTint: string;
   placeholder: string;
+  /** Dims the screen behind a question laid over it. */
+  scrim: string;
   /** The wash over a day with no school on it, such as a weekend. */
   offDay: string;
   /** The current-time line across the timetable. */
@@ -60,6 +68,8 @@ export type Palette = {
   dangerTint: string;
   /** The edge of a block filled with `dangerTint`. */
   dangerBorder: string;
+  /** The indoor map's floors, walls, labels and pins. */
+  map: MapColours;
 };
 
 const LIGHT: Palette = {
@@ -74,6 +84,7 @@ const LIGHT: Palette = {
   accent: colors.accent,
   accentTint: colors.accentTint,
   placeholder: colors.placeholder,
+  scrim: colors.scrim,
   offDay: colors.offDay,
   nowLine: colors.nowLine,
   onSolidTint: colors.onSolidTint,
@@ -86,6 +97,7 @@ const LIGHT: Palette = {
   danger: colors.danger,
   dangerTint: colors.dangerTint,
   dangerBorder: colors.dangerBorder,
+  map: mapColors.light,
 };
 
 const DARK: Palette = {
@@ -104,6 +116,7 @@ const DARK: Palette = {
   accent: colors.accentDark,
   accentTint: colors.accentTintDark,
   placeholder: colors.placeholderDark,
+  scrim: colors.scrim,
   offDay: colors.offDayDark,
   nowLine: colors.nowLineDark,
   onSolidTint: colors.onSolidTint,
@@ -116,6 +129,7 @@ const DARK: Palette = {
   danger: colors.danger,
   dangerTint: colors.dangerTintDark,
   dangerBorder: colors.dangerBorderDark,
+  map: mapColors.dark,
 };
 
 export type Theme = Palette & { isDark: boolean };

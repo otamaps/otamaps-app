@@ -3,6 +3,7 @@ import React, {
   forwardRef,
   useEffect,
   useImperativeHandle,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -26,11 +27,9 @@ import { nativeListColors } from "@/components/sheets/sheetTheme";
 import { PlatformSymbol } from "@/components/PlatformSymbol";
 import { useTheme } from "@/components/ui";
 import { fonts } from "@/constants/typography";
-
-interface RoomModalRef {
-  open: (roomId: string) => void;
-  close: () => void;
-}
+import { getReadableLabelColor } from "@/lib/color";
+import { friendPlaceLabel } from "@/lib/friendPresenceCore";
+import type { PlacedFriend } from "@/lib/friendsHandler";
 
 /** The search field's height; the map lines its recenter button up to it. */
 export const SEARCH_HEIGHT = 48;
@@ -38,15 +37,18 @@ export const SEARCH_HEIGHT = 48;
 const ACCESSORY_SLOT = SEARCH_HEIGHT + 12;
 /** The results panel's corners: rounder than a card, to sit under the capsule. */
 const RESULTS_RADIUS = 22;
+/** At most this many friends, so they never push every room out of the list. */
+const MAX_FRIEND_RESULTS = 5;
 
 interface GlobalSearchProps {
-  roomModalRef: React.RefObject<RoomModalRef>;
+  /** Your friends, found by name in the same field as the rooms. */
+  friends: PlacedFriend[];
+  /** The time the friends' ages are counted from. */
+  now: Date;
   onFocus?: () => void;
   onBlur?: () => void;
-  selectedFloor?: number;
-  onFloorChange?: (floor: number) => void;
-  onRoomSelect?: (roomId: string) => void;
-  /** A control beside the search field — the map's recenter button. */
+  onRoomSelect: (roomId: string) => void;
+  onFriendSelect: (friend: PlacedFriend) => void;
   /**
    * A control beside the field — the map's recenter button — told whether
    * it is showing, so glass in it can hide itself natively (see
@@ -59,6 +61,11 @@ export interface GlobalSearchMethods {
   focus: () => void;
 }
 
+type Result =
+  | { kind: "friend"; key: string; friend: PlacedFriend }
+  | { kind: "room"; key: string; hit: any };
+
+/** The map's one search field: rooms by number or name, and friends by name. */
 const GlobalSearch = forwardRef(function GlobalSearch(
   props: GlobalSearchProps,
   ref: React.Ref<GlobalSearchMethods>
@@ -66,11 +73,6 @@ const GlobalSearch = forwardRef(function GlobalSearch(
   const isDark = useColorScheme() === "dark";
   const theme = useTheme();
   const list = nativeListColors(isDark);
-  const {
-    roomModalRef,
-    selectedFloor: propSelectedFloor,
-    onFloorChange,
-  } = props;
   const { top } = useSafeAreaInsets();
   const [fontsLoaded] = useFonts({
     "Figtree-Regular": require("../assets/fonts/Figtree-Regular.ttf"),
@@ -81,7 +83,6 @@ const GlobalSearch = forwardRef(function GlobalSearch(
 
   const { query, refine } = useSearchBox({});
   const { hits } = useHits();
-  const [selectedFloor, setSelectedFloor] = useState(propSelectedFloor || 0);
   const [isFocused, setIsFocused] = useState(false);
   const [searchQuery, setSearchQuery] = useState(query);
 
@@ -99,32 +100,22 @@ const GlobalSearch = forwardRef(function GlobalSearch(
     },
   }));
 
-  // Update local floor state when prop changes
-  useEffect(() => {
-    if (propSelectedFloor !== undefined) {
-      setSelectedFloor(propSelectedFloor);
-    }
-  }, [propSelectedFloor]);
+  const results = useMemo<Result[]>(() => {
+    const needle = searchQuery.trim().toLocaleLowerCase("fi-FI");
+    if (!needle) return [];
+    return [
+      ...props.friends
+        .filter((friend) => friend.name.toLocaleLowerCase("fi-FI").includes(needle))
+        .slice(0, MAX_FRIEND_RESULTS)
+        .map((friend): Result => ({ kind: "friend", key: `friend-${friend.id}`, friend })),
+      ...hits.map((hit): Result => ({ kind: "room", key: hit.objectID, hit })),
+    ];
+  }, [hits, props.friends, searchQuery]);
 
   // Animate search results container when hits or query changes
   useEffect(() => {
-    console.log("Hits updated:", {
-      hitsCount: hits.length,
-      hits: hits,
-      firstHit: hits[0]
-        ? {
-            ...hits[0],
-            preview: {
-              room_number: hits[0].room_number,
-              description: hits[0].description,
-              type: hits[0].type,
-            },
-          }
-        : null,
-    });
-
     // Animate the results container height based on whether we have hits or not
-    if ((hits.length > 0 || searchQuery.length > 0) && isFocused) {
+    if ((results.length > 0 || searchQuery.length > 0) && isFocused) {
       Animated.timing(searchResultsHeight, {
         toValue: 1,
         duration: 200,
@@ -137,23 +128,11 @@ const GlobalSearch = forwardRef(function GlobalSearch(
         useNativeDriver: false,
       }).start();
     }
-  }, [hits, searchQuery, isFocused]);
-
-  // Debug: Log initial props and state
-  useEffect(() => {
-    console.log("Search component mounted with:", {
-      props,
-      initialQuery: query,
-      initialHits: hits,
-    });
-  }, []);
+  }, [results, searchQuery, isFocused, searchResultsHeight]);
 
   const handleSearchChange = (text: string) => {
-    console.log("Search text changed:", text);
     setSearchQuery(text);
-    console.log("Calling refine with:", text);
     refine(text);
-    console.log("Refine called, current hits:", hits);
   };
 
   const handleFocus = () => {
@@ -172,8 +151,10 @@ const GlobalSearch = forwardRef(function GlobalSearch(
     }
   };
 
-  const handleBlur = () => {
-    if (searchQuery.length === 0) {
+  // The query is passed in after a pick, as the state still holds the old one
+  // then. With the keyboard already gone, no later event would close the field.
+  const handleBlur = (query = searchQuery) => {
+    if (query.length === 0) {
       setAccessoryVisible(true);
       Animated.parallel([
         Animated.timing(controlsWidth, {
@@ -200,42 +181,13 @@ const GlobalSearch = forwardRef(function GlobalSearch(
   const dismissKeyboard = () => {
     Keyboard.dismiss();
   };
-  const handleResultPress = (item: any) => {
-    console.log("Selected room:", item);
+  const handleResultPress = (result: Result) => {
     // Close the search
     setSearchQuery("");
-    handleBlur();
+    handleBlur("");
     dismissKeyboard();
-
-    // Switch to the room's floor if available and different from current
-    if (
-      item.floor !== undefined &&
-      item.floor !== selectedFloor &&
-      onFloorChange
-    ) {
-      console.log(
-        `🏢 Search: Switching from floor ${selectedFloor} to floor ${
-          item.floor
-        } for room ${
-          item.room_number?.value ||
-          item._highlightResult.room_number?.value ||
-          "unknown"
-        }`
-      );
-      onFloorChange(item.floor);
-    }
-
-    // Call the room select handler first (this will handle floor switching and camera focusing)
-    if (props.onRoomSelect) {
-      props.onRoomSelect(item.id);
-    } else {
-      // Fallback: Open the room modal using the ref from props
-      if (props.roomModalRef?.current) {
-        props.roomModalRef.current.open(item.id);
-      } else {
-        console.warn("Room modal ref not found");
-      }
-    }
+    if (result.kind === "friend") props.onFriendSelect(result.friend);
+    else props.onRoomSelect(result.hit.id);
   };
 
   // Algolia wraps matches in <mark>; the rows show plain text.
@@ -244,10 +196,49 @@ const GlobalSearch = forwardRef(function GlobalSearch(
   // One result as a native list row, matching the friends list in the
   // sheet: the room number as the title, and its name and description as
   // one secondary line beneath.
-  const renderSearchResult = ({ item }: { item: any }) => {
-    const highlight = item._highlightResult ?? {};
-    const title = plain(highlight.room_number?.value) || item.title || "";
-    const subtitle = [plain(highlight.title?.value), plain(highlight.description?.value)]
+  const renderSearchResult = ({ item }: { item: Result }) => {
+    if (item.kind === "friend") {
+      const { friend } = item;
+      const place = friendPlaceLabel(friend.place, props.now);
+      const colour = friend.color || theme.accent;
+      return (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`${friend.name}, ${place}`}
+          style={({ pressed }) => [
+            styles.resultRow,
+            pressed && { backgroundColor: list.highlight },
+          ]}
+          onPress={() => handleResultPress(item)}
+        >
+          <View style={[styles.face, { backgroundColor: colour }]}>
+            <Text style={[styles.initial, { color: getReadableLabelColor(colour) }]}>
+              {friend.name.charAt(0).toUpperCase()}
+            </Text>
+          </View>
+          <View style={styles.resultText}>
+            <Text style={[styles.resultTitle, { color: list.label }]} numberOfLines={1}>
+              {friend.name}
+            </Text>
+            <Text
+              style={[styles.resultSubtitle, { color: list.secondaryLabel }]}
+              numberOfLines={1}
+            >
+              {place}
+            </Text>
+          </View>
+        </Pressable>
+      );
+    }
+
+    const { hit } = item;
+    const highlight = hit._highlightResult ?? {};
+    const title = plain(highlight.room_number?.value) || hit.title || "";
+    const subtitle = [
+      plain(highlight.title?.value),
+      plain(highlight.description?.value),
+      typeof hit.floor === "number" ? `${hit.floor}. kerros` : "",
+    ]
       .filter((part) => part && part !== title)
       .join(" · ");
 
@@ -333,13 +324,13 @@ const GlobalSearch = forwardRef(function GlobalSearch(
             />
             <TextInput
               style={[styles.textInput, { color: theme.text }]}
-              placeholder="Hae huoneita"
+              placeholder="Hae tiloja ja kavereita"
               placeholderTextColor={theme.textMuted}
               selectionColor={theme.accent}
               value={searchQuery}
               onChangeText={handleSearchChange}
               onFocus={handleFocus}
-              onBlur={handleBlur}
+              onBlur={() => handleBlur()}
               returnKeyType="search"
               clearButtonMode="never"
               ref={inputRef}
@@ -411,11 +402,11 @@ const GlobalSearch = forwardRef(function GlobalSearch(
             {/* The same glass as the field above it, so the two read as
                 one control rather than a field and a pop-up. */}
             <GlassSurface radius={RESULTS_RADIUS} style={styles.resultsPanel}>
-              {hits.length > 0 && searchQuery.length > 0 ? (
+              {results.length > 0 ? (
                 <FlatList
-                  data={hits}
+                  data={results}
                   renderItem={renderSearchResult}
-                  keyExtractor={(item) => item.objectID}
+                  keyExtractor={(item) => item.key}
                   keyboardShouldPersistTaps="handled"
                   ItemSeparatorComponent={() => (
                     <View
@@ -436,7 +427,7 @@ const GlobalSearch = forwardRef(function GlobalSearch(
                   >
                     {searchQuery
                       ? `Ei tuloksia haulle ”${searchQuery}”`
-                      : "Hae tilaa numerolla tai nimellä"}
+                      : "Hae tilaa numerolla tai nimellä, tai kaveria nimellä"}
                   </Text>
                 </View>
               )}
@@ -467,6 +458,8 @@ const styles = StyleSheet.create({
     paddingVertical: 11,
   },
   resultText: { flex: 1 },
+  face: { width: 32, height: 32, borderRadius: 16, alignItems: "center", justifyContent: "center" },
+  initial: { ...fonts.semiBold, fontSize: 15 },
   // Type set through `fonts`, so it follows `IOS_TYPEFACE` with the rest of the app.
   resultTitle: { ...fonts.regular, fontSize: 17 },
   resultSubtitle: { ...fonts.regular, fontSize: 14, marginTop: 2 },

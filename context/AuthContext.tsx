@@ -1,7 +1,7 @@
 // app/context/AuthContext.tsx
 import { supabase } from "@/lib/supabase"; // your supabase client
 import { reportHandledError, setSentryUser } from "@/lib/sentry";
-import { Session } from "@supabase/supabase-js";
+import { isAuthRetryableFetchError, Session } from "@supabase/supabase-js";
 import { createContext, useContext, useEffect, useState } from "react";
 
 const AuthContext = createContext<{ session: Session | null; loading: boolean }>({ session: null, loading: true });
@@ -14,7 +14,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     void supabase.auth
       .getSession()
       .then(({ data: { session }, error }) => {
-        if (error) {
+        // An unreachable server is not a fault in the app, and would be
+        // reported by every phone on every launch for as long as it lasts.
+        if (error && !isAuthRetryableFetchError(error)) {
           reportHandledError(error, {
             area: "auth",
             operation: "get_session",

@@ -24,6 +24,10 @@ export default function Layout() {
           options={{ title: "Ruokailuvuorojen hallinta" }}
         />
         <Stack.Screen
+          name="admin/room-prints"
+          options={{ title: "Huoneiden mittaus" }}
+        />
+        <Stack.Screen
           name="wilma/index"
           options={{ title: "Yhdistetään Wilma-tili" }}
         />

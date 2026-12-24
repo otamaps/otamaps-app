@@ -4,10 +4,12 @@ import "@/lib/bleBackgroundTask";
 import "@/lib/sentry";
 import "@/lib/mapbox";
 
+import { BackgroundLocationPrompt } from "@/components/friends/BackgroundLocationPrompt";
 import RequiredUpdateGate from "@/components/updates/RequiredUpdateGate";
 import { UserProvider } from "@/context/UserContext";
 import {
   isBLEBackgroundEnabled,
+  setBLEBackgroundEnabled,
   startBLEBackgroundService,
   stopBLEBackgroundService,
   stopBLETrackingForSignOut,
@@ -81,6 +83,7 @@ function RootLayoutNav() {
               <Stack.Screen name="welcome" options={{ headerShown: false }} />
               <Stack.Screen name="+not-found" />
             </Stack>
+            <BackgroundLocationPrompt />
           </GestureHandlerRootView>
         </UserProvider>
       </SumUpProvider>
@@ -107,8 +110,17 @@ export default Sentry.wrap(function RootLayout() {
         else await stopForegroundTracking();
         return;
       }
+      // The phone and the account each keep an answer about background
+      // tracking, and it needs a yes from both. A no on the account alone —
+      // from another phone, or a save that failed halfway — has to stop the
+      // scan by name: `startForegroundTracking` leaves a background one
+      // running, so it went on reporting with the switch showing off.
+      if (backgroundEnabled && !consent.background_tracking_enabled) {
+        await setBLEBackgroundEnabled(false);
+        return;
+      }
       if (AppState.currentState === "active") {
-        if (backgroundEnabled && consent.background_tracking_enabled) {
+        if (backgroundEnabled) {
           await startBLEBackgroundService();
         } else {
           await startForegroundTracking();

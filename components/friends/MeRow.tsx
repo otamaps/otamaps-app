@@ -15,13 +15,10 @@ type Props = {
 };
 
 /**
- * You, heading the friends list as "Minä" — the way Find My leads its list
- * with "Me". Built exactly like the friend rows below it — same avatar, type
- * sizes, padding and status dot — because a native list sets a row apart
- * with sections, not with a style of its own: the friends follow under their
- * own heading. Only the semibold title and the missing chevron differ, since
- * a tap here opens nothing; it takes the map to you, as the recenter button
- * beside the map search does.
+ * You, closing the friends list as "Minä": the list is opened to find
+ * somebody else, so they come first. Built exactly like the friend rows above
+ * it. Only the chevron is missing, since a tap here opens nothing; it takes
+ * the map to you, as the recenter button beside the map search does.
  */
 export function MeRow({ name, color, location, onPress }: Props) {
   const theme = useTheme();
@@ -69,19 +66,16 @@ export function MeRow({ name, color, location, onPress }: Props) {
   );
 }
 
-/**
- * The heading over the friends that follow the "Minä" row, in UIKit's plain
- * list section-header style: small, uppercase, secondary.
- */
+/** The heading over the friends. */
 export function FriendsSectionHeader() {
   const theme = useTheme();
   const list = nativeListColors(theme.isDark);
   return (
     <Text
       accessibilityRole="header"
-      style={[styles.sectionHeader, { color: list.secondaryLabel }]}
+      style={[styles.sectionHeader, { color: list.label }]}
     >
-      KAVERIT
+      Kaverit
     </Text>
   );
 }
@@ -104,15 +98,14 @@ const styles = StyleSheet.create({
   },
   initial: { ...fonts.semiBold, fontSize: 17 },
   text: { flex: 1 },
-  title: { ...fonts.semiBold, fontSize: 17 },
+  title: { ...fonts.regular, fontSize: 17 },
   subtitleLine: { flexDirection: "row", alignItems: "center", gap: 5, marginTop: 3 },
   subtitle: { ...fonts.regular, fontSize: 13, flexShrink: 1 },
   statusDot: { width: 8, height: 8, borderRadius: 4 },
   sectionHeader: {
-    ...fonts.regular,
-    fontSize: 13,
+    ...fonts.bold,
+    fontSize: 22,
     paddingHorizontal: 16,
-    paddingTop: 14,
-    paddingBottom: 6,
+    paddingVertical: 8,
   },
 });

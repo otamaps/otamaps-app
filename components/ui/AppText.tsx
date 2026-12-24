@@ -7,9 +7,9 @@ type Props = TextProps & {
   variant?: keyof typeof typography;
   /**
    * A role from the palette, already resolved for the current scheme. Only
-   * the single colours: `palkki` is a set of block colours, not a text role.
+   * the single colours: `palkki` and `map` are sets of colours, not text roles.
    */
-  color?: Exclude<keyof Palette, "palkki">;
+  color?: Exclude<keyof Palette, "palkki" | "map">;
 };
 
 /**

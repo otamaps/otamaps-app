@@ -3,6 +3,7 @@ import * as SecureStore from "expo-secure-store";
 import { sha256 } from "js-sha256";
 import { createFetchTimeoutError, isFetchCancellation } from "../networkErrors";
 import { reportHandledError } from "../sentry";
+import { trackedFetch } from "../serverStatus";
 
 const API_BASE_URL = (
   process.env.EXPO_PUBLIC_OTAMAPS_API_URL || "https://api.otamaps.fi"
@@ -208,7 +209,7 @@ async function fetchWithTimeout(
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), ms);
   try {
-    const res = await fetch(url, { ...options, signal: controller.signal });
+    const res = await trackedFetch("wilma", url, { ...options, signal: controller.signal });
     return res;
   } catch (err) {
     if (isFetchCancellation(err, controller.signal)) {
@@ -382,11 +383,25 @@ function reportGraphqlFailure(
   });
 }
 
+/**
+ * When a request that failed is sent again, after logging in again.
+ *
+ * - `any-failure`: whatever went wrong. Right for reading, which can be asked
+ *   any number of times.
+ * - `signed-out`: only when the server answered that the session is gone,
+ *   which it says before it does anything. For what must not happen twice: a
+ *   timeout does not say whether the message was sent, and sending it again
+ *   gave the teacher two copies.
+ * - `never`: logging in itself.
+ */
+type RepeatPolicy = "any-failure" | "signed-out" | "never";
+
 async function gqlFetch<T>(
   query: string,
   variables?: Record<string, unknown>,
   _isRetry = false,
-  _reauthenticateOnFailure = true,
+  repeat: RepeatPolicy = "any-failure",
+  timeoutMs?: number,
 ): Promise<T> {
   const retryAfterReauth = async (
     error: unknown,
@@ -396,10 +411,10 @@ async function gqlFetch<T>(
       code?: string;
     },
   ): Promise<T> => {
-    if (!_isRetry && _reauthenticateOnFailure) {
+    if (!_isRetry && repeat === "any-failure") {
       const ok = await reauthenticate();
       if (ok) {
-        return gqlFetch<T>(query, variables, true, _reauthenticateOnFailure);
+        return gqlFetch<T>(query, variables, true, repeat, timeoutMs);
       }
     }
     reportGraphqlFailure(error, query, { ...details, retry: _isRetry });
@@ -414,11 +429,15 @@ async function gqlFetch<T>(
 
   let res: Response;
   try {
-    res = await fetchWithTimeout(GRAPHQL_URL, {
-      method: "POST",
-      headers,
-      body: JSON.stringify({ query, variables }),
-    });
+    res = await fetchWithTimeout(
+      GRAPHQL_URL,
+      {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ query, variables }),
+      },
+      timeoutMs,
+    );
   } catch (err) {
     return retryAfterReauth(err, {
       kind:
@@ -457,10 +476,13 @@ async function gqlFetch<T>(
     const requestError = new Error(
       err?.message ?? `GraphQL-pyyntö epäonnistui (HTTP ${res.status})`,
     );
-    if (!_isRetry && _reauthenticateOnFailure) {
+    if (
+      !_isRetry &&
+      (repeat === "any-failure" || (repeat === "signed-out" && isAuthError))
+    ) {
       const ok = await reauthenticate();
       if (ok) {
-        return gqlFetch<T>(query, variables, true, _reauthenticateOnFailure);
+        return gqlFetch<T>(query, variables, true, repeat, timeoutMs);
       }
     }
 
@@ -533,7 +555,7 @@ export async function loginMutation(
     }`,
     { username, password },
     false,
-    false,
+    "never",
   );
   await saveSession(data.login.sessionToken);
   await saveCredentials(username, password);
@@ -836,13 +858,35 @@ export async function fetchMessageRecipients(
   return data.messageRecipients;
 }
 
+/**
+ * Longer than a read waits: the server makes three requests to Wilma to send
+ * one message, and giving up early leaves the student not knowing whether it
+ * went.
+ */
+const SEND_TIMEOUT_MS = 30_000;
+
+/** Sends once, and drops the cached pages in `staleKeys` that it changes. */
+async function sendOnce<T>(
+  query: string,
+  variables: Record<string, unknown>,
+  staleKeys: string[],
+): Promise<T> {
+  try {
+    return await gqlFetch<T>(query, variables, false, "signed-out", SEND_TIMEOUT_MS);
+  } finally {
+    // After a failure too. The message may have gone all the same, and an old
+    // copy of Lähetetyt would say that it had not.
+    await invalidateWilmaCache(staleKeys);
+  }
+}
+
 export async function sendWilmaMessage(input: {
   recipientId: number;
   schoolId: number;
   subject: string;
   body: string;
 }): Promise<boolean> {
-  const data = await gqlFetch<{ sendMessage: boolean }>(
+  const data = await sendOnce<{ sendMessage: boolean }>(
     `mutation SendMessage(
       $recipientId: Int!
       $schoolId: Int!
@@ -857,8 +901,8 @@ export async function sendWilmaMessage(input: {
       )
     }`,
     input,
+    ["messages:", "message:"],
   );
-  await invalidateWilmaCache(["messages:", "message:"]);
   return data.sendMessage;
 }
 
@@ -866,13 +910,13 @@ export async function replyToWilmaMessage(
   messageId: number,
   body: string,
 ): Promise<boolean> {
-  const data = await gqlFetch<{ replyMessage: boolean }>(
+  const data = await sendOnce<{ replyMessage: boolean }>(
     `mutation ReplyMessage($messageId: Int!, $body: String!) {
       replyMessage(messageId: $messageId, body: $body)
     }`,
     { messageId, body },
+    ["messages:", `message:${messageId}`],
   );
-  await invalidateWilmaCache(["messages:", `message:${messageId}`]);
   return data.replyMessage;
 }
 

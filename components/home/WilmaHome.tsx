@@ -1,3 +1,4 @@
+import { OfflineNotice } from "@/components/OfflineNotice";
 import { PlatformSymbol } from "@/components/PlatformSymbol";
 import { AppText, SegmentedControl, StateView, useNativeHeader, useTheme } from "@/components/ui";
 import { colors, radii } from "@/constants/theme";
@@ -11,7 +12,11 @@ import {
 } from "@/lib/lessonLiveActivity";
 import { isNetworkError, isTransientNetworkError } from "@/lib/networkErrors";
 import { reportHandledError } from "@/lib/sentry";
+import { shareWeeksAhead } from "@/lib/scheduleAhead";
 import { syncSharedWeeklySchedule } from "@/lib/sharedSchedule";
+import { getScheduleAhead } from "@/lib/userPreferences";
+import { useFriendsOnTimetable } from "@/lib/friendsOnTimetable";
+import { type CardDay, todayCard } from "@/lib/todayCardCore";
 import { updateWidgetDay } from "@/lib/widgetData";
 import {
   pageDays,
@@ -19,9 +24,12 @@ import {
   type ViewMode,
   visibleDays,
 } from "@/lib/wilma/dayAgendaCore";
+import { useWhileVisible } from "@/lib/useWhileVisible";
 import { clearSession, fetchSchedule } from "@/lib/wilma/graphqlClient";
 import { isWilmaSessionExpired } from "@/lib/wilma/wilmaErrors";
 import {
+  colourWeek,
+  fetchPalkit,
   fetchSchoolWeek,
   fetchUnreadMessageCount,
   loadTimetableView,
@@ -56,6 +64,8 @@ import {
 } from "react-native";
 import { FlatList as GHFlatList } from "react-native-gesture-handler";
 import { TimeGrid } from "./TimeGrid";
+import { ShareAheadCard } from "./ShareAheadCard";
+import { TodayCard } from "./TodayCard";
 
 const WEEKDAY_SHORT = ["Su", "Ma", "Ti", "Ke", "To", "Pe", "La"];
 
@@ -65,6 +75,9 @@ const VIEW_OPTIONS = [
   ["three", "3 pv"],
   ["week", "Viikko"],
 ] as const satisfies readonly (readonly [ViewMode, string])[];
+
+/** How many weeks ahead the card may look for the next day with lessons. */
+const CARD_WEEKS_AHEAD = 3;
 
 /**
  * The bar badge is a UIKit item feature from iOS 26 on. Before that the
@@ -89,19 +102,29 @@ function titleFor(date: Date, today: Date): string {
   return weekdayLabel(date);
 }
 
+function colourWeeks(
+  weeks: Record<string, SchoolWeek>,
+  palkit: Map<string, number> | null,
+): Record<string, SchoolWeek> {
+  return Object.fromEntries(Object.entries(weeks).map(([key, week]) => [key, colourWeek(week, palkit)]));
+}
+
 /** A lesson day as the Lock Screen card and the widgets take it. */
 function cardLessons(day: SchoolDay) {
   return day.agenda.map(({ start, end, title, code, room }) => ({ start, end, title, code, room }));
 }
 
 /**
- * The Wilma tab: one school day, with the rest of Wilma a tap away in the
+ * The Tänään tab: one school day, with the rest of Wilma a tap away in the
  * navigation bar. The day is the point of the tab — most visits are "what do
  * I have next, and where" — so it gets the whole screen and everything else
  * moves out of it: on iOS into the "Wilma ⌄" dropdown at the bar's leading
  * end (`WilmaMenu`, given by the tab's layout), on Android behind the ⋮
  * button, which opens the `/wilma/more` page. Unread messages are a badge on
  * the speech bubbles at the trailing end.
+ *
+ * Over the timetable sits one card saying what matters now and which friends
+ * are in it (`TodayCard`), and the lessons carry the same friends' faces.
  *
  * Opens on today, or on the next school day once today's lessons are over.
  * The Lock Screen card, the widgets and the shared timetable are fed from
@@ -132,10 +155,13 @@ export function WilmaHome({ onLogout }: { onLogout: () => void }) {
   const [weekError, setWeekError] = useState<{ key: string; message: string } | null>(null);
 
   const [clock, setClock] = useState(nowClock);
-  useEffect(() => {
-    const id = setInterval(() => setClock(nowClock()), 30_000);
-    return () => clearInterval(id);
-  }, []);
+  useWhileVisible(
+    useCallback(() => {
+      setClock(nowClock());
+      const id = setInterval(() => setClock(nowClock()), 30_000);
+      return () => clearInterval(id);
+    }, []),
+  );
 
   // Read by `load` without making it depend on the selection, which would
   // re-run the focus effect on every day change.
@@ -169,6 +195,34 @@ export function WilmaHome({ onLogout }: { onLogout: () => void }) {
   // write that older copy over the week the load has just refreshed.
   const loadGeneration = useRef(0);
 
+  // Whether to ask about sharing the coming weeks too (`ShareAheadCard`).
+  // Checked on every return to the tab, as the settings can answer it as well.
+  const [askAhead, setAskAhead] = useState(false);
+  useFocusEffect(
+    useCallback(() => {
+      let active = true;
+      // Not asked when the answer cannot be read: it will be next time.
+      getScheduleAhead()
+        .then((ahead) => active && setAskAhead(ahead === "unasked"))
+        .catch(() => undefined);
+      return () => {
+        active = false;
+      };
+    }, []),
+  );
+
+  // The palkit colour the lessons and come by a request of their own, so a
+  // slow answer never holds the timetable back: a week shows in the plain
+  // lesson colour and is coloured when they arrive. Best effort: a failure
+  // leaves whatever colours there were.
+  const palkitRef = useRef<Map<string, number> | null>(null);
+  const loadPalkit = useCallback(async (options?: { forceRefresh?: boolean }) => {
+    const palkit = await fetchPalkit(options).catch(() => null);
+    if (!palkit) return;
+    palkitRef.current = palkit;
+    setWeeks((current) => colourWeeks(current, palkit));
+  }, []);
+
   const load = useCallback(
     async (refresh = false) => {
       loadGeneration.current += 1;
@@ -176,6 +230,7 @@ export function WilmaHome({ onLogout }: { onLogout: () => void }) {
       setError(null);
       setWeekError(null);
       const options = { forceRefresh: refresh };
+      void loadPalkit(options);
       try {
         const now = new Date();
         const active = getActiveSchoolDay(now);
@@ -203,7 +258,7 @@ export function WilmaHome({ onLogout }: { onLogout: () => void }) {
         const keepDate = keep ? parseLocalISO(keep) : null;
         if (keepDate) await weekOf(keepDate);
 
-        setWeeks(loaded);
+        setWeeks(colourWeeks(loaded, palkitRef.current));
         setSelected(keep ?? cardDay?.iso ?? formatLocalISO(active));
 
         if (cardDay) {
@@ -225,11 +280,13 @@ export function WilmaHome({ onLogout }: { onLogout: () => void }) {
         // its own, which fetched it twice on every load.
         void fetchSchedule(`1.${now.getMonth() + 1}.${now.getFullYear()}`, options)
           .then((data) => syncSharedWeeklySchedule(data.schedule))
+          // After this week's, which matters most and must not wait for it.
+          .then((shared) => (shared ? shareWeeksAhead(options) : undefined))
           .catch((failure) => {
             if (!isTransientNetworkError(failure)) {
               reportHandledError(failure, {
                 area: "shared_schedule",
-                operation: "sync_current_week",
+                operation: "sync_weeks",
                 level: "warning",
               });
             }
@@ -246,7 +303,7 @@ export function WilmaHome({ onLogout }: { onLogout: () => void }) {
       // is not worth holding the day back for.
       void fetchUnreadMessageCount(options).then(setUnreadCount);
     },
-    [handleFailure],
+    [handleFailure, loadPalkit],
   );
 
   // Loaded once, then on pull to refresh — and again when the tab is shown
@@ -270,8 +327,11 @@ export function WilmaHome({ onLogout }: { onLogout: () => void }) {
     }, [loadIfNewDay]),
   );
 
+  // Through a ref, as the friends' hook needs the days worked out below.
+  const refreshFriendsRef = useRef<() => void>(() => undefined);
   const onRefresh = useCallback(() => {
     setRefreshing(true);
+    refreshFriendsRef.current();
     void load(true);
   }, [load]);
 
@@ -288,6 +348,9 @@ export function WilmaHome({ onLogout }: { onLogout: () => void }) {
       const key = mondayISO(date);
       if (weeks[key] || inFlight.has(key)) return;
       inFlight.add(key);
+      // Still without the palkit: the first request failed, or is on its way,
+      // in which case the client shares it.
+      if (!palkitRef.current) void loadPalkit();
       const generation = loadGeneration.current;
       fetchSchoolWeek(getMondayOfWeek(0, date))
         .then((loaded) => {
@@ -295,7 +358,9 @@ export function WilmaHome({ onLogout }: { onLogout: () => void }) {
             // A load since this began has its own copy, which is newer. Taken
             // anyway when the load did not fetch this week, or it would be
             // left out until something else asked for it.
-            current[key] && generation !== loadGeneration.current ? current : { ...current, [key]: loaded },
+            current[key] && generation !== loadGeneration.current
+              ? current
+              : { ...current, [key]: colourWeek(loaded, palkitRef.current) },
           );
           setWeekError((current) => (current?.key === key ? null : current));
         })
@@ -306,7 +371,7 @@ export function WilmaHome({ onLogout }: { onLogout: () => void }) {
         })
         .finally(() => inFlight.delete(key));
     },
-    [weeks, inFlight, handleFailure],
+    [weeks, inFlight, handleFailure, loadPalkit],
   );
 
   const goTo = useCallback(
@@ -345,6 +410,57 @@ export function WilmaHome({ onLogout }: { onLogout: () => void }) {
     },
     [weeks],
   );
+  // The card looks ahead to the next day with lessons, which after a holiday
+  // is weeks away. Wilma answers a month at a time and the client keeps the
+  // answer, so this is seldom more than one request.
+  const loaded = !loading && selected !== null;
+  const calendarToday = formatLocalISO(new Date());
+  useEffect(() => {
+    if (!loaded) return;
+    for (let week = 0; week <= CARD_WEEKS_AHEAD; week++) {
+      ensureWeek(getMondayOfWeek(week, parseLocalISO(calendarToday) ?? new Date()), false);
+    }
+  }, [loaded, calendarToday, ensureWeek]);
+
+  const cardDayFor = useCallback(
+    (iso: string): CardDay | undefined => {
+      const found = dayFor(iso);
+      return (
+        found && {
+          iso,
+          agenda: found.agenda,
+          lunch: found.lunch ? { start: found.lunch.startTime, end: found.lunch.endTime } : null,
+        }
+      );
+    },
+    [dayFor],
+  );
+  // The days whose friends are wanted: the ones on screen, today, and the day
+  // the card may be about, found first without any friends. Whole weeks of
+  // them, so a day swiped to already has its faces.
+  const cardISO = useMemo(
+    () =>
+      todayCard({ todayISO: calendarToday, now: clock, dayFor: cardDayFor, friendsOn: () => [] })?.iso ?? null,
+    [calendarToday, clock, cardDayFor],
+  );
+  const friendDays = useMemo(
+    () => [
+      ...new Set([...visible, calendarToday, ...(cardISO ? [cardISO] : [])].flatMap((iso) => visibleDays(iso, "week"))),
+    ],
+    [visible, calendarToday, cardISO],
+  );
+  const { hasFriends, friendsOn, refresh: refreshFriends } = useFriendsOnTimetable(friendDays);
+  useEffect(() => {
+    refreshFriendsRef.current = refreshFriends;
+  }, [refreshFriends]);
+  const card = useMemo(
+    () => todayCard({ todayISO: calendarToday, now: clock, dayFor: cardDayFor, friendsOn }),
+    [calendarToday, clock, cardDayFor, friendsOn],
+  );
+  // Only with the day it speaks of on screen: a countdown to today's lesson
+  // means nothing over next Thursday.
+  const showCard = card !== null && (visible.includes(card.iso) || visible.includes(calendarToday));
+
   // Stable, so the grid's columns are not all redrawn on every change here.
   const showDay = useCallback(
     (iso: string) => {
@@ -529,6 +645,9 @@ export function WilmaHome({ onLogout }: { onLogout: () => void }) {
 
   const listHeader = selectedDate ? (
     <View style={styles.listHeader}>
+      <OfflineNotice />
+      {showCard ? <TodayCard card={card} hasFriends={hasFriends} /> : null}
+      {askAhead ? <ShareAheadCard onAnswered={() => setAskAhead(false)} /> : null}
       <View style={styles.dateRow}>
         <AppText variant="meta" color="textMuted" numberOfLines={1} style={styles.dateLine}>
           {dateLine}
@@ -554,6 +673,7 @@ export function WilmaHome({ onLogout }: { onLogout: () => void }) {
         onSettle={setSelected}
         onShowDay={showDay}
         onOpenDay={openDay}
+        friendsOn={friendsOn}
       />
       {Platform.OS === "ios" && !IOS_BAR_BADGE && unread > 0 ? (
         <View style={styles.chips}>

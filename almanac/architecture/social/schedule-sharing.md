@@ -77,6 +77,18 @@ Friend profile content resolves one active school day when a friend sheet opens,
 
 Database policy is the final visibility boundary. The migration enables RLS and defines `private.can_view_shared_weekly_schedule(owner_id)`, which allows the owner to read their own row and allows another authenticated user to read only when the owner still has `schedule_sharing_enabled` true and a `relations` row in either direction has `status = 'friends'` [@schedule-sharing-migration]. Owners can insert, update, and delete only their own rows [@schedule-sharing-migration].
 
+## Friends On Your Own Timetable
+
+Since December 2026 the Tänään tab also reads every friend's shared week at once. `useFriendsOnTimetable()` in `lib/friendsOnTimetable.ts` calls `fetchFriendsWeekLessons()` for the weeks on screen, and the pure `lib/todayCardCore.ts` works out who is in the same lesson (same group code, same start), who is free at school in the same gap, and who has the same lunch shift. `components/home/TodayCard.tsx` and the faces on `TimeGrid` show the result. Older weeks are never used as stand-ins there: that would place a person in a class on a guess.
+
+## Weeks Ahead
+
+The original switch says `Jaa tämän viikon oppitunnit`, so a yes to it covers the current week only. Sharing the three weeks after it has an answer of its own, `user_preferences.schedule_sharing_ahead`: null until asked, then true or false. `consent_policy_version` cannot stand for it, because changing any other setting stamps the current version too. Students who already share are asked once by `components/home/ShareAheadCard.tsx` on the Tänään tab; the settings and onboarding have a switch for it.
+
+The migration `20261223120000_share_schedule_weeks_ahead.sql` enforces it. Friends can read, and owners can write, a later week only with that yes, and at most three weeks on. A trigger records the answer in `user_consent_events` as `weekly_schedule_ahead`, removes later weeks on a no, and clears the answer when sharing itself is turned off, which also covers older app versions. `getScheduleAhead()` answers `unsupported` on a server without the column, and the app then neither asks nor shares.
+
+`shareWeeksAhead()` in `lib/scheduleAhead.ts` runs after the current week's sync. A week without lessons is removed rather than shared as free, since Wilma may simply not have published it.
+
 ## Schema Drift Handling
 
 The client has explicit compatibility handling for deployments where the schedule-sharing schema has not arrived yet. `isMissingScheduleSharingSchema()` recognizes missing table, missing column, and legacy consent-purpose constraint errors by code or message [@schedule-schema-helper]. Preference writes and consent-event writes can fall back to legacy columns only when the user is not enabling schedule sharing; enabling the feature against a missing schema raises a Finnish unavailable error instead [@user-preferences] [@schedule-schema-helper]. `tests/scheduleSharingSchema.test.cjs` checks those exact recognized errors and verifies that unrelated errors such as RLS denial are not swallowed [@schema-test].

@@ -17,7 +17,7 @@ sources:
     path: app/(app)/me/admin/queue.tsx
   - id: me-screen
     type: file
-    path: app/(tabs)/me.tsx
+    path: app/(app)/me/index.tsx
   - id: me-layout
     type: file
     path: app/(app)/me/_layout.tsx
