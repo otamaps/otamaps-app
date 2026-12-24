@@ -216,13 +216,35 @@ export type MapColours = {
   stairs: string;
   /**
    * The floors as they are in the school, corridors and rooms: stone on 1,
-   * then a carpet in a colour of its own on each floor above. Pale, so that
-   * room numbers and the blue of your lesson still stand out. A floor that is
-   * not listed gets `open` and `classroom`.
+   * then a carpet in a colour of its own on each floor above. The stone is from
+   * a photo. The others are paler than they are, so that room numbers and the
+   * blue of your lesson stand out. A floor that is not listed gets `open` and
+   * `classroom`.
    */
   floors: Partial<Record<number, { hall: string; room: string }>>;
-  /** The red carpet in the corridors in the west of floor 1. As pale as the floors, for the same reason. */
-  redCarpet: string;
+  /** The orange carpet in the corridors in the west of floor 1, from a photo. */
+  orangeCarpet: string;
+  /** The same carpet in the classrooms there, a little darker, as rooms are on every floor. */
+  orangeCarpetRoom: string;
+  /**
+   * Liikuntasali's grey-blue floor and the lines on it, one colour for each
+   * kind of court. The floor is as dark as in the photo it is from. The lines
+   * are paler than there, or so many of them would shout. Those of the big one
+   * for basketball are as white as the tables.
+   */
+  sportsFloor: string;
+  courtBasketball: string;
+  courtBadminton: string;
+  courtVolleyball: string;
+  /** The spiral staircase up to Yrityskylä, and the front edge of each step there and on the stairs by the studio. */
+  spiralStep: string;
+  stepEdge: string;
+  /** Yrityskylä's railings, and what Studio's green screen hangs from. */
+  metal: string;
+  greenScreen: string;
+  /** The lockers in the hallway by the studio on floor 1, and the faint lines between their doors. */
+  redLocker: string;
+  redLockerEdge: string;
   /** Piazza's wood: the floor, the lowest step of its pit, and the dark gap under each step. */
   wood: string;
   woodDeep: string;
@@ -253,6 +275,11 @@ export type MapColours = {
   seatPlum: string;
   seatRed: string;
   seatOrange: string;
+  /** The curtains of room 1519, and every other fold of them. */
+  curtain: string;
+  curtainFold: string;
+  /** The sofas in the hallway beside Otasali. Darker than the curtains, to stand out from the orange carpet. */
+  hallwaySofa: string;
   labelOnTheatre: string;
   /** The room of your lesson and the one you opened: its floor, and its outline and name. Your own dot too. */
   lesson: string;
@@ -318,13 +345,24 @@ export const mapColors: { light: MapColours; dark: MapColours } = {
     furniture: "#DCE1E8",
     stairs: "#E0E3E9",
     floors: {
-      1: { hall: "#E5E5E2", room: "#D9DBDE" },
+      1: { hall: "#ADA9A8", room: "#A3A09F" },
       2: { hall: "#FCF5DC", room: "#F6ECC6" },
       3: { hall: "#EEF6E8", room: "#E0EDD6" },
       // Nobody could say for certain; grey until someone looks.
       4: { hall: "#EFF0F2", room: "#E3E5E9" },
     },
-    redCarpet: "#E5A398",
+    orangeCarpet: "#CC7440",
+    orangeCarpetRoom: "#C16A38",
+    sportsFloor: "#728C9F",
+    courtBasketball: "#F3CD82",
+    courtBadminton: "#8CC096",
+    courtVolleyball: "#E08C8B",
+    spiralStep: "#A7AFBB",
+    stepEdge: "#4F5661",
+    metal: "#8993A1",
+    greenScreen: "#35B24A",
+    redLocker: "#CF4E46",
+    redLockerEdge: "#BF443D",
     wood: "#E8CDA6",
     woodDeep: "#C49A66",
     woodEdge: "#6B4A2A",
@@ -346,6 +384,9 @@ export const mapColors: { light: MapColours; dark: MapColours } = {
     seatPlum: "#8C2B52",
     seatRed: "#CF3A3C",
     seatOrange: "#E8682E",
+    curtain: "#B3202E",
+    curtainFold: "#8E1825",
+    hallwaySofa: "#7E1822",
     labelOnTheatre: "#F4F5F7",
     lesson: "#E1EBFE",
     accent: "#3478F5",
@@ -385,12 +426,23 @@ export const mapColors: { light: MapColours; dark: MapColours } = {
     furniture: "#ACB0B8",
     stairs: "#AFB2B9",
     floors: {
-      1: { hall: "#B2B3B3", room: "#A9ACB0" },
+      1: { hall: "#8B8887", room: "#838180" },
       2: { hall: "#C4BFAF", room: "#BFB99E" },
       3: { hall: "#B9C0B8", room: "#AFB9AA" },
       4: { hall: "#BABCBF", room: "#B1B3B9" },
     },
-    redCarpet: "#B2827C",
+    orangeCarpet: "#A3623D",
+    orangeCarpetRoom: "#995A36",
+    sportsFloor: "#5A6F7E",
+    courtBasketball: "#BFA167",
+    courtBadminton: "#6E9776",
+    courtVolleyball: "#B06E6E",
+    spiralStep: "#848B96",
+    stepEdge: "#424852",
+    metal: "#707885",
+    greenScreen: "#2C8C3C",
+    redLocker: "#A2413C",
+    redLockerEdge: "#963A35",
     wood: "#B5A186",
     woodDeep: "#9A7B56",
     woodEdge: "#573F29",
@@ -412,6 +464,9 @@ export const mapColors: { light: MapColours; dark: MapColours } = {
     seatPlum: "#702847",
     seatRed: "#A23337",
     seatOrange: "#B4562C",
+    curtain: "#8D202C",
+    curtainFold: "#711A26",
+    hallwaySofa: "#651A23",
     labelOnTheatre: "#E4E7EB",
     lesson: "#9DB7E8",
     accent: "#1F57BD",

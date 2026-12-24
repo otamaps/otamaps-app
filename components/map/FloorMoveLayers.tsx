@@ -21,6 +21,17 @@ import { type MapModel, storeMapModel } from "@/lib/mapModelFile";
 import type { LngLat } from "@/lib/mapShapeCore";
 import type { PiazzaModel } from "@/lib/piazzaCore";
 
+/** The walls grow as the map zooms in, and so must a model that stands among them. */
+export const GROWN_MODEL = [
+  "interpolate",
+  ["linear"],
+  ["zoom"],
+  16,
+  ["literal", [1, 1, 0.01]],
+  17.3,
+  ["literal", [1, 1, 1]],
+] as any;
+
 type FloorFile = MapModel & { anchor: LngLat };
 /** Piazza's hall as floor 2 sees it, or a whole floor. */
 type Part = "hall" | number;
@@ -172,16 +183,7 @@ function FloorMoveLayer({
             modelTranslationTransition: { duration: upMs, delay: 0 },
             modelOpacity: opacity,
             modelOpacityTransition: { duration: opacityMs, delay: 0 },
-            // The walls grow as the map zooms in, and so must these.
-            modelScale: [
-              "interpolate",
-              ["linear"],
-              ["zoom"],
-              16,
-              ["literal", [1, 1, 0.01]],
-              17.3,
-              ["literal", [1, 1, 1]],
-            ],
+            modelScale: GROWN_MODEL,
           }}
         />
       </ShapeSource>

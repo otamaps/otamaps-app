@@ -1,3 +1,4 @@
+import { withAddedRooms } from '@/lib/addedRoomsCore';
 import { mayReplaceRows, parseSavedRows } from '@/lib/offlineCore';
 import { supabase } from '@/lib/supabase';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -78,7 +79,7 @@ export const useRoomStore = create<RoomState>((set, get) => ({
         const saved = parseSavedRows<Room>(await AsyncStorage.getItem(CACHE_KEY));
         if (saved) {
           const fresh = now - saved.timestamp < TTL;
-          set({ rooms: saved.data, lastFetched: saved.timestamp, loading: !fresh });
+          set({ rooms: withAddedRooms(saved.data), lastFetched: saved.timestamp, loading: !fresh });
           if (fresh) return;
         }
       }
@@ -92,7 +93,7 @@ export const useRoomStore = create<RoomState>((set, get) => ({
       }
 
       await AsyncStorage.setItem(CACHE_KEY, JSON.stringify({ data, timestamp: now }));
-      set({ rooms: data, lastFetched: now, loading: false });
+      set({ rooms: withAddedRooms(data as Room[]), lastFetched: now, loading: false });
     } catch (err: any) {
       set({ error: err.message, loading: false });
     }

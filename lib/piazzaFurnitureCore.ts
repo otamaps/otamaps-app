@@ -69,11 +69,12 @@ const DECK_SOUTH_M = double(2.65);
 const WEST_EAST_M = -1.6;
 const WEST_SOUTH_M = inLine(6, 6.1, 2);
 /**
- * Under either staircase, from its top landing down to where it gets too low
- * for the backs of the chairs, with one end at the wall behind it.
+ * Under either staircase, down to where it gets too low for the backs of the
+ * chairs, with one end at the wall behind it. The western ones are level with
+ * the row beside them, which puts the last one just past the top landing.
  */
 const UNDER_STAIRS_M = [
-  ...inLine(4, 5.95, 2).map((south) => [-5.45, south]),
+  ...WEST_SOUTH_M.slice(-4).map((south) => [-5.45, south]),
   ...inLine(3, 7.3, 2).map((south) => [19, south]),
 ] as [number, number][];
 /**

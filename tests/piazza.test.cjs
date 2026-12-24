@@ -11,10 +11,10 @@ const {
 } = require("../.expo/piazza-test-build/piazzaCore.js");
 const {
   floorOutline,
-  isOnRedCarpet,
+  isOnOrangeCarpet,
   liftHall,
-  redCarpet,
-  withHole,
+  orangeCarpet,
+  withHoles,
 } = require("../.expo/piazza-test-build/floorOutlineCore.js");
 const { glbFromFaces } = require("../.expo/piazza-test-build/glbCore.js");
 
@@ -379,11 +379,15 @@ test("sets out the long tables as they were drawn on the map", () => {
   const where = (test) => tops.filter(([w, e, s, n]) => test((w + e) / 2, (s + n) / 2));
   const isDeck = (x, y) => x > west && x < east && y < north;
   assert.equal(tops.length, 46);
-  assert.equal(where((x, y) => x < west && x > -2 && y < north).length, 6);
+  const beside = where((x, y) => x < west && x > -2 && y < north);
+  assert.equal(beside.length, 6);
   // Under either staircase, and none along its lower part.
   const [western, eastern] = [where((x) => x < -2), where((x, y) => x > east && x < 25 && y < north)];
   assert.equal(western.length, 4);
   for (const [w, , , n] of western) assert.ok(w > -5 && w < -4.5 && n < 1);
+  // Level with the row between them and Piazza, from its southern end.
+  const southOf = (tables) => tables.map(([, , s]) => s).sort((a, b) => a - b);
+  southOf(western).forEach((south, i) => near(south, southOf(beside)[i], "out of line"));
   assert.equal(eastern.length, 3);
   for (const [, e, , n] of eastern) assert.ok(e < 22.2 && e > 21.5 && n < -1);
   // In the corner by the canteen, with the hallway from the pillars to the rooms left free.
@@ -573,12 +577,12 @@ test("has stone round the lifts on the carpeted floors only", () => {
   }
 });
 
-test("lays the red carpet from the women's WC to the room beside Editointi", () => {
+test("lays the orange carpet from the women's WC to the room beside Editointi", () => {
   for (const floor of [0, 2, 3, 4]) {
-    assert.equal(redCarpet(floor), null);
-    assert.equal(isOnRedCarpet(floor, [24.8176, 60.1839]), false);
+    assert.equal(orangeCarpet(floor), null);
+    assert.equal(isOnOrangeCarpet(floor, [24.8176, 60.1839]), false);
   }
-  const edge = redCarpet(1);
+  const edge = orangeCarpet(1);
   assert.deepEqual(edge[0], edge.at(-1));
   // Temekäytävä, Temenurkka, and the corridors west, north and east of the large block.
   for (const place of [
@@ -588,7 +592,7 @@ test("lays the red carpet from the women's WC to the room beside Editointi", () 
     [24.8178, 60.184176],
     [24.818156, 60.1841],
   ]) {
-    assert.ok(isOnRedCarpet(1, place), `stone at ${place}`);
+    assert.ok(isOnOrangeCarpet(1, place), `stone at ${place}`);
   }
   // The corridor past the WC, the one by 1534, Piazza, and outside the school.
   for (const place of [
@@ -597,7 +601,7 @@ test("lays the red carpet from the women's WC to the room beside Editointi", () 
     [24.8193, 60.18395],
     [24.8176, 60.1837],
   ]) {
-    assert.ok(!isOnRedCarpet(1, place), `carpet at ${place}`);
+    assert.ok(!isOnOrangeCarpet(1, place), `carpet at ${place}`);
   }
 });
 
@@ -608,9 +612,9 @@ test("a hole runs the other way round from the outline it is cut in", () => {
   const hole = [[2, 2], [4, 2], [4, 4], [2, 4], [2, 2]];
   for (const outer of [square, [...square].reverse()]) {
     for (const inner of [hole, [...hole].reverse()]) {
-      const [first, second] = withHole(outer, inner);
+      const [first, second] = withHoles(outer, [inner]);
       assert.ok(area(first) * area(second) < 0);
     }
   }
-  assert.deepEqual(withHole(square), [square]);
+  assert.deepEqual(withHoles(square), [square]);
 });

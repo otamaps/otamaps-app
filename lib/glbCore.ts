@@ -9,15 +9,22 @@ export type Vec3 = [east: number, north: number, up: number];
 
 /**
  * A flat surface with three corners or more and none pointing inwards, with a
- * `#RRGGBB` colour at each. One with an `opacity` is seen through.
+ * `#RRGGBB` colour at each. One with an `opacity` is seen through, by the same
+ * all over or by as much as is given for each corner.
  */
-export type ColouredFace = { corners: Vec3[]; colours: string[]; opacity?: number };
+export type ColouredFace = { corners: Vec3[]; colours: string[]; opacity?: number | number[] };
 
 const GLTF_MAGIC = 0x46546c67;
 const JSON_CHUNK = 0x4e4f534a;
 const BINARY_CHUNK = 0x004e4942;
 const FLOAT = 5126;
 const UNSIGNED_INT = 5125;
+/**
+ * The map counts the corners of a part in 16 bits, whatever the file says. It
+ * leaves out a part with more of them, without an error: floor 1 vanished when
+ * it got its 65,536th corner.
+ */
+const MOST_CORNERS = 65_535;
 
 /** glTF colours are linear light, a hex colour is not. */
 function linear(hex: string): number[] {
@@ -29,16 +36,38 @@ function linear(hex: string): number[] {
 
 const padded = (length: number) => Math.ceil(length / 4) * 4;
 
+/** The faces in as many parts as the map needs. */
+function inParts(faces: ColouredFace[]): ColouredFace[][] {
+  const parts: ColouredFace[][] = [];
+  let corners = MOST_CORNERS;
+  for (const face of faces) {
+    corners += face.corners.length;
+    if (corners > MOST_CORNERS) {
+      parts.push([]);
+      corners = face.corners.length;
+    }
+    parts[parts.length - 1].push(face);
+  }
+  return parts;
+}
+
+type Run = {
+  /** 0 for what is solid and 1 for what is seen through. */
+  material: number;
+  corners: { from: number; count: number; min: number[]; max: number[] };
+  indices: { from: number; count: number };
+};
+
 export function glbFromFaces(all: ColouredFace[]): Uint8Array {
-  const solid = all.filter(({ opacity = 1 }) => opacity === 1);
-  const clear = all.filter(({ opacity = 1 }) => opacity < 1);
-  const faces = [...solid, ...clear];
+  // What is seen through is drawn after what is not, or it would hide it.
+  const solid = inParts(all.filter(({ opacity = 1 }) => opacity === 1));
+  const clear = inParts(all.filter(({ opacity = 1 }) => opacity !== 1));
+  const groups = [...solid, ...clear];
+  const faces = groups.flat();
   const count = faces.reduce((sum, { corners }) => sum + corners.length, 0);
   const positions = new Float32Array(count * 3);
   const colours = new Float32Array(count * 4);
   const indices = new Uint32Array((count - faces.length * 2) * 3);
-  const min = [Infinity, Infinity, Infinity];
-  const max = [-Infinity, -Infinity, -Infinity];
 
   // A floor has tens of thousands of corners in a few dozen colours.
   const known = new Map<string, ReturnType<typeof linear>>();
@@ -49,32 +78,38 @@ export function glbFromFaces(all: ColouredFace[]): Uint8Array {
   };
   let first = 0;
   let written = 0;
-  for (const face of faces) {
-    face.corners.forEach(([east, north, up], j) => {
-      const vertex = first + j;
-      // glTF has its second axis up and its third towards the south.
-      positions.set([east, up, -north], vertex * 3);
-      for (let axis = 0; axis < 3; axis++) {
-        const value = positions[vertex * 3 + axis];
-        min[axis] = Math.min(min[axis], value);
-        max[axis] = Math.max(max[axis], value);
+  const runs = groups.map((group, i): Run => {
+    const [from, start] = [first, written];
+    const min = [Infinity, Infinity, Infinity];
+    const max = [-Infinity, -Infinity, -Infinity];
+    for (const face of group) {
+      face.corners.forEach(([east, north, up], j) => {
+        const vertex = first + j;
+        // glTF has its second axis up and its third towards the south.
+        positions.set([east, up, -north], vertex * 3);
+        for (let axis = 0; axis < 3; axis++) {
+          const value = positions[vertex * 3 + axis];
+          min[axis] = Math.min(min[axis], value);
+          max[axis] = Math.max(max[axis], value);
+        }
+        const { opacity = 1 } = face;
+        const alpha = typeof opacity === "number" ? opacity : opacity[j];
+        colours.set([...linearOf(face.colours[j]), alpha], vertex * 4);
+      });
+      // Counted from the first corner of the part.
+      for (let j = 2; j < face.corners.length; j++) {
+        indices[written++] = first - from;
+        indices[written++] = first - from + j - 1;
+        indices[written++] = first - from + j;
       }
-      colours.set([...linearOf(face.colours[j]), face.opacity ?? 1], vertex * 4);
-    });
-    for (let j = 2; j < face.corners.length; j++) {
-      indices[written++] = first;
-      indices[written++] = first + j - 1;
-      indices[written++] = first + j;
+      first += face.corners.length;
     }
-    first += face.corners.length;
-  }
-
-  // What is seen through is drawn after what is not, or it would hide it.
-  const solidIndices = solid.reduce((sum, { corners }) => sum + (corners.length - 2) * 3, 0);
-  const runs = [
-    { start: 0, length: solidIndices, alphaMode: "OPAQUE" },
-    { start: solidIndices, length: indices.length - solidIndices, alphaMode: "BLEND" },
-  ].filter(({ length }) => length > 0);
+    return {
+      material: i < solid.length ? 0 : 1,
+      corners: { from, count: first - from, min, max },
+      indices: { from: start, count: written - start },
+    };
+  });
 
   const parts = [positions, colours, indices];
   const starts = parts.map((_, i) =>
@@ -89,28 +124,42 @@ export function glbFromFaces(all: ColouredFace[]): Uint8Array {
     meshes: [
       {
         primitives: runs.map((_, i) => ({
-          attributes: { POSITION: 0, COLOR_0: 1 },
-          indices: 2 + i,
-          material: i,
+          attributes: { POSITION: 3 * i, COLOR_0: 3 * i + 1 },
+          indices: 3 * i + 2,
+          material: runs[i].material,
         })),
       },
     ],
-    materials: runs.map(({ alphaMode }) => ({
+    materials: ["OPAQUE", "BLEND"].map((alphaMode) => ({
       alphaMode,
       doubleSided: true,
       pbrMetallicRoughness: { metallicFactor: 0, roughnessFactor: 1 },
     })),
-    accessors: [
-      { bufferView: 0, componentType: FLOAT, count, type: "VEC3", min, max },
-      { bufferView: 1, componentType: FLOAT, count, type: "VEC4" },
-      ...runs.map(({ start, length }) => ({
+    accessors: runs.flatMap(({ corners: { from, count: corners, min, max }, indices: run }) => [
+      {
+        bufferView: 0,
+        byteOffset: from * 3 * positions.BYTES_PER_ELEMENT,
+        componentType: FLOAT,
+        count: corners,
+        type: "VEC3",
+        min,
+        max,
+      },
+      {
+        bufferView: 1,
+        byteOffset: from * 4 * colours.BYTES_PER_ELEMENT,
+        componentType: FLOAT,
+        count: corners,
+        type: "VEC4",
+      },
+      {
         bufferView: 2,
-        byteOffset: start * indices.BYTES_PER_ELEMENT,
+        byteOffset: run.from * indices.BYTES_PER_ELEMENT,
         componentType: UNSIGNED_INT,
-        count: length,
+        count: run.count,
         type: "SCALAR",
-      })),
-    ],
+      },
+    ]),
     bufferViews: parts.map((part, i) => ({
       buffer: 0,
       byteOffset: starts[i],

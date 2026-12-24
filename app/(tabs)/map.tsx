@@ -22,7 +22,13 @@ import {
   PiazzaRaisedLayers,
   PiazzaSunkenLayers,
 } from "@/components/map/PiazzaLayers";
-import { TheatreLayers } from "@/components/map/TheatreLayers";
+import {
+  CourtLayers,
+  RailLayers,
+  SportsHallLayers,
+  StairsDownLayers,
+} from "@/components/map/SunkenLayers";
+import { TheatreLayers, UpperFloorLayer } from "@/components/map/TheatreLayers";
 import MapBottomSheet, {
   BottomSheetMethods,
 } from "@/components/mapBottomSheet";
@@ -51,12 +57,18 @@ import {
 import { getUser } from "@/lib/getUserHandle";
 import {
   baseMapLayer,
+  isBlackRoom,
   roomCategory,
   roomLabel,
   roomSubtitle,
 } from "@/lib/mapRoomStyleCore";
-import { colourOfRoom, floorColours, groundPieces } from "@/lib/floorColourCore";
-import { FURNITURE_HEIGHT_M, WALL_HEIGHT_M } from "@/lib/floorModelCore";
+import {
+  colourOfRoom,
+  floorColours,
+  groundPieces,
+  markedColourOfRoom,
+} from "@/lib/floorColourCore";
+import { FURNITURE_HEIGHT_M, polygonsOf, WALL_HEIGHT_M } from "@/lib/floorModelCore";
 import { flatFloor, pushedUp, shownFloor } from "@/lib/floorMoveCore";
 import { floorOutline } from "@/lib/floorOutlineCore";
 import {
@@ -81,9 +93,15 @@ import {
 import { Room, useFeatureStore, useRoomStore } from "@/lib/roomService";
 import { reportHandledError } from "@/lib/sentry";
 import { labelShift, ringCentre } from "@/lib/mapShapeCore";
+import { drawnWalls, frontShapes } from "@/lib/roomFrontCore";
+import { spiralStairs } from "@/lib/spiralStairsCore";
+import { courtShapes, sportsHall } from "@/lib/sportsHallCore";
+import { stairsDown } from "@/lib/stairsDownCore";
+import { studioShapes } from "@/lib/studioCore";
 import { theatreShapes } from "@/lib/theatreCore";
 import { fetchOwnProfile } from "@/lib/userProfile";
 import { getUserPreferences } from "@/lib/userPreferences";
+import { without } from "@/lib/wallCutCore";
 import { updateWidgetQueue } from "@/lib/widgetData";
 import {
   BottomSheetFlatList,
@@ -151,6 +169,8 @@ type RoomFeatureProperties = {
   isSelected: boolean;
   /** Your next lesson is here. */
   isLesson: boolean;
+  /** How much higher than the others of its floor the room is. */
+  up: number;
 };
 
 type OnPressEvent = {
@@ -204,11 +224,11 @@ const MARK_M = 0.1;
 /** How many degrees the map tilts before the pins move with it. */
 const PITCH_STEP = 2;
 
-/** Staircases drawn as a tint and a glyph: all but Piazza's, whose steps are drawn. */
+/** Staircases drawn as a tint and a glyph: all but Piazza's and Yrityskylä's, whose steps are drawn. */
 const PLAIN_STAIRS = [
   "all",
   ["==", ["get", "type"], "stairs"],
-  ["!=", ["get", "piazza"], true],
+  ["!=", ["get", "isElsewhere"], true],
 ] as any;
 /**
  * How far off the light stands. rnmapbox 10.3.5 turns this distance from
@@ -920,6 +940,11 @@ export default function HomeScreen() {
     [roomsWithGeometry, features],
   );
 
+  const sports = useMemo(
+    () => sportsHall(roomsWithGeometry, features),
+    [roomsWithGeometry, features],
+  );
+
   // Floor 1 is drawn by flat layers and those above it by models, which float
   // in and out. `flat` is what those layers draw, if anything, and `shown` the
   // floor whose names and pins are on the map: none while it changes.
@@ -934,7 +959,30 @@ export default function HomeScreen() {
   const shown = shownFloor(move);
   const flat = flatFloor(move);
   const piazza = flat === null ? undefined : piazzas[flat];
-  const theatre = useMemo(() => theatreShapes(flat, roomsWithGeometry), [flat, roomsWithGeometry]);
+  /** The sports hall, on the floor where you look down into it. */
+  const openHall = sports?.floor === flat ? sports : null;
+  const courts = useMemo(() => courtShapes(flat, roomsWithGeometry), [flat, roomsWithGeometry]);
+  /** Yrityskylä with its staircase, which are drawn on floor 1. */
+  const winding = useMemo(
+    () => spiralStairs(1, roomsWithGeometry, features),
+    [roomsWithGeometry, features],
+  );
+  const openWinding = flat === 1 ? winding : null;
+  /** The same on the floor whose names are on the map. */
+  const spiral = shown === 1 ? winding : null;
+  /** The staircase down by the studio, which only floor 1 has an opening for. */
+  const down = useMemo(() => stairsDown(1, roomsWithGeometry, features), [roomsWithGeometry, features]);
+  const openStairs = flat === 1 ? down : null;
+  const theatre = useMemo(
+    () => [
+      ...theatreShapes(flat, roomsWithGeometry),
+      ...frontShapes(flat, roomsWithGeometry),
+      ...(openWinding?.shapes ?? []),
+      ...(openStairs?.shapes ?? []),
+      ...studioShapes(flat, roomsWithGeometry, openStairs?.hole),
+    ],
+    [flat, roomsWithGeometry, openWinding, openStairs],
+  );
   /** How far above the ground the floor stands that you are on. */
   const lift = shown !== null && !move.flat ? STOREY_M : 0;
   const pushed = (down = 0) => pushedUp(lift, pitch, down);
@@ -946,19 +994,35 @@ export default function HomeScreen() {
   );
 
   const { hall: hallColour } = floorColours(mapPalette, flat ?? 1);
+  /** Of Yrityskylä's floor, which is higher up than the flat ones below. */
+  const upperFloorColour = useMemo(() => {
+    const room = roomsWithGeometry.find(({ id }) => id === winding?.roomId);
+    if (!room) return mapPalette.classroom;
+    return selectedRoomId === room.id || lessonRoom?.id === room.id
+      ? markedColourOfRoom(mapPalette, room)
+      : colourOfRoom(mapPalette, 1, room);
+  }, [roomsWithGeometry, winding, selectedRoomId, lessonRoom, mapPalette]);
 
   const roomsGeoJSON = useMemo(() => {
     if (flat === null) return emptyGeoJSON;
     const features = roomsWithGeometry.flatMap((room) => {
       // Piazza's own layers draw it.
       if (room.floor !== flat || (piazza && isPiazza(room.title))) return [];
+      const isMarked = selectedRoomId === room.id || lessonRoom?.id === room.id;
       return [
         {
           type: "Feature",
-          geometry: room.geometry,
+          // The men's WC reaches 5 cm in over the hall, and showed there as a light line.
+          geometry: openHall
+            ? {
+                type: "MultiPolygon",
+                coordinates: without(polygonsOf(room.geometry), openHall.opening),
+              }
+            : room.geometry,
           properties: {
-            isMarked: selectedRoomId === room.id || lessonRoom?.id === room.id,
-            fill: colourOfRoom(mapPalette, flat, room),
+            fill: isMarked
+              ? markedColourOfRoom(mapPalette, room)
+              : colourOfRoom(mapPalette, flat, room),
           },
         },
       ];
@@ -975,6 +1039,7 @@ export default function HomeScreen() {
     lessonRoom,
     mapPalette,
     piazza,
+    openHall,
   ]);
 
   // The rooms of the floor you are on, to tap and to outline, wherever it stands.
@@ -991,11 +1056,12 @@ export default function HomeScreen() {
               id: room.id,
               isSelected: selectedRoomId === room.id,
               isLesson: lessonRoom?.id === room.id,
+              up: spiral?.roomId === room.id ? spiral.up : 0,
             } satisfies RoomFeatureProperties,
           };
         }),
       }) as any,
-    [filteredRoomsWithGeometry, shown, piazzas, selectedRoomId, lessonRoom],
+    [filteredRoomsWithGeometry, shown, piazzas, selectedRoomId, lessonRoom, spiral],
   );
 
   // The slab under the rooms: the floor's outline, corridors and all, or the
@@ -1015,10 +1081,13 @@ export default function HomeScreen() {
     } as GeoJSON.FeatureCollection;
   }, [flat, roomsGeoJSON]);
 
-  // The top of that slab: stone round the lifts, red carpet in the west of
-  // floor 1, and open where Piazza goes down below it.
+  // The top of that slab: stone round the lifts, orange carpet in the west of
+  // floor 1, and open where Piazza, the sports hall and a staircase go down below it.
   const floorGeoJSON = useMemo(() => {
-    const pieces = flat === null ? null : groundPieces(mapPalette, flat, piazza?.hole);
+    const holes = [piazza?.hole, openHall?.hole, openStairs?.hole].filter(
+      (hole) => hole !== undefined,
+    );
+    const pieces = flat === null ? null : groundPieces(mapPalette, flat, holes);
     if (!pieces) return roomsGeoJSON;
     return {
       type: "FeatureCollection",
@@ -1028,7 +1097,7 @@ export default function HomeScreen() {
         properties: { fill: colour },
       })),
     } as GeoJSON.FeatureCollection;
-  }, [flat, roomsGeoJSON, mapPalette, piazza]);
+  }, [flat, roomsGeoJSON, mapPalette, piazza, openHall, openStairs]);
 
   // Labels are points of their own, so that one can step aside when a friend
   // stands in the middle of the room it names.
@@ -1040,7 +1109,11 @@ export default function HomeScreen() {
       const category = roomCategory(room.title, room.room_number, room.color);
       const label = roomLabel(room.title, room.room_number, category);
       const deck = shown !== null && isPiazza(room.title) ? piazzas[shown]?.deck : null;
-      const centre = deck ? ringCentre(deck) : roomCentroid(room);
+      const centre = deck
+        ? ringCentre(deck)
+        : spiral?.roomId === room.id
+          ? spiral.beside
+          : roomCentroid(room);
       if (!label || !centre) return [];
       return [
         {
@@ -1052,13 +1125,14 @@ export default function HomeScreen() {
             shift: labelShift(centre, faces, LABEL_CLEARANCE_M),
             minor: category === "wc" || category === "lift",
             accent: selectedRoomId === room.id || lessonRoom?.id === room.id,
-            onTheatre: category === "theatre",
+            onBlack: isBlackRoom(room.title, room.room_number),
+            up: spiral?.roomId === room.id ? spiral.up : 0,
           },
         },
       ];
     });
     return { type: "FeatureCollection", features } as GeoJSON.FeatureCollection;
-  }, [filteredRoomsWithGeometry, friendPins, shown, selectedRoomId, lessonRoom, piazzas]);
+  }, [filteredRoomsWithGeometry, friendPins, shown, selectedRoomId, lessonRoom, piazzas, spiral]);
 
   const queueGeoJSON = useMemo(() => {
     if (
@@ -1110,32 +1184,45 @@ export default function HomeScreen() {
 
   // Create GeoJSON for features
   const featuresGeoJSON = useMemo(() => {
+    const wallsOf = drawnWalls(flat, roomsWithGeometry, openHall?.opening);
     const geoFeatures = filteredFeatures
       .filter(
         (feature) =>
           !!feature.geometry?.type && Array.isArray(feature.geometry.coordinates),
       )
-      .map((feature) => ({
-        type: "Feature",
-        geometry: feature.geometry,
-        properties: {
+      .flatMap((feature) => {
+        const properties = {
           ...feature.properties,
           id: feature.id,
           type: feature.type,
           floor: feature.floor,
-          // Drawn by the Piazza layers instead, where there are any.
-          piazza: Boolean(
-            piazza &&
-              (isWoodenStairs(feature.id) || (piazza.fromAbove && isPiazzaRailing(feature.id))),
-          ),
-        },
-      }));
+          // Drawn by layers of its own: Piazza's, where there are any, or
+          // those of the staircases that are not flat.
+          isElsewhere:
+            openWinding?.featureId === feature.id ||
+            openStairs?.featureId === feature.id ||
+            Boolean(
+              piazza &&
+                (isWoodenStairs(feature.id) || (piazza.fromAbove && isPiazzaRailing(feature.id))),
+            ),
+        };
+        if (feature.type !== "wall" || feature.geometry?.type !== "Polygon") {
+          return [{ type: "Feature", geometry: feature.geometry, properties }];
+        }
+        // Otasali's are black on its own side only, and some rooms have no wall
+        // towards the hallway, so a wall can be in parts.
+        return wallsOf(feature.geometry.coordinates as any).map(({ rings, black }) => ({
+          type: "Feature",
+          geometry: { type: "Polygon", coordinates: rings },
+          properties: { ...properties, black },
+        }));
+      });
 
     return {
       type: "FeatureCollection",
       features: geoFeatures,
     } as any;
-  }, [filteredFeatures, piazza]);
+  }, [filteredFeatures, piazza, openHall, openStairs, openWinding, flat, roomsWithGeometry]);
 
   // The glyph on a staircase belongs with the names: it is there for the floor
   // you are on, and stands as high.
@@ -1149,11 +1236,13 @@ export default function HomeScreen() {
               floor === shown &&
               type === "stairs" &&
               Boolean(geometry) &&
+              spiral?.featureId !== id &&
+              down?.featureId !== id &&
               !(shown !== null && piazzas[shown] && isWoodenStairs(id)),
           )
           .map(({ geometry }) => ({ type: "Feature", geometry, properties: {} })),
       }) as any,
-    [features, shown, piazzas],
+    [features, shown, piazzas, spiral, down],
   );
 
   // Create GeoJSON for friend locations
@@ -1482,6 +1571,8 @@ export default function HomeScreen() {
               />
             </ShapeSource>
             <PiazzaSunkenLayers models={piazzas} floor={flat} />
+            <SportsHallLayers hall={sports} floor={flat} />
+            <StairsDownLayers stairs={down} isOpen={flat === 1} />
             <ShapeSource id="floorSource" shape={floorGeoJSON}>
               <FillLayer
                 id="building-floor"
@@ -1494,7 +1585,7 @@ export default function HomeScreen() {
               <FillLayer
                 id="room-fill"
                 style={{
-                  fillColor: ["case", ["get", "isMarked"], mapPalette.lesson, ["get", "fill"]],
+                  fillColor: ["get", "fill"],
                   fillOpacity: 1,
                 }}
               />
@@ -1507,6 +1598,7 @@ export default function HomeScreen() {
               />
             </ShapeSource>
 
+            <CourtLayers shapes={courts} />
             <PiazzaFlatLayers model={piazza} />
 
             <ShapeSource id="queueStatusSource" shape={lift ? emptyGeoJSON : queueGeoJSON}>
@@ -1533,16 +1625,17 @@ export default function HomeScreen() {
                 filter={[
                   "all",
                   ["in", ["get", "type"], ["literal", ["wall", "furniture"]]],
-                  ["!=", ["get", "piazza"], true],
+                  ["!=", ["get", "isElsewhere"], true],
                 ]}
                 minZoomLevel={15.5}
                 // The typings ask for both ends; the map itself stops at 21.
                 maxZoomLevel={24}
                 style={{
                   fillExtrusionColor: [
-                    "match",
-                    ["get", "type"],
-                    "wall",
+                    "case",
+                    ["==", ["get", "black"], true],
+                    mapPalette.theatreDark,
+                    ["==", ["get", "type"], "wall"],
                     mapPalette.wall,
                     mapPalette.furniture,
                   ],
@@ -1570,6 +1663,12 @@ export default function HomeScreen() {
 
             <PiazzaRaisedLayers model={piazza} />
             <TheatreLayers shapes={theatre} />
+            <UpperFloorLayer
+              spiral={openWinding}
+              colour={upperFloorColour}
+              onPress={handleRoomFeaturePress}
+            />
+            <RailLayers stairs={down} spiral={winding} isOpen={flat === 1} />
 
             <FloorMoveLayers files={floorFiles} move={move} />
 
@@ -1636,7 +1735,7 @@ export default function HomeScreen() {
                     16,
                     lift + MARK_M,
                     17.3,
-                    lift + WALL_HEIGHT_M + MARK_M,
+                    ["+", lift + WALL_HEIGHT_M + MARK_M, ["get", "up"]],
                   ],
                 }}
               />
@@ -1666,7 +1765,7 @@ export default function HomeScreen() {
                 minZoomLevel={16.5}
                 style={{
                   symbolElevationReference: "ground",
-                  symbolZOffset: lift,
+                  symbolZOffset: ["+", lift, ["get", "up"]],
                   textField: ["get", "label"],
                   textFont: ["Noto Sans Bold"],
                   textSize: [
@@ -1694,17 +1793,18 @@ export default function HomeScreen() {
                   ],
                   textColor: [
                     "case",
+                    // Blue on black could not be read.
+                    ["get", "onBlack"],
+                    mapPalette.labelOnTheatre,
                     ["get", "accent"],
                     mapPalette.accent,
-                    ["get", "onTheatre"],
-                    mapPalette.labelOnTheatre,
                     ["get", "minor"],
                     mapPalette.labelSecondary,
                     mapPalette.label,
                   ],
                   textHaloColor: [
                     "case",
-                    ["all", ["get", "onTheatre"], ["!", ["get", "accent"]]],
+                    ["get", "onBlack"],
                     mapPalette.theatre,
                     mapPalette.labelHalo,
                   ],
@@ -1723,7 +1823,7 @@ export default function HomeScreen() {
                 minZoomLevel={18.8}
                 style={{
                   symbolElevationReference: "ground",
-                  symbolZOffset: lift,
+                  symbolZOffset: ["+", lift, ["get", "up"]],
                   textField: ["get", "subtitle"],
                   textFont: ["Noto Sans Regular"],
                   textSize: 10,
@@ -1732,13 +1832,13 @@ export default function HomeScreen() {
                   textMaxWidth: 8,
                   textColor: [
                     "case",
-                    ["all", ["get", "onTheatre"], ["!", ["get", "accent"]]],
+                    ["get", "onBlack"],
                     mapPalette.labelOnTheatre,
                     mapPalette.labelSecondary,
                   ],
                   textHaloColor: [
                     "case",
-                    ["all", ["get", "onTheatre"], ["!", ["get", "accent"]]],
+                    ["get", "onBlack"],
                     mapPalette.theatre,
                     mapPalette.labelHalo,
                   ],

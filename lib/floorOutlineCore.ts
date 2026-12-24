@@ -119,7 +119,7 @@ const LIFT_HALL: LngLat[] = [
 const LIFT_HALL_FLOORS = [2, 3, 4];
 
 /**
- * The red carpet on floor 1, where the rest of the floor is stone. It starts
+ * The orange carpet on floor 1, where the rest of the floor is stone. It starts
  * in the corridor where the women's WC by Temekäytävä does, covers the corridors
  * in the west, and comes round the large block there to the small room next to
  * Editointi. Its edges lie under the walls.
@@ -153,14 +153,14 @@ export function liftHall(floor: number): LngLat[] | null {
   return LIFT_HALL_FLOORS.includes(floor) ? closed(LIFT_HALL) : null;
 }
 
-/** The red carpet as a closed ring, or `null` on a floor that has none. */
-export function redCarpet(floor: number): LngLat[] | null {
+/** The orange carpet as a closed ring, or `null` on a floor that has none. */
+export function orangeCarpet(floor: number): LngLat[] | null {
   return floor === RED_CARPET_FLOOR ? closed(RED_CARPET) : null;
 }
 
-/** Whether a place on a floor is on its red carpet. */
-export function isOnRedCarpet(floor: number, [x, y]: LngLat): boolean {
-  const ring = redCarpet(floor);
+/** Whether a place on a floor is on its orange carpet. */
+export function isOnOrangeCarpet(floor: number, [x, y]: LngLat): boolean {
+  const ring = orangeCarpet(floor);
   if (!ring) return false;
   // How many edges lie east of the place: an odd number means it is inside.
   return ring.slice(1).reduce((isInside, [x2, y2], i) => {
@@ -179,10 +179,12 @@ function turn(ring: LngLat[]): number {
 }
 
 /**
- * A polygon's rings, with a hole cut in it. The hole has to run the other way
+ * A polygon's rings, with holes cut in it. A hole has to run the other way
  * round, or the map fills it in.
  */
-export function withHole(outline: LngLat[], hole?: LngLat[]): LngLat[][] {
-  if (!hole) return [outline];
-  return [outline, turn(outline) > 0 === turn(hole) > 0 ? [...hole].reverse() : hole];
+export function withHoles(outline: LngLat[], holes: LngLat[][] = []): LngLat[][] {
+  const turned = holes.map((hole) =>
+    turn(outline) > 0 === turn(hole) > 0 ? [...hole].reverse() : hole,
+  );
+  return [outline, ...turned];
 }

@@ -4,16 +4,22 @@
  * change floor (`floorModelCore`), and the two have to look the same.
  */
 
-import { isOnRedCarpet, liftHall, floorOutline, redCarpet, withHole } from "./floorOutlineCore";
+import { isOnOrangeCarpet, liftHall, floorOutline, orangeCarpet, withHoles } from "./floorOutlineCore";
 import {
   customRoomColour,
   lighterColour,
   mixedColour,
   type RoomCategory,
+  isBlackRoom,
   roomCategory,
 } from "./mapRoomStyleCore";
 import { type LngLat, ringCentre } from "./mapShapeCore";
 import type { RaisedShape, SunkenFace } from "./piazzaCore";
+import type { FrontKind } from "./roomFrontCore";
+import type { SpiralFace, SpiralKind } from "./spiralStairsCore";
+import type { StairsDownFace, StairsDownKind } from "./stairsDownCore";
+import { type CourtKind, isSportsHall } from "./sportsHallCore";
+import type { StudioKind } from "./studioCore";
 import type { TheatreKind } from "./theatreCore";
 
 /** The part of `mapColors` in `constants/theme.ts` that floors are drawn with. */
@@ -23,7 +29,20 @@ export type FloorPalette = {
   open: string;
   wcFloor: string;
   floors: Partial<Record<number, { hall: string; room: string }>>;
-  redCarpet: string;
+  orangeCarpet: string;
+  orangeCarpetRoom: string;
+  sportsFloor: string;
+  courtBasketball: string;
+  courtBadminton: string;
+  courtVolleyball: string;
+  spiralStep: string;
+  stepEdge: string;
+  metal: string;
+  greenScreen: string;
+  redLocker: string;
+  redLockerEdge: string;
+  lesson: string;
+  accent: string;
   wall: string;
   plinth: string;
   furniture: string;
@@ -49,15 +68,20 @@ export type FloorPalette = {
   seatPlum: string;
   seatRed: string;
   seatOrange: string;
+  curtain: string;
+  curtainFold: string;
+  hallwaySofa: string;
 };
 
 /** How far a colour picked in the editor is mixed with white: Helmet's orange shouted. */
 const CUSTOM_COLOUR_LIGHTER = 0.25;
 /** How much of the floor's colour is lost in the shadow of a table or a staircase. */
 const SHADOW_DARKNESS = 0.16;
+/** How much of the blue goes into the floor of a black room that is marked. */
+const BLACK_ROOM_MARK = 0.22;
 
 /**
- * Each floor in the colour of its real one: stone downstairs, with a red
+ * Each floor in the colour of its real one: stone downstairs, with an orange
  * carpet in the west, and carpet above. A floor that is not listed is neutral.
  */
 export function floorColours(palette: FloorPalette, floor: number): { hall: string; room: string } {
@@ -87,9 +111,7 @@ export function roomColour(
     case "wc":
       return palette.wcFloor;
     case "open":
-      return centre && isOnRedCarpet(floor, centre) ? palette.redCarpet : hall;
-    case "theatre":
-      return palette.theatre;
+      return centre && isOnOrangeCarpet(floor, centre) ? palette.orangeCarpet : hall;
     // The lifts stand on stone on every floor.
     case "lift":
       return palette.floors[1]?.room ?? room;
@@ -98,12 +120,18 @@ export function roomColour(
   }
 }
 
+/** The rooms with the orange carpet of the hallway outside them. */
+const CARPETED_ROOMS = ["1518", "1519", "1520"];
+
 /** The colour of a room as it is in the database. */
 export function colourOfRoom(
   palette: FloorPalette,
   floor: number,
   room: { title?: unknown; room_number?: unknown; color?: unknown; geometry?: unknown },
 ): string {
+  if (isBlackRoom(room.title, room.room_number)) return palette.theatre;
+  if (isSportsHall(room.title)) return palette.sportsFloor;
+  if (CARPETED_ROOMS.includes(String(room.room_number ?? "").trim())) return palette.orangeCarpetRoom;
   const category = roomCategory(
     room.title as string | null,
     room.room_number as string | null,
@@ -114,24 +142,41 @@ export function colourOfRoom(
 }
 
 /**
+ * The floor of the room you opened, or that your lesson is in. A pale blue in
+ * most, but a black room turned white with it, under everything black that
+ * stands there, and the sports hall lost the floor its lines are painted on.
+ * The outline marks those well enough.
+ */
+export function markedColourOfRoom(
+  palette: FloorPalette,
+  room: { title?: unknown; room_number?: unknown },
+): string {
+  if (isBlackRoom(room.title, room.room_number)) {
+    return mixedColour(palette.theatre, palette.accent, BLACK_ROOM_MARK);
+  }
+  return isSportsHall(room.title) ? palette.sportsFloor : palette.lesson;
+}
+
+/**
  * The floor under the rooms, from the bottom up: its whole outline, stone
- * round the lifts, and the red carpet in the west of floor 1. `null` for a
- * floor whose outline is not known.
+ * round the lifts, and the orange carpet in the west of floor 1. The `holes` are
+ * where you see down through it. `null` for a floor whose outline is not known.
  */
 export function groundPieces(
   palette: FloorPalette,
   floor: number,
-  hole?: LngLat[],
+  holes: LngLat[][] = [],
 ): { rings: LngLat[][]; colour: string }[] | null {
   const outline = floorOutline(floor);
   if (!outline) return null;
   const { hall } = floorColours(palette, floor);
   const lifts = liftHall(floor);
-  const carpet = redCarpet(floor);
+  const carpet = orangeCarpet(floor);
+  const inCarpet = holes.filter((hole) => hole.every((corner) => isOnOrangeCarpet(floor, corner)));
   return [
-    { rings: withHole(outline, hole), colour: hall },
+    { rings: withHoles(outline, holes), colour: hall },
     ...(lifts ? [{ rings: [lifts], colour: palette.floors[1]?.hall ?? hall }] : []),
-    ...(carpet ? [{ rings: [carpet], colour: palette.redCarpet }] : []),
+    ...(carpet ? [{ rings: withHoles(carpet, inCarpet), colour: palette.orangeCarpet }] : []),
   ];
 }
 
@@ -178,9 +223,76 @@ export function theatreColours(palette: FloorPalette): Record<TheatreKind, strin
     riser: palette.theatreStep,
     riserEdge: palette.theatreStepEdge,
     seatRail: palette.theatreStepEdge,
-    curtain: palette.theatreDark,
+    // Black as well, and only just lighter than the wall, or you could not tell them apart.
+    door: palette.theatreStep,
+    doorFrame: palette.theatreDark,
+    doorHandle: palette.theatreStepEdge,
+    doorName: palette.table,
+    // Like the steps, it is lit as something solid, which makes it as light as the floor beside it.
+    floor: palette.theatreStep,
+    hallwaySofa: palette.hallwaySofa,
+    black: palette.theatreDark,
     desk: palette.theatreStepEdge,
     mixer: palette.theatreMixer,
     screen: palette.theatreScreen,
+  };
+}
+
+/** The lines on the floor of the sports hall, by the sport they are for. */
+export function courtColours(palette: FloorPalette): Record<CourtKind, string> {
+  return {
+    bigBasketball: palette.table,
+    smallBasketball: palette.courtBasketball,
+    badminton: palette.courtBadminton,
+    volleyball: palette.courtVolleyball,
+  };
+}
+
+/** Yrityskylä and its staircase, by kind. Its floor gets the colour of the room instead when that is known. */
+export function spiralColours(
+  palette: FloorPalette,
+): Record<SpiralKind | SpiralFace["kind"], string> {
+  return {
+    spiralStep: palette.spiralStep,
+    spiralEdge: palette.stepEdge,
+    spiralWell: palette.spiralStep,
+    upperFloor: floorColours(palette, 1).room,
+    upperWall: palette.wall,
+    metalRail: palette.metal,
+  };
+}
+
+/** Studio's green screen and the bar over it, by kind. */
+export function studioColours(palette: FloorPalette): Record<StudioKind, string> {
+  return { greenScreen: palette.greenScreen, screenBar: palette.metal };
+}
+
+/** The staircase down by the studio and the lockers beside it, by kind. */
+export function stairsDownColours(
+  palette: FloorPalette,
+): Record<StairsDownKind | StairsDownFace["kind"], string> {
+  return {
+    parapet: palette.wall,
+    wall: palette.wall,
+    stairRail: palette.woodDeep,
+    // Stone, as the floor that they start from.
+    stairTread: floorColours(palette, 1).hall,
+    stairRiser: floorColours(palette, 1).hall,
+    stairNosing: palette.stepEdge,
+    // Any lighter than the steps, as floor 0 is, and it would not look deeper.
+    stairBottom: floorColours(palette, 1).hall,
+    redLocker: palette.redLocker,
+    redLockerEdge: palette.redLockerEdge,
+  };
+}
+
+/** What stands in the rooms' open fronts, by kind. */
+export function frontColours(palette: FloorPalette): Record<FrontKind, string> {
+  return {
+    curtain: palette.curtain,
+    curtainFold: palette.curtainFold,
+    // As the glass round Piazza.
+    pane: palette.wall,
+    curtainRail: palette.theatreStepEdge,
   };
 }

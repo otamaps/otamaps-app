@@ -1,6 +1,7 @@
-import { FillExtrusionLayer, FillLayer, ModelLayer, Models, ShapeSource } from "@rnmapbox/maps";
+import { FillExtrusionLayer, FillLayer, ShapeSource } from "@rnmapbox/maps";
 import { useMemo } from "react";
 
+import { SunkenLayers } from "@/components/map/SunkenLayers";
 import { useTheme } from "@/components/ui";
 import { piazzaColours } from "@/lib/floorColourCore";
 import { sunkenFaces } from "@/lib/floorModelCore";
@@ -14,10 +15,7 @@ function collection(features: FlatShape[] | RaisedShape[] | GeoJSON.Feature[]) {
 }
 
 /**
- * What lies below the floor: Piazza's pit on floor 1. Mount it before the
- * floor, which must have the model's `hole` cut in it: the map paints flat
- * layers over a model by their order, so the floor hides everything that is not
- * seen through the hole.
+ * What lies below the floor: Piazza's pit on floor 1.
  *
  * It is a model and not shapes worked out for the camera's angle, which is
  * what it was at first. Those reached the map a moment after every movement,
@@ -44,70 +42,22 @@ export function PiazzaSunkenLayers({
 
   const model = floor === null ? undefined : models[floor];
   const file = files.find((entry) => entry.floor === floor);
-  const hole = useMemo(
-    () =>
-      collection(
-        model
-          ? [
-              {
-                type: "Feature",
-                geometry: { type: "Polygon", coordinates: [model.hole] },
-                properties: {},
-              },
-            ]
-          : [],
-      ),
-    [model],
-  );
-  const place = useMemo(
-    () =>
-      collection(
-        model && file
-          ? [
-              {
-                type: "Feature",
-                geometry: { type: "Point", coordinates: model.anchor },
-                properties: { model: file.id },
-              },
-            ]
-          : [],
-      ),
-    [model, file],
-  );
 
   return (
-    <>
-      {/* The bottom of the hole until the model has loaded, or if it cannot.
-          Floor 2 has only this while the map draws it flat. */}
-      <ShapeSource id="piazzaHoleSource" shape={hole}>
-        <FillLayer
-          id="piazza-hole"
-          style={{
-            fillColor: model?.fromAbove
-              ? mixedColour(palette.floors[1]?.hall ?? palette.open, "#000000", 0.45)
-              : palette.woodDeep,
-          }}
-        />
-      </ShapeSource>
-      {/* iOS reads the list once, when it is mounted, hence the key. */}
-      <Models
-        key={files.map(({ id }) => id).join()}
-        models={Object.fromEntries(files.map(({ id, url }) => [id, url]))}
-      />
-      {/* A model is drawn while the map tile that holds its point is on the
-          screen. At zoom 16 a tile is the size of the school; the smaller ones
-          of a closer zoom would let Piazza vanish while part of it shows. */}
-      <ShapeSource id="piazzaModelSource" shape={place} maxZoomLevel={16}>
-        <ModelLayer
-          id="piazza-model"
-          style={{
-            modelId: ["get", "model"],
-            // Its own light, so that its colours are those of the map beside it.
-            modelEmissiveStrength: 1,
-          }}
-        />
-      </ShapeSource>
-    </>
+    <SunkenLayers
+      id="piazza"
+      hole={model?.hole}
+      // Floor 2 has only this while the map draws it flat.
+      holeColour={
+        model?.fromAbove
+          ? mixedColour(palette.floors[1]?.hall ?? palette.open, "#000000", 0.45)
+          : palette.woodDeep
+      }
+      files={files}
+      shown={model && file ? { file, anchor: model.anchor } : undefined}
+      // A tile the size of the school, which has all of Piazza in it.
+      tileZoom={16}
+    />
   );
 }
 

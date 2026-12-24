@@ -7,8 +7,8 @@
  * Heights are under half the real ones, as everything on the map is.
  */
 
-import { roomCategory } from "./mapRoomStyleCore";
 import type { LngLat } from "./mapShapeCore";
+import { cut, cutter, without, type Range } from "./wallCutCore";
 
 export type TheatreKind =
   | "seatRed"
@@ -19,7 +19,17 @@ export type TheatreKind =
   | "riser"
   | "riserEdge"
   | "seatRail"
-  | "curtain"
+  /** A half of a door, the frame round the whole door, the handles, and the name on the main one. */
+  | "door"
+  | "doorFrame"
+  | "doorHandle"
+  | "doorName"
+  /** The floor of the short hallway behind the stage. */
+  | "floor"
+  /** The sofas without a back in the hallway, across from the hall. */
+  | "hallwaySofa"
+  /** The curtains, the panels beside the stairs, and what else is black. */
+  | "black"
   /** The control desk: its top, the mixer on it, and the lit side of its screens. */
   | "desk"
   | "mixer"
@@ -46,11 +56,128 @@ const ROW_RISE_M = 0.055;
 const ROW_EDGE_M = 0.07;
 /** Behind the last row, up to the wall. */
 const BEHIND_M = 0.35;
-/** The stairs up both sides of the seats, and the rail between them and the wall. */
-const AISLE_M = 1.35;
+/** The stairs up both sides of the seats, and the black panel with a handrail beside them. */
+const AISLE_M = 1.25;
 const RAIL_M = 0.07;
 const RAIL_TOP_M = 0.42;
-const SEAT_WIDTH_M = 0.62;
+const HANDRAIL_M = 0.04;
+/** On the audience's right a curtain hangs between that panel and the wall. */
+const BESIDE_CURTAIN_M = 0.32;
+/** On its left there is a way through on the floor of the stage, behind the stairs, to the back door. */
+const PASSAGE_M = 1.45;
+
+/**
+ * Behind the stage: a short hallway, which has a wall and a door of its own
+ * towards the side hallway, and Temevarasto on its other side. In the map data
+ * the store is one solid wall, and the hallway is open. In metres in Otasali's
+ * plan, along the middles of the walls between them.
+ */
+const STORE_ACROSS_M: Range = [14.57, 21.75];
+const STORE_BACK_M: Range = [-7.6, -2.62];
+/** Inside its walls, which is what is taken out of the solid one. */
+const STORE_INSIDE_M: [across: Range, back: Range] = [[14.68, 21.61], [-7.43, -2.77]];
+/** The outer half of a wall, and a little more. */
+const HALF_WALL_M = 0.12;
+/** As tall and thick as the walls from the editor (`WALL_HEIGHT_M` in `floorModelCore`). */
+const WALL_TOP_M = 1.2;
+const WALL_M = 0.2;
+/** The one between the store and the hallways is thicker. */
+const STORE_WALL_M = 0.31;
+const FLOOR_TOP_M = 0.02;
+/** Music room 1504, which shares the stage's wall and is black too. */
+const MUSIC_ACROSS_M: Range = [0, STORE_ACROSS_M[0]];
+const MUSIC_BACK_M: Range = [-7.64, 0];
+
+type TheatreDoor = {
+  /** The wall it is in, as the audience sees it, or the one between the store and the short hallway. */
+  wall: "stage" | "right" | "back" | "store";
+  /** Along that wall, from the audience's left or from the stage. */
+  from: number;
+  to: number;
+  /** Whether each half stands open, from `from` on. One that is hardly used is drawn shut. */
+  open: boolean[];
+  /** A single door hangs from `from`, unless there is something in its way there. */
+  hangsFromTo?: boolean;
+  /** Has the hall's name on the outside, on the left half. */
+  named?: boolean;
+};
+const DOORS: TheatreDoor[] = [
+  // The main one.
+  { wall: "right", from: 5.5, to: 7.3, open: [true, true], named: true },
+  { wall: "right", from: 1.7, to: 3.5, open: [false, false] },
+  { wall: "stage", from: 15.7, to: 17.5, open: [false, false] },
+  // As near the corner as the short wall in the hallway behind it allows, and opening away from that wall.
+  { wall: "back", from: 0.8, to: 1.6, open: [true], hangsFromTo: true },
+  // Into the short hallway: only the right half, as you come from the side hallway.
+  { wall: "right", from: -2.15, to: -0.45, open: [true, false] },
+  { wall: "store", from: 16, to: 16.9, open: [false] },
+];
+const DOOR_THICKNESS_M = 0.08;
+/** Between the halves, and between them and the frame. */
+const DOOR_GAP_M = 0.015;
+const DOOR_TOP_M = 1.02;
+/** The frame goes round the sides and the top, and stands out a little from both sides of the wall. */
+const FRAME_M = 0.09;
+const FRAME_FROM_WALL_M = 0.03;
+/**
+ * The map leaves a shape out when its area, as a share of the whole world,
+ * rounds to nothing: at random, and only under about this size. A handle is far
+ * smaller, so everything on a door is one shape with a core that is hidden
+ * inside the door.
+ */
+export const LEAST_DRAWN_M2 = 0.022;
+/** How far that core stays from the door's faces and ends. */
+const CORE_FROM_FACE_M = 0.005;
+const CORE_FROM_END_M = 0.03;
+/**
+ * A handle to press down, on both sides of each half: the outline of its plate,
+ * and of the lever on a neck, both from the edge that opens and out from the
+ * door's face.
+ */
+type Outline = [fromEdge: number, out: number][];
+const HANDLE: { up: Range; outline: Outline }[] = [
+  { up: [0.42, 0.58], outline: [[0.05, 0], [0.05, 0.01], [0.09, 0.01], [0.09, 0]] },
+  {
+    up: [0.51, 0.535],
+    outline: [[0.058, 0], [0.058, 0.055], [0.19, 0.055], [0.19, 0.035], [0.082, 0.035], [0.082, 0]],
+  },
+];
+/**
+ * The name on the main door reads upwards along the outer edge of the left
+ * half. The map cannot stand its own text up, so the letters are built: seven
+ * rows each, from the top.
+ */
+const NAME = [
+  [" ### ", "#   #", "#   #", "#   #", "#   #", "#   #", " ### "],
+  ["#####", "  #  ", "  #  ", "  #  ", "  #  ", "  #  ", "  #  "],
+  [" ### ", "#   #", "#   #", "#####", "#   #", "#   #", "#   #"],
+  [" ####", "#    ", "#    ", " ### ", "    #", "    #", "#### "],
+  [" ### ", "#   #", "#   #", "#####", "#   #", "#   #", "#   #"],
+  ["#   ", "#   ", "#   ", "#   ", "#   ", "#   ", "####"],
+  ["#", "#", "#", "#", "#", "#", "#"],
+];
+const NAME_DOT_M = 0.023;
+const NAME_FROM_EDGE_M = 0.06;
+const NAME_OUT_M = 0.012;
+/** Further than any wall is thick. */
+const DOOR_REACH_M = 0.25;
+/**
+ * The hallway's sofas stand against its other wall, which is not quite in line
+ * with Otasali: how far that wall is out from the hall's, at the stage and per
+ * metre from there. You pass all of them on the way from Temenurkka to the main
+ * door: the first one stands a quarter of the hall from that end.
+ */
+const HALLWAY_M = 3.3;
+const HALLWAY_WIDENS = 0.0085;
+const SOFAS = 3;
+const FIRST_SOFA = 0.75;
+const SOFA_GAP_M = 0.8;
+const SOFA_LENGTH_M = 2.2;
+const SOFA_DEPTH_M = 0.8;
+const SOFA_TOP_M = 0.21;
+const SEATS = 25;
+/** Narrower than this, and the room is not the one the seats were counted in. */
+const LEAST_SEAT_WIDTH_M = 0.4;
 const SEAT_GAP_M = 0.05;
 const SEAT_DEPTH_M = 0.42;
 const SEAT_TOP_M = 0.2;
@@ -129,7 +256,10 @@ function roomPlan(corners: LngLat[], side: StageSide) {
   return { width, depth, at };
 }
 
-type MapRoom = { title?: unknown; room_number?: unknown; floor?: unknown; geometry?: unknown };
+type MapRoom = { title?: unknown; floor?: unknown; geometry?: unknown };
+
+const isTitled = (room: MapRoom, name: string) =>
+  String(room.title ?? "").trim().toLowerCase() === name;
 
 /** A room's four corners, or `null` for one of another shape. */
 function cornersOf(geometry: unknown): LngLat[] | null {
@@ -138,44 +268,129 @@ function cornersOf(geometry: unknown): LngLat[] | null {
   return ring.slice(0, 4) as LngLat[];
 }
 
-/** Everything that stands in Otasali, when it is on this floor. */
+function theatrePlan(floor: number | null, rooms: MapRoom[], side: StageSide) {
+  const room = rooms.find((candidate) => candidate.floor === floor && isTitled(candidate, "otasali"));
+  const corners = room ? cornersOf(room.geometry) : null;
+  if (!corners) return null;
+  const { width, depth, at } = roomPlan(corners, side);
+  const front = depth - BEHIND_M - (ROWS + DESK_ROWS) * ROW_DEPTH_M;
+  // From one panel to the other, which is what the steps fill.
+  const left = CURTAIN_FROM_WALL_M + PASSAGE_M;
+  const right = width - CURTAIN_FROM_WALL_M - BESIDE_CURTAIN_M;
+  const seatWidth = (right - left - 2 * (RAIL_M + AISLE_M)) / SEATS;
+  if (front < 2 || seatWidth < LEAST_SEAT_WIDTH_M) return null;
+  return { width, depth, at, front, left, right, seatWidth };
+}
+
+export type TheatreWall = { rings: LngLat[][]; black: boolean };
+
+/** A place by its distance along a wall and out from its middle, away from the room. */
+function besideWall({ width, depth, at }: ReturnType<typeof roomPlan>, wall: TheatreDoor["wall"]) {
+  return (along: number, out: number): LngLat => {
+    if (wall === "stage") return at(along, -out);
+    if (wall === "store") return at(along, STORE_BACK_M[1] + out);
+    return wall === "right" ? at(width + out, along) : at(along, depth + out);
+  };
+}
+
+/**
+ * Splits a wall from the editor into what is black and what is as light as
+ * every other wall. Otasali's walls, and those of the store, the short hallway
+ * and the music room behind the stage, are black inside, and Otasali's towards
+ * the hallways too. Their outer half towards the WC, another room or the yard
+ * is not, and neither is the store's, which ends the side hallway. The doors
+ * are cut out, and so is the inside of the store. Any other wall comes back
+ * whole.
+ */
+export function theatreWalls(
+  floor: number | null,
+  rooms: MapRoom[],
+): (rings: LngLat[][]) => TheatreWall[] {
+  const plan = theatrePlan(floor, rooms, STAGE_SIDE);
+  if (!plan) return (rings) => [{ rings, black: false }];
+  const { width, depth, at } = plan;
+  const piece = (across: Range, back: Range) => cutter(at, across, back);
+  const right = width + HALF_WALL_M;
+  const blackParts = [
+    piece([0, right], [0, depth + HALF_WALL_M]),
+    piece([STORE_ACROSS_M[0], right], [STORE_BACK_M[1], 0]),
+    piece(STORE_ACROSS_M, STORE_BACK_M),
+    piece(MUSIC_ACROSS_M, MUSIC_BACK_M),
+  ];
+  const store = piece(...STORE_INSIDE_M);
+  const doorways = DOORS.map(({ wall, from, to }) =>
+    cutter(besideWall(plan, wall), [from, to], [-DOOR_REACH_M, DOOR_REACH_M]),
+  );
+  const theirs = [...blackParts, store].map(({ inside }) => inside);
+  return (rings) => {
+    if (!cut(rings, theirs).length) return [{ rings, black: false }];
+    const walls = [...doorways, store].reduce(without, [rings]);
+    const light = blackParts.reduce(without, walls);
+    const black = walls.flatMap((wall) => cut(wall, blackParts.map(({ inside }) => inside)));
+    return [
+      ...light.map((part) => ({ rings: part, black: false })),
+      ...black.map((part) => ({ rings: part, black: true })),
+    ];
+  };
+}
+
+const STORE_TITLE = "Temevarasto";
+
+/**
+ * The map data has no room where Temevarasto is, so the app adds it to those
+ * it has downloaded: it is Otasali's row with a name, a number and a place of
+ * its own. Once the editor has a room by that name, that one is used.
+ */
+export function withTheatreStore<T extends MapRoom & { id: string }>(rooms: T[]): T[] {
+  const otasali = rooms.find((room) => isTitled(room, "otasali"));
+  const plan = otasali && theatrePlan(otasali.floor as number, rooms, STAGE_SIDE);
+  if (!plan || rooms.some((room) => isTitled(room, STORE_TITLE.toLowerCase()))) return rooms;
+  const [[x0, x1], [y0, y1]] = [STORE_ACROSS_M, STORE_BACK_M];
+  const ring = [plan.at(x0, y0), plan.at(x0, y1), plan.at(x1, y1), plan.at(x1, y0)];
+  const store = {
+    ...otasali,
+    id: "f4348a5d-d9a3-4ae9-b2d7-7f76d2a1e18a",
+    title: STORE_TITLE,
+    room_number: null,
+    description: "",
+    seats: null,
+    equipment: null,
+    wilma_id: null,
+    image_url: null,
+    schedule: null,
+    geometry: { type: "Polygon", coordinates: [[...ring, ring[0]]] },
+  };
+  return [...rooms, store];
+}
+
+/** Everything that stands in Otasali and behind its stage, when it is on this floor. */
 export function theatreShapes(
   floor: number | null,
   rooms: MapRoom[],
   side: StageSide = STAGE_SIDE,
 ): TheatreShape[] {
-  const room = rooms.find(
-    (candidate) =>
-      candidate.floor === floor &&
-      roomCategory(candidate.title as string, candidate.room_number as string, null) === "theatre",
-  );
-  const corners = room ? cornersOf(room.geometry) : null;
-  if (!corners) return [];
-  const { width, depth, at } = roomPlan(corners, side);
-  const front = depth - BEHIND_M - (ROWS + DESK_ROWS) * ROW_DEPTH_M;
-  const seats = Math.floor((width - 2 * AISLE_M) / SEAT_WIDTH_M);
-  // A room too small for them has been drawn as something else.
-  if (front < 2 || seats < 4) return [];
+  const plan = theatrePlan(floor, rooms, side);
+  if (!plan) return [];
+  const { width, depth, at, front, left, right, seatWidth } = plan;
 
   const shapes: TheatreShape[] = [];
+  const stand = (kind: TheatreKind, ring: LngLat[], base: number, height: number) =>
+    shapes.push({
+      type: "Feature",
+      geometry: { type: "Polygon", coordinates: [[...ring, ring[0]]] },
+      properties: { kind, base, height },
+    });
   const add = (
     kind: TheatreKind,
     [x0, x1]: [number, number],
     [y0, y1]: [number, number],
     base: number,
     height: number,
-  ) =>
-    shapes.push({
-      type: "Feature",
-      geometry: {
-        type: "Polygon",
-        coordinates: [[at(x0, y0), at(x0, y1), at(x1, y1), at(x1, y0), at(x0, y0)]],
-      },
-      properties: { kind, base, height },
-    });
+    place = at,
+  ) => stand(kind, [place(x0, y0), place(x0, y1), place(x1, y1), place(x1, y0)], base, height);
 
-  const start = (width - seats * SEAT_WIDTH_M) / 2;
-  const end = width - start;
+  const start = (left + right - SEATS * seatWidth) / 2;
+  const end = start + SEATS * seatWidth;
   const inside = CURTAIN_FROM_WALL_M;
   for (let row = 0; row <= ROWS; row++) {
     const near = front + row * ROW_DEPTH_M;
@@ -184,20 +399,22 @@ export function theatreShapes(
     // The first row stands on the floor itself.
     const step = row * ROW_RISE_M;
     if (row > 0) {
-      add("riserEdge", [inside, width - inside], [near, near + ROW_EDGE_M], 0, step);
-      add("riser", [inside, width - inside], [near + ROW_EDGE_M, far], 0, step);
-      for (const x of [inside, width - inside - RAIL_M]) {
-        add("seatRail", [x, x + RAIL_M], [near, far], step, step + RAIL_TOP_M);
+      add("riserEdge", [left, right], [near, near + ROW_EDGE_M], 0, step);
+      add("riser", [left, right], [near + ROW_EDGE_M, far], 0, step);
+      const railTop = step + RAIL_TOP_M;
+      for (const x of [left - RAIL_M, right]) {
+        add("black", [x, x + RAIL_M], [near, far], 0, railTop - HANDRAIL_M);
+        add("seatRail", [x, x + RAIL_M], [near, far], railTop - HANDRAIL_M, railTop);
       }
     }
     if (row === ROWS) break;
     const seatFront = near + LEGROOM_M;
     const backFront = seatFront + SEAT_DEPTH_M;
     const backEnd = backFront + BACK_DEPTH_M;
-    for (let seat = 0; seat < seats; seat++) {
+    for (let seat = 0; seat < SEATS; seat++) {
       const kind = colourOf(row, seat);
-      const x = start + seat * SEAT_WIDTH_M;
-      const across: [number, number] = [x + SEAT_GAP_M / 2, x + SEAT_WIDTH_M - SEAT_GAP_M / 2];
+      const x = start + seat * seatWidth;
+      const across: [number, number] = [x + SEAT_GAP_M / 2, x + seatWidth - SEAT_GAP_M / 2];
       add(kind, across, [seatFront, backFront], step, step + SEAT_TOP_M);
       add(kind, across, [backFront, backEnd], step, step + BACK_TOP_M);
     }
@@ -207,7 +424,7 @@ export function theatreShapes(
 
   const deskFloor = ROWS * ROW_RISE_M;
   const deskWidth = (end - start) * DESK_SHARE;
-  const deskFrom = (width - deskWidth) / 2;
+  const deskFrom = (start + end - deskWidth) / 2;
   const deskFront = front + ROWS * ROW_DEPTH_M + LEGROOM_M;
   const deskBack = deskFront + DESK_DEPTH_M;
   const deskTop = deskFloor + DESK_TOP_M;
@@ -217,7 +434,7 @@ export function theatreShapes(
   ];
   add("desk", alongDesk(0, deskWidth), [deskFront, deskBack], deskTop - DESK_THICKNESS_M, deskTop);
   add(
-    "curtain",
+    "black",
     alongDesk(0.06, deskWidth - 0.06),
     [deskFront + 0.05, deskFront + 0.12],
     deskFloor,
@@ -236,11 +453,11 @@ export function theatreShapes(
     const screen = alongDesk(middle - SCREEN_WIDTH_M / 2, middle + SCREEN_WIDTH_M / 2);
     const back = deskFront + 0.15;
     const top = deskFloor + SCREEN_TOP_M;
-    add("curtain", screen, [back, back + SCREEN_M], deskTop, top);
+    add("black", screen, [back, back + SCREEN_M], deskTop, top);
     add("screen", screen, [back + SCREEN_M, back + 2 * SCREEN_M], deskTop, top);
     const stool = alongDesk(middle - STOOL_M / 2, middle + STOOL_M / 2);
     const stoolFloor = deskFloor + SEAT_TOP_M;
-    add("curtain", stool, [deskBack + 0.1, deskBack + 0.1 + STOOL_M], deskFloor, stoolFloor);
+    add("black", stool, [deskBack + 0.1, deskBack + 0.1 + STOOL_M], deskFloor, stoolFloor);
   }
 
   /** Every other fold stands out from the wall. */
@@ -252,11 +469,108 @@ export function theatreShapes(
     }
   };
   folds(inside, width - inside, (across, out) =>
-    add("curtain", across, [inside, inside + CURTAIN_M + out], 0, CURTAIN_TOP_M),
+    add("black", across, [inside, inside + CURTAIN_M + out], 0, CURTAIN_TOP_M),
   );
-  folds(inside + CURTAIN_M, front, (back, out) => {
-    add("curtain", [inside, inside + CURTAIN_M + out], back, 0, CURTAIN_TOP_M);
-    add("curtain", [width - inside - CURTAIN_M - out, width - inside], back, 0, CURTAIN_TOP_M);
-  });
+  folds(inside + CURTAIN_M, front, (back, out) =>
+    add("black", [inside, inside + CURTAIN_M + out], back, 0, CURTAIN_TOP_M),
+  );
+  // Drawn aside at the doors that are open.
+  const gaps = DOORS.filter(({ wall, from }) => wall === "right" && from > 0).sort(
+    (a, b) => a.from - b.from,
+  );
+  [...gaps, null].forEach((door, i) =>
+    folds(i ? gaps[i - 1].to : inside + CURTAIN_M, door?.from ?? depth - inside, (back, out) =>
+      add("black", [width - inside - CURTAIN_M - out, width - inside], back, 0, CURTAIN_TOP_M),
+    ),
+  );
+
+  for (const { wall, from, to, open, hangsFromTo, named } of DOORS) {
+    const place = besideWall(plan, wall);
+    const deep = (wall === "store" ? STORE_WALL_M : WALL_M) / 2 + FRAME_FROM_WALL_M;
+    const across: Range = [-deep, deep];
+    add("doorFrame", [from, from + FRAME_M], across, 0, DOOR_TOP_M, place);
+    add("doorFrame", [to - FRAME_M, to], across, 0, DOOR_TOP_M, place);
+    add("doorFrame", [from, to], across, DOOR_TOP_M, DOOR_TOP_M + FRAME_M, place);
+
+    const leaf = (to - from - 2 * FRAME_M) / open.length;
+    open.forEach((isOpen, i) => {
+      // The second half of a double door is hung the other way round.
+      const [hinge, turn] = i || hangsFromTo ? [to - FRAME_M, -1] : [from + FRAME_M, 1];
+      const middle = hinge + (turn * DOOR_THICKNESS_M) / 2;
+      /**
+       * A place on the half: along it from its hinge, and out from its middle
+       * towards the side that is outside when it is shut. An open one stands out
+       * into the hallway, which shows from above that it is a door.
+       */
+      const onDoor = (along: number, out: number) =>
+        isOpen ? place(middle - turn * out, deep + along) : place(hinge + turn * along, out);
+      const half = DOOR_THICKNESS_M / 2;
+      const [near, far] = [DOOR_GAP_M, leaf - DOOR_GAP_M];
+      stand(
+        "door",
+        [onDoor(near, -half), onDoor(near, half), onDoor(far, half), onDoor(far, -half)],
+        DOOR_GAP_M,
+        DOOR_TOP_M - DOOR_GAP_M,
+      );
+      /** Something on the door's outer side (1) or inner side (-1), whose outline runs from the edge that opens. */
+      const mount = (kind: TheatreKind, face: 1 | -1, outline: Outline, [low, top]: Range) => {
+        const core = half - CORE_FROM_FACE_M;
+        const ends = [far - CORE_FROM_END_M, near + CORE_FROM_END_M];
+        stand(
+          kind,
+          [
+            onDoor(ends[1], -face * core),
+            onDoor(ends[0], -face * core),
+            onDoor(ends[0], face * core),
+            ...outline.map(([fromEdge, out]) =>
+              onDoor(leaf - fromEdge, face * (out > 0 ? half + out : core)),
+            ),
+            onDoor(ends[1], face * core),
+          ],
+          low,
+          top,
+        );
+      };
+      for (const { up, outline } of HANDLE) {
+        mount("doorHandle", 1, outline, up);
+        mount("doorHandle", -1, outline, up);
+      }
+      // From the hallway the left half is the second one: the audience looks the other way.
+      if (named && i === 1) {
+        const dots = NAME.reduce((sum, [row]) => sum + row.length + 1, -1);
+        let low = (DOOR_TOP_M - dots * NAME_DOT_M) / 2;
+        for (const letter of NAME) {
+          letter.forEach((row, down) => {
+            // Its outer edge is the one with the hinges.
+            const start = leaf - NAME_FROM_EDGE_M - down * NAME_DOT_M;
+            const end = start - NAME_DOT_M;
+            const outline: Outline = [[end, 0], [end, NAME_OUT_M], [start, NAME_OUT_M], [start, 0]];
+            for (const { index, 0: line } of row.matchAll(/#+/g)) {
+              const from = low + index * NAME_DOT_M;
+              mount("doorName", 1, outline, [from, from + line.length * NAME_DOT_M]);
+            }
+          });
+          low += (letter[0].length + 1) * NAME_DOT_M;
+        }
+      }
+    });
+  }
+
+  for (let i = 0; i < SOFAS; i++) {
+    const middle = depth * FIRST_SOFA - i * (SOFA_LENGTH_M + SOFA_GAP_M);
+    const back = width + HALLWAY_M + middle * HALLWAY_WIDENS;
+    const along: Range = [middle - SOFA_LENGTH_M / 2, middle + SOFA_LENGTH_M / 2];
+    add("hallwaySofa", [back - SOFA_DEPTH_M, back], along, 0, SOFA_TOP_M);
+  }
+
+  // Otasali's wall goes on to the store, with that hallway's door in it.
+  const [storeLeft, storeWall] = [STORE_ACROSS_M[0], STORE_BACK_M[1]];
+  const [doorFrom, doorTo] = DOORS.filter(({ wall, from }) => wall === "right" && from < 0).flatMap(
+    ({ from, to }) => [from, to],
+  );
+  const wall: Range = [width - WALL_M / 2, width + WALL_M / 2];
+  add("black", wall, [storeWall, doorFrom], 0, WALL_TOP_M);
+  add("black", wall, [doorTo, 0], 0, WALL_TOP_M);
+  add("floor", [storeLeft, width], [storeWall, 0], 0, FLOOR_TOP_M);
   return shapes;
 }

@@ -5,6 +5,7 @@ const {
   customRoomColour,
   lighterColour,
   mixedColour,
+  isBlackRoom,
   roomCategory,
   roomLabel,
   roomSubtitle,
@@ -15,6 +16,7 @@ test("reads a WC and its side from the title", () => {
   assert.equal(wcKind("WC", null), "wc");
   assert.equal(wcKind("WC | Naiset", null), "women");
   assert.equal(wcKind("WC | Miehet", null), "men");
+  assert.equal(wcKind("WC | Esteetön", null), "accessible");
   assert.equal(wcKind("Varasto", null), null);
 });
 
@@ -47,6 +49,7 @@ test("sorts the school's real rooms into categories", () => {
   assert.equal(roomCategory("Temekäytävä", null, "#F7FAFE"), "open");
   assert.equal(roomCategory("Helmet", "Helmet", "#F84F00"), "custom");
   assert.equal(roomCategory("Otasali", "1508", "#EFF2F7"), "theatre");
+  assert.equal(roomCategory("Temevarasto", null, "#EFF2F7"), "storage");
 });
 
 test("mixes a colour with white", () => {
@@ -111,5 +114,14 @@ test("adds the name under a number only when it says something", () => {
   assert.equal(roomSubtitle("Piazza", "Piazza "), "");
   assert.equal(roomSubtitle("WC | Naiset", null), "Naiset");
   assert.equal(roomSubtitle("WC | Miehet", null), "Miehet");
+  assert.equal(roomSubtitle("WC | Esteetön", null), "Esteetön");
   assert.equal(roomSubtitle("WC", null), "");
+});
+
+test("paints Otasali and the rooms behind its stage black, and no other music room", () => {
+  assert.ok(isBlackRoom("Otasali", "1508"));
+  assert.ok(isBlackRoom("Temevarasto", null));
+  assert.ok(isBlackRoom("Musiikki", "1504"));
+  assert.ok(!isBlackRoom("Musiikki", "1518"));
+  assert.ok(!isBlackRoom(null, null));
 });

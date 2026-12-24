@@ -21,7 +21,7 @@ export type RoomCategory =
   | "theatre"
   | "custom";
 
-export type WcKind = "wc" | "women" | "men";
+export type WcKind = "wc" | "women" | "men" | "accessible";
 
 /** The editor's own fills, which say nothing beyond room / WC / open area. */
 const EDITOR_ROOM_FILL = "#eff2f7";
@@ -116,7 +116,20 @@ export function wcKind(title: unknown, roomNumber?: unknown): WcKind | null {
   if (!/\bwc\b/.test(text)) return null;
   if (text.includes("naiset")) return "women";
   if (text.includes("miehet")) return "men";
+  if (text.includes("esteetön")) return "accessible";
   return "wc";
+}
+
+/**
+ * Whether a room is black inside: Studio, Otasali, and what lies behind its
+ * stage, which is its store and a music room. 1518 is a music room too and is not.
+ */
+export function isBlackRoom(title: unknown, roomNumber: unknown): boolean {
+  return (
+    includesAny(normalise(title), ["otasali", "temevarasto"]) ||
+    normalise(title) === "studio" ||
+    normalise(roomNumber) === "1504"
+  );
 }
 
 export function roomCategory(
@@ -185,7 +198,7 @@ export function roomLabel(
  */
 export function roomSubtitle(title: unknown, roomNumber: unknown): string {
   const wc = wcKind(title, roomNumber);
-  if (wc) return wc === "women" ? "Naiset" : wc === "men" ? "Miehet" : "";
+  if (wc) return { women: "Naiset", men: "Miehet", accessible: "Esteetön", wc: "" }[wc];
   const number = roomNumber == null ? "" : String(roomNumber).trim();
   const name = title == null ? "" : String(title).trim();
   if (!number || !name) return "";

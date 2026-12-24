@@ -1,17 +1,53 @@
 import { FillExtrusionLayer, ShapeSource } from "@rnmapbox/maps";
-import { useMemo } from "react";
+import { type ComponentProps, useMemo } from "react";
 
 import { grown } from "@/components/map/PiazzaLayers";
 import { useTheme } from "@/components/ui";
-import { theatreColours } from "@/lib/floorColourCore";
+import {
+  frontColours,
+  spiralColours,
+  stairsDownColours,
+  studioColours,
+  theatreColours,
+} from "@/lib/floorColourCore";
+import type { FrontShape } from "@/lib/roomFrontCore";
+import type { SpiralShape, SpiralStairs } from "@/lib/spiralStairsCore";
+import type { StairsDownShape } from "@/lib/stairsDownCore";
+import type { StudioShape } from "@/lib/studioCore";
 import type { TheatreShape } from "@/lib/theatreCore";
 
-/** The seats and the desk show only up close, as Piazza's do; the steps under them and the curtains from further away. */
+/** The seats and the desk show only up close, as Piazza's do; the steps under them, the curtains and the staircase from further away. */
 const SEATS_FROM_ZOOM = 17;
-const IS_LARGE = ["in", ["get", "kind"], ["literal", ["riser", "riserEdge", "curtain"]]] as any;
+const FINEST_TILES_ZOOM = 20;
+const LARGE_KINDS = [
+  "riser",
+  "riserEdge",
+  "black",
+  "floor",
+  "curtain",
+  "curtainFold",
+  "curtainRail",
+  "spiralStep",
+  "upperWall",
+  "greenScreen",
+  "parapet",
+  "redLocker",
+];
+const IS_LARGE = ["in", ["get", "kind"], ["literal", LARGE_KINDS]] as any;
 
-/** Otasali's rows of seats, its control desk and its curtains, while floor 1 is on the ground. */
-export function TheatreLayers({ shapes }: { shapes: TheatreShape[] }) {
+const IS_GLASS = ["==", ["get", "kind"], "pane"] as any;
+
+/**
+ * Otasali's seats, desk, curtains and doors, the curtains and glass of the
+ * rooms near it, Yrityskylä's staircase and walls, what stands round the
+ * staircase by the studio, and Studio's green screen, while floor 1 is on the
+ * ground.
+ */
+export function TheatreLayers({
+  shapes,
+}: {
+  shapes: (TheatreShape | FrontShape | SpiralShape | StairsDownShape | StudioShape)[];
+}) {
   const { map: palette } = useTheme();
   const shape = useMemo(
     () => ({ type: "FeatureCollection", features: shapes }) as GeoJSON.FeatureCollection,
@@ -22,7 +58,13 @@ export function TheatreLayers({ shapes }: { shapes: TheatreShape[] }) {
       [
         "match",
         ["get", "kind"],
-        ...Object.entries(theatreColours(palette)).flat(),
+        ...Object.entries({
+          ...theatreColours(palette),
+          ...frontColours(palette),
+          ...spiralColours(palette),
+          ...stairsDownColours(palette),
+          ...studioColours(palette),
+        }).flat(),
         palette.theatreDark,
       ] as any,
     [palette],
@@ -36,7 +78,14 @@ export function TheatreLayers({ shapes }: { shapes: TheatreShape[] }) {
 
   return (
     // Unsimplified, like Piazza's: a seat is smaller than what the map rounds off.
-    <ShapeSource id="theatreSource" shape={shape} tolerance={0.01}>
+    // It rounds places to a centimetre as well, at the zoom it cuts its last tiles
+    // at, which is 18 by itself. The name stands out from the door by as little.
+    <ShapeSource
+      id="theatreSource"
+      shape={shape}
+      tolerance={0.01}
+      maxZoomLevel={FINEST_TILES_ZOOM}
+    >
       <FillExtrusionLayer
         id="theatre"
         filter={IS_LARGE}
@@ -46,10 +95,69 @@ export function TheatreLayers({ shapes }: { shapes: TheatreShape[] }) {
       />
       <FillExtrusionLayer
         id="theatre-seats"
-        filter={["!", IS_LARGE]}
+        filter={["all", ["!", IS_LARGE], ["!", IS_GLASS]]}
         minZoomLevel={SEATS_FROM_ZOOM}
         maxZoomLevel={24}
         style={style}
+      />
+      <FillExtrusionLayer
+        id="theatre-glass"
+        filter={IS_GLASS}
+        minZoomLevel={15.5}
+        maxZoomLevel={24}
+        style={{ ...style, fillExtrusionOpacity: 0.55 }}
+      />
+    </ShapeSource>
+  );
+}
+
+/**
+ * Yrityskylä's floor at the top of its staircase, in `colour`, while floor 1 is
+ * on the ground. It is tapped by itself, as it is seen further up the screen
+ * than the room's outline on the ground.
+ */
+export function UpperFloorLayer({
+  spiral,
+  colour,
+  onPress,
+}: {
+  spiral: SpiralStairs | null;
+  colour: string;
+  onPress: ComponentProps<typeof ShapeSource>["onPress"];
+}) {
+  const shape = useMemo(
+    () =>
+      ({
+        type: "FeatureCollection",
+        features: spiral
+          ? [
+              {
+                ...spiral.floorShape,
+                properties: { ...spiral.floorShape.properties, id: spiral.roomId },
+              },
+            ]
+          : [],
+      }) as GeoJSON.FeatureCollection,
+    [spiral],
+  );
+  return (
+    <ShapeSource
+      id="upperFloorSource"
+      shape={shape}
+      tolerance={0.01}
+      maxZoomLevel={FINEST_TILES_ZOOM}
+      onPress={onPress}
+    >
+      <FillExtrusionLayer
+        id="upper-floor"
+        minZoomLevel={15.5}
+        maxZoomLevel={24}
+        style={{
+          fillExtrusionColor: colour,
+          fillExtrusionBase: grown("base"),
+          fillExtrusionHeight: grown("height"),
+          fillExtrusionVerticalGradient: false,
+        }}
       />
     </ShapeSource>
   );
