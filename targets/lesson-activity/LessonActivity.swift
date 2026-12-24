@@ -202,9 +202,10 @@ private struct NextRow: View {
   let room: String
   let start: Date?
 
-  /// "MAA12.05 (Yrityskylä)": where the next lesson is, as well as what.
-  private var label: String {
-    room.isEmpty ? title : "\(title) (\(room))"
+  /// The room's number, or the name of a room known by name. The app sends
+  /// "2313 · Kemia"; there is only space for the first part here.
+  private var badge: String {
+    room.components(separatedBy: " · ").first ?? room
   }
 
   var body: some View {
@@ -214,16 +215,21 @@ private struct NextRow: View {
         .foregroundStyle(accent)
       Text("Seuraavaksi")
         .foregroundStyle(.secondary)
-      Text(label)
-        .fontWeight(.semibold)
-        .lineLimit(1)
-        // Shrinks a little before it truncates, so a room name that only just
-        // misses fitting is still read in full.
-        .minimumScaleFactor(0.8)
-        .truncationMode(.tail)
+      // "MAA12.05 (2313)". Two texts, so that a long title is what gets cut
+      // and the room is kept whole.
+      HStack(spacing: 4) {
+        Text(title)
+          .minimumScaleFactor(0.8)
+        if !badge.isEmpty {
+          Text("(\(badge))")
+            .layoutPriority(1)
+        }
+      }
+      .fontWeight(.semibold)
+      .lineLimit(1)
       Spacer(minLength: 6)
       if let start {
-        // The time is kept whole; a long room name gives way first.
+        // The time is kept whole; a long title gives way first.
         Text(start, style: .time)
           .monospacedDigit()
           .fontWeight(.medium)
@@ -289,7 +295,8 @@ private struct LessonActivityView: View {
     let resolved = state.resolved(at: Date.now)
     let hasCurrent = resolved.current != nil
 
-    // Kept under the 160pt a Lock Screen activity is allowed.
+    // Kept under the 160pt a Lock Screen activity is allowed, which takes the
+    // cap on the text size below: iOS cuts off whatever is taller.
     VStack(alignment: .leading, spacing: 10) {
       HStack(alignment: .center, spacing: 12) {
         VStack(alignment: .leading, spacing: 2) {
@@ -344,6 +351,7 @@ private struct LessonActivityView: View {
     .frame(maxWidth: .infinity, alignment: .leading)
     .padding(.horizontal, 20)
     .padding(.vertical, 14)
+    .dynamicTypeSize(...DynamicTypeSize.xLarge)
   }
 }
 

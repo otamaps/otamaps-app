@@ -18,6 +18,7 @@ import {
   startForegroundTracking,
   stopForegroundTracking,
 } from "@/lib/bleTrackingRuntime";
+import { clearLessonLiveActivity } from "@/lib/lessonLiveActivity";
 import { supabase } from "@/lib/supabase";
 import { getTrackingConsentChoices } from "@/lib/userPreferences";
 import { clearWidgetData } from "@/lib/widgetData";
@@ -165,6 +166,7 @@ export default Sentry.wrap(function RootLayout() {
       } else if (event === "SIGNED_OUT") {
         void stopBLETrackingForSignOut();
         void clearWidgetData();
+        void clearLessonLiveActivity().catch(() => undefined);
       }
     });
 

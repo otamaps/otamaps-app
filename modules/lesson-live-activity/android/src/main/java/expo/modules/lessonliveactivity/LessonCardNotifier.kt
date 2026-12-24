@@ -167,7 +167,8 @@ object LessonCardNotifier {
 
   private fun labelWithRoom(segment: LessonSegment, parenthesised: Boolean = false): String = when {
     segment.room.isEmpty() -> segment.title
-    parenthesised -> "${segment.title} (${segment.room})"
+    // The app sends "2313 · Kemia"; what is next has space for the number only.
+    parenthesised -> "${segment.title} (${segment.room.substringBefore(" · ")})"
     else -> "${segment.title} · ${segment.room}"
   }
 

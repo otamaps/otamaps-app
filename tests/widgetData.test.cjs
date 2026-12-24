@@ -10,6 +10,17 @@ const {
 
 const day = new Date(2026, 11, 7); // Monday 7.12.2026, local time
 
+test("a long room name is cut after its number", () => {
+  const { segments } = buildWidgetDay({
+    lessons: [{ start: "08:15", end: "09:30", title: "Kemia", room: "Kemian ja fysiikan luokka 2313" }],
+    lunch: null,
+    day,
+    dayISO: "2026-12-07",
+    label: "Maanantai",
+  });
+  assert.match(segments[0].room, /^2313 · Kemian.*…$/);
+});
+
 test("epochSecondsAt reads the clock in local time", () => {
   const expected = new Date(2026, 11, 7, 8, 15).getTime() / 1000;
   assert.equal(epochSecondsAt(day, "08:15"), expected);
