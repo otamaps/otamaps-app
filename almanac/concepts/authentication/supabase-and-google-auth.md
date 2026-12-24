@@ -37,7 +37,7 @@ sources:
 
 # Supabase Session Authority
 
-Supabase Auth is the session authority for OtaMaps. The shared Supabase client persists auth state in `AsyncStorage`, refreshes tokens automatically, disables URL session detection, and starts or stops Supabase auto-refresh when the React Native app enters or leaves the foreground [@supabase-client]. Wilma primary auth is an identity input into that Supabase session model: the welcome screen can send Wilma credentials through the OtaMaps API auth broker, and the broker accepts the Supabase session only after verifying that the returned user id matches the expected Wilma-authenticated account [@welcome-index] [@wilma-auth-broker]. Google and email/password remain legacy sign-in paths for existing OtaMaps accounts [@login-route] [@email-route].
+Supabase Auth is the session authority for OtaMaps. The shared Supabase client persists auth state in `AsyncStorage`, refreshes tokens automatically, disables URL session detection, and starts or stops Supabase auto-refresh when the React Native app enters or leaves the foreground [@supabase-client]. Wilma primary auth is an identity input into that Supabase session model: the welcome screen can send Wilma credentials through the OtaMaps API auth broker, and the broker accepts the Supabase session only after verifying that the returned user id matches the expected Wilma-authenticated account [@welcome-index] [@wilma-auth-broker]. Google and email/password remain legacy sign-in paths for existing OtaMaps accounts [@login-route] [@email-route]. Use the [Supabase](../integrations/supabase) integration hub for the broader table, Storage, Realtime, and deployment reading order.
 
 ## Session Model
 

@@ -33,6 +33,15 @@ sources:
   - id: required-update-session
     type: conversation
     path: /Users/renesaarikko/.codex/sessions/2026/08/11/rollout-2026-08-11T23-40-23-019ff28e-0e0c-7383-be65-1ff5a35ceaa4.jsonl
+  - id: latest-ui-session
+    type: conversation
+    path: /Users/renesaarikko/.codex/sessions/2026/08/26/rollout-2026-08-26T10-54-28-01a03d10-36f6-76e3-aff4-6bfc6f55c398.jsonl
+  - id: env-example
+    type: file
+    path: .env.example
+  - id: map-route
+    type: file
+    path: app/(tabs)/map.tsx
 ---
 
 # EAS Production Update
@@ -45,7 +54,7 @@ For choosing between native builds, OTA updates, and server-side work, start at 
 
 Start by checking `git status --short` and reading the diff. The August 11, 2026 Wilma login update was published from a dirty tree that included the intended client timeout and Expo-fetch cancellation changes plus earlier uncommitted iOS build-support changes, so future updates must inspect scope deliberately before publishing [@update-session]. Do not include unrelated app-source edits by accident; EAS Update publishes the current JavaScript bundle state, not only the files a maintainer is thinking about.
 
-Confirm the update is runtime-compatible before publishing. The current app config has app version `0.4.4`, Android `versionCode` 18, iOS `buildNumber` 9, runtime `0.4.4`, and Expo Updates URL `https://u.expo.dev/a66a863c-7d69-47e4-ab26-8f79f378847e` [@app-config]. The production EAS profile uses channel and environment `production`, and it embeds the production Supabase, OtaMaps API, Wilma primary-auth, Google, Mapbox, SumUp, and Sentry public values into the build environment [@eas-config].
+Confirm the update is runtime-compatible before publishing. The current app config has app version `0.4.4`, Android `versionCode` 18, iOS `buildNumber` 9, runtime `0.4.4`, and Expo Updates URL `https://u.expo.dev/a66a863c-7d69-47e4-ab26-8f79f378847e` [@app-config]. The production EAS profile uses channel and environment `production`, and it embeds the production Supabase, OtaMaps API, Wilma primary-auth, Google, and Sentry public values into the build environment [@eas-config]. It does not list every public variable the bundle may read: the current map tab reads `EXPO_PUBLIC_MAPTILER_KEY`, while the August 26, 2026 hosted EAS production environment check showed a masked `EXPO_PUBLIC_MAPBOX_TOKEN` instead [@map-route] [@latest-ui-session]. Treat that provider-key name mismatch as a release gate, not as a harmless local export detail.
 
 ## Validate The Bundle
 
@@ -61,6 +70,8 @@ npx expo export --platform ios --output-dir /tmp/otamaps-eas-production/ios
 The Wilma login update session completed Android and iOS exports before publishing [@update-session]. These exports prove the Metro bundle can be produced for both native platforms; they do not prove the update was downloaded by an installed device or that the user-facing Wilma login succeeds [@update-session].
 
 ## Publish
+
+Before uploading, compare the hosted EAS environment against the names the current source reads. Use `npx eas env:list --environment production` and keep values masked; the August 26, 2026 release checked the hosted production environment before publish because local `.env` can make native exports pass even when the OTA bundle will be built with different server-side variables [@latest-ui-session]. At minimum, verify Supabase, OtaMaps API, Wilma primary-auth, Google, Sentry, and the active map-provider key names from [runtime and build config](../../reference/configuration/runtime-and-build-config) [@eas-config] [@env-example] [@map-route].
 
 Publish to the production branch with the production EAS environment and both native platforms:
 
@@ -88,6 +99,21 @@ NODE_OPTIONS=--dns-result-order=ipv4first npx eas update \
 ```
 
 After any stalled attempt, stop the hanging process and verify the branch before retrying so an operator does not accidentally publish the same dirty tree twice [@required-update-session].
+
+## Emergency Embedded Rollback
+
+Use an embedded rollback when a production OTA group is suspected of breaking startup or another app-critical path and the fastest safe containment is to stop serving that JavaScript bundle to installed binaries. The August 26, 2026 incident published group `1b12ffaf-523d-4759-a919-e9fbf959bb93` for Android and iOS runtime `0.4.4` from commit `0be1eb5`, then superseded it with an embedded rollback after suspected startup crashes; the crash cause remained unconfirmed, so the rollback was containment rather than root-cause proof [@latest-ui-session].
+
+Run the rollback against the exact branch, runtime, and platforms affected by the bad OTA group:
+
+```bash
+npx eas update:roll-back-to-embedded \
+  --branch production \
+  --runtime-version 0.4.4 \
+  --platform all
+```
+
+Verify the rollback the same way as a normal update, but look for rollback-specific state. The August 26 containment produced rollback group `f397a53c-b5ab-4719-a335-a9e5e296f64d`, made it the newest production group, marked both platform updates with `isRollBackToEmbedded: true`, and returned HTTP 200 for the remote manifests [@latest-ui-session]. This proves that Expo Updates is serving the embedded bundle for that runtime; it does not prove a new native binary, App Store or Play Store submission, or the original startup-crash cause [@latest-ui-session].
 
 ## Verify
 

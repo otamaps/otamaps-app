@@ -293,7 +293,9 @@ export default function MeScreen() {
                     Jonotilanteen hallinta
                   </AppText>
                 </Row>
-                <Row onPress={() => router.push("/me/admin/lunch-shifts")}>
+                <Row
+                  onPress={() => router.push("/me/admin/lunch-shifts" as never)}
+                >
                   <RowIcon
                     ios="fork.knife"
                     android="restaurant"

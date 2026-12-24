@@ -1,7 +1,7 @@
 ---
 title: "Map, Social, Location, Queue, And Consent Tables"
-summary: "This reference lists the Supabase tables, views, and RPCs used by OtaMaps map data, social relations, shared weekly schedules, BLE beacon lookup, live locations, queue status, canteen reports, consent-gated tracking, anonymous crowd samples, and older location-history helpers."
-topics: [reference, supabase, map, social, location, queue, privacy]
+summary: "This reference lists the Supabase tables, views, and RPCs used by OtaMaps map data, social relations, shared weekly schedules, lunch shifts, BLE beacon lookup, live locations, queue status, canteen reports, consent-gated tracking, anonymous crowd samples, and older location-history helpers."
+topics: [reference, supabase, map, social, location, queue, lunch-shifts, privacy]
 sources:
   - id: room-service
     type: file
@@ -36,6 +36,12 @@ sources:
   - id: shared-schedule
     type: file
     path: lib/sharedSchedule.ts
+  - id: lunch-shift-service
+    type: file
+    path: lib/lunchShiftService.ts
+  - id: lunch-shift-core
+    type: file
+    path: lib/lunchShiftCore.ts
   - id: onboarding-migration
     type: file
     path: supabase/migrations/20260808105737_onboarding_and_consents.sql
@@ -45,6 +51,9 @@ sources:
   - id: shared-schedule-migration
     type: file
     path: supabase/migrations/20260811232612_share_weekly_schedule_with_friends.sql
+  - id: lunch-shift-migration
+    type: file
+    path: supabase/migrations/20260821120000_lunch_shifts.sql
   - id: queue-service
     type: file
     path: lib/queueService.ts
@@ -63,6 +72,9 @@ sources:
   - id: queue-config-migration
     type: file
     path: supabase/migrations/20260817002500_queue_config_and_trust_weighting.sql
+  - id: queue-stale-migration
+    type: file
+    path: supabase/migrations/20260824120000_queue_status_stale_fallback.sql
   - id: id-translation
     type: file
     path: lib/idTranslation.ts
@@ -88,7 +100,7 @@ sources:
 
 # Map, Social, Location, Queue, And Consent Tables
 
-This reference lists Supabase table, view, and RPC names that appear in the map, social, BLE location, queue status, consent, and shared schedule code. The active campus map reads room and feature data, friend/location overlays read social and live-location rows, weekly schedule sharing writes sanitized Wilma lesson snapshots, BLE upload code can upsert the live `locations` table or insert anonymous crowd samples depending on user preferences, queue status reads aggregate RPC output, canteen reporting writes identified current-slot reports through an RPC, and older history helpers still reference `user_locations` plus `latest_user_locations` [@room-service] [@map-route] [@friends-handler] [@shared-schedule] [@location-service] [@user-preferences] [@queue-service] [@canteen-migration]. Use this page as a lookup companion to [room feature data](../../architecture/map/room-feature-data), [friend relations](../../architecture/social/friend-relations), [schedule sharing](../../architecture/social/schedule-sharing), [BLE beacons and location](../../concepts/location/ble-beacons-and-location), [queue status](../../architecture/map/queue-status), and [onboarding and consent preferences](../../architecture/auth/onboarding-and-consent-preferences).
+This reference lists Supabase table, view, and RPC names that appear in the map, social, BLE location, queue status, consent, shared schedule, and lunch-shift code. The active campus map reads room and feature data, friend/location overlays read social and live-location rows, weekly schedule sharing writes sanitized Wilma lesson snapshots, lunch-shift lookup reads the current period's course-code windows, BLE upload code can upsert the live `locations` table or insert anonymous crowd samples depending on user preferences, queue status reads aggregate RPC output, canteen reporting writes identified current-slot reports through an RPC, and older history helpers still reference `user_locations` plus `latest_user_locations` [@room-service] [@map-route] [@friends-handler] [@shared-schedule] [@lunch-shift-service] [@location-service] [@user-preferences] [@queue-service] [@canteen-migration]. Use this page as a lookup companion to the [Supabase](../../concepts/integrations/supabase) integration hub, [room feature data](../../architecture/map/room-feature-data), [friend relations](../../architecture/social/friend-relations), [schedule sharing](../../architecture/social/schedule-sharing), [BLE beacons and location](../../concepts/location/ble-beacons-and-location), [queue status](../../architecture/map/queue-status), [lunch-shift extraction via LLM paste, not a parser](../../decisions/mobile/lunch-shift-llm-extraction), and [onboarding and consent preferences](../../architecture/auth/onboarding-and-consent-preferences).
 
 ## Map Data
 
@@ -135,18 +147,27 @@ The location-query optimization migration rewrites the `locations` SELECT policy
 
 `user_preferences_background_requires_purpose` prevents background tracking from being true unless friend location or anonymous analytics is also true [@consent-migration]. `schedule_sharing_enabled` is independent from that tracking constraint because it controls read access to a sanitized weekly Wilma snapshot, not BLE collection [@shared-schedule-migration]. This matches the client behavior in [onboarding and consent preferences](../../architecture/auth/onboarding-and-consent-preferences): background tracking is a native runtime mode for an enabled tracking purpose, while schedule sharing is a separate social consent.
 
+## Lunch-Shift Data
+
+| Table Or RPC | Owner | Use |
+| --- | --- | --- |
+| `lunch_shifts` | `supabase/migrations/20260821120000_lunch_shifts.sql`, `lib/lunchShiftService.ts` | Current period's weekday lunch windows keyed by start time, end time, optional shift, and Wilma course-code array. Authenticated users can read rows, while direct public, anon, and authenticated writes are revoked [@lunch-shift-migration] [@lunch-shift-service]. |
+| `replace_lunch_shifts(text, jsonb)` | `supabase/migrations/20260821120000_lunch_shifts.sql`, `lib/lunchShiftService.ts` | Admin-only security-definer RPC that requires `private.is_admin()`, rejects empty slot payloads, deletes all existing lunch-shift rows, and inserts the new period's rows in one transaction [@lunch-shift-migration] [@lunch-shift-service]. |
+
+The client maps database rows from `weekday`, `start_time`, `end_time`, `shift`, and `course_codes` into the pure lunch-shift shape used by `matchLunchShift` [@lunch-shift-service] [@lunch-shift-core]. The table is intentionally current-state only: the migration comment says each admin import fully replaces the current period's lookup and retains no history [@lunch-shift-migration]. Use [lunch-shift extraction via LLM paste, not a parser](../../decisions/mobile/lunch-shift-llm-extraction) for the decision behind the admin import flow and [test coverage](../testing/test-coverage) for the package-wired pure-helper test scope.
+
 ## Queue And Admin Data
 
 | Table Or RPC | Owner | Use |
 | --- | --- | --- |
 | `queue_areas` | `supabase/migrations/20260808150006_secure_admin_and_ruokalinjasto_queue.sql`, `lib/queueService.ts` | Database-managed queue locations shown to authenticated users; the initial active row is `ruokalinjasto`, linked to the matching `rooms` row [@queue-migration] [@queue-service]. |
-| `queue_area_config` | `supabase/migrations/20260817002500_queue_config_and_trust_weighting.sql`, `lib/queueService.ts` | Per-area reporting configuration keyed by `queue_area_id`: timezone, open/close times, weekdays, slot minutes, minimum community reports, trust-weight cap, manual TTL, and crowd-window minutes. Direct reads are revoked from `anon` and `authenticated`; clients receive the values only through `get_queue_statuses()` [@queue-config-migration] [@queue-service]. |
+| `queue_area_config` | `supabase/migrations/20260817002500_queue_config_and_trust_weighting.sql`, `supabase/migrations/20260824120000_queue_status_stale_fallback.sql`, `lib/queueService.ts` | Per-area reporting configuration keyed by `queue_area_id`: timezone, open/close times, weekdays, slot minutes, minimum community reports, trust-weight cap, manual TTL, and crowd-window minutes. The stale-fallback migration changes the manual TTL default from 20 to 15 minutes and updates rows still using the earlier default. Direct reads are revoked from `anon` and `authenticated`; clients receive the values only through `get_queue_statuses()` [@queue-config-migration] [@queue-stale-migration] [@queue-service]. |
 | `queue_observations` | `supabase/migrations/20260808150006_secure_admin_and_ruokalinjasto_queue.sql`, `lib/queueService.ts` | Append-only manual queue ratings. Authenticated admins can insert only `queue_area_id` and `level`; a trigger sets admin id, server timestamp, and 10-minute anonymous sample count [@queue-migration] [@queue-service]. |
 | `canteen_queue_reports` | `supabase/migrations/20260812220708_canteen_reports_and_schedule_sync.sql`, `lib/queueService.ts` | Identified Ruokalinjasto reports keyed by `(queue_area_id, user_id, slot_start)`. Authenticated users can read only their own raw rows; normal clients write through `record_canteen_queue_report()` rather than direct table insert [@canteen-migration] [@queue-service]. |
 | `canteen_contributor_stats` | `supabase/migrations/20260812220708_canteen_reports_and_schedule_sync.sql` | Per-user canteen contribution totals maintained by a trigger after canteen report inserts; same-slot report corrections update `canteen_queue_reports` without adding another contribution, and authenticated users can read only their own stats [@canteen-migration]. |
 | `record_canteen_queue_report(smallint)` | `supabase/migrations/20260812220708_canteen_reports_and_schedule_sync.sql`, `supabase/migrations/20260817002500_queue_config_and_trust_weighting.sql`, `lib/queueService.ts` | Compatibility RPC that records or corrects the caller's current-slot Ruokalinjasto level. It delegates to the area-aware overload for `ruokalinjasto`, preserving the old signature for installed clients [@canteen-migration] [@queue-config-migration] [@queue-service]. |
 | `record_canteen_queue_report(smallint, text)` | `supabase/migrations/20260817002500_queue_config_and_trust_weighting.sql`, `lib/queueService.ts` | Authenticated area-aware RPC that accepts levels 1-5 only during the named area's configured reporting window, then inserts or updates the current configured slot. Rejections include structured detail markers such as `auth_required`, `invalid_level`, `reporting_closed`, and `unknown_area` [@queue-config-migration] [@queue-formatting-core] [@queue-service]. |
-| `get_queue_statuses()` | `supabase/migrations/20260808150006_secure_admin_and_ruokalinjasto_queue.sql`, `supabase/migrations/20260812083900_restore_queue_status_execute_grant.sql`, `supabase/migrations/20260812220708_canteen_reports_and_schedule_sync.sql`, `supabase/migrations/20260817002500_queue_config_and_trust_weighting.sql`, `lib/queueService.ts` | Authenticated aggregate used by the map. During the reporting window, it prefers a fresh manual rating, then current-slot community reports once `min_community_reports` is met, then anonymous sample counts from the configured crowd window; it also returns reporting-window state, report/contributor counts, current-user contribution totals, current-user slot participation, slot start, schema version, next-slot start, and per-area configuration columns. The grant repair and configuration migration both keep execution limited to `authenticated` and `service_role` [@queue-migration] [@queue-grant-migration] [@canteen-migration] [@queue-config-migration] [@queue-service]. |
+| `get_queue_statuses()` | `supabase/migrations/20260808150006_secure_admin_and_ruokalinjasto_queue.sql`, `supabase/migrations/20260812083900_restore_queue_status_execute_grant.sql`, `supabase/migrations/20260812220708_canteen_reports_and_schedule_sync.sql`, `supabase/migrations/20260817002500_queue_config_and_trust_weighting.sql`, `supabase/migrations/20260824120000_queue_status_stale_fallback.sql`, `lib/queueService.ts` | Authenticated aggregate used by the map. During the reporting window, it prefers a fresh manual rating, then current-slot community reports once `min_community_reports` is met, then anonymous sample counts from the configured crowd window. Schema version `3` falls back to the most recent known manual, community, or crowd reading when every current source is stale, appends `status_is_stale`, and keeps execution limited to `authenticated` and `service_role` [@queue-migration] [@queue-grant-migration] [@canteen-migration] [@queue-config-migration] [@queue-stale-migration] [@queue-service]. |
 | `get_admin_queue_activity()` | `supabase/migrations/20260808150006_secure_admin_and_ruokalinjasto_queue.sql`, `supabase/migrations/20260817002500_queue_config_and_trust_weighting.sql`, `lib/queueService.ts` | Admin aggregate that returns anonymous sample count and last sample time without exposing raw anonymous sample rows. The configuration migration leaves this RPC in place, so the historical `sample_count_10m` column name remains for client compatibility and the configured crowd window comes from the matching `get_queue_statuses()` status row [@queue-migration] [@queue-config-migration] [@queue-service]. |
 | `private.is_admin()` | `supabase/migrations/20260808150006_secure_admin_and_ruokalinjasto_queue.sql` | Security-definer role check based on `auth.uid()` and `public.users.role`; it replaces the older public `is_admin(uuid)` helper and is used by admin RLS policies [@queue-migration]. |
 

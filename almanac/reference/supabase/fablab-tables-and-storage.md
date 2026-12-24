@@ -19,7 +19,7 @@ sources:
 
 # FabLab Tables And Storage
 
-This reference describes the Supabase schema and storage assumptions visible in the FabLab client code. It covers the tables and fields read by the list, new-print, and detail screens; the storage bucket and object path used for uploaded print files; and the status vocabulary consumed by the UI [@jobs-list] [@new-print] [@job-detail] [@fablab-types]. For the runtime flow that uses these contracts, see [print upload and status](../../architecture/fablab/print-upload-and-status).
+This reference describes the Supabase schema and storage assumptions visible in the FabLab client code. It covers the tables and fields read by the list, new-print, and detail screens; the storage bucket and object path used for uploaded print files; and the status vocabulary consumed by the UI [@jobs-list] [@new-print] [@job-detail] [@fablab-types]. For the wider backend boundary, start with [Supabase](../../concepts/integrations/supabase); for the runtime flow that uses these contracts, see [print upload and status](../../architecture/fablab/print-upload-and-status).
 
 ## Tables
 

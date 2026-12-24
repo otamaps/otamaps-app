@@ -1,7 +1,7 @@
 ---
 title: "BLE Background Location"
 summary: "BLE background location keeps OtaMaps beacon scanning and live location uploads running through one process-wide tracking runtime used by foreground hooks, Android foreground service work, iOS restoration, settings, and diagnostics."
-topics: [architecture, location, ble, mobile, observability]
+topics: [architecture, location, ble, mobile, permissions, observability]
 sources:
   - id: scanner
     type: file

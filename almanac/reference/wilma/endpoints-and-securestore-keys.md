@@ -45,6 +45,12 @@ sources:
   - id: production-schema-session
     type: conversation
     path: /Users/renesaarikko/.codex/sessions/2026/08/11/rollout-2026-08-11T23-40-23-019ff28e-0e0c-7383-be65-1ff5a35ceaa4.jsonl
+  - id: wilma-null-exams-session
+    type: conversation
+    path: /Users/renesaarikko/.codex/sessions/2026/08/23/rollout-2026-08-23T16-16-41-01a02ec4-24b0-7463-9a0b-cda69219bf06.jsonl
+  - id: wilma-system-message-session
+    type: conversation
+    path: /Users/renesaarikko/.codex/sessions/2026/10/01/rollout-2026-10-01T17-43-10-01a0f7eb-5296-71c0-a672-94513566b12c.jsonl
 ---
 
 # Wilma Endpoints And SecureStore Keys
@@ -116,7 +122,7 @@ Every active GraphQL helper uses the same timeout-aware POST path through the cl
 
 This reference lists client helpers, not a guarantee that the deployed or sibling backend exposes every helper's field. Client helpers added in `lib/wilma/graphqlClient.ts` require backend schema verification before they are treated as production-supported [@graphql-client]. This matters most for helpers whose root GraphQL fields were added after the original login, schedule, message, attendance, news, and recipient surfaces, because app-side support can land before the production API field does [@graphql-client] [@course-tray-rollout].
 
-Production schema support can lag behind this client reference. The 2026-08-09 course-tray-detail implementation recorded app-side support for `fetchCourseTray` and a sibling backend branch while the then-current production `api.otamaps.fi` schema still lacked the `courseTray` field [@course-tray-rollout]. The 2026-08-11 production incident showed the same risk for message folders: production rejected the client's `messages(folder: MessageFolder!)` shape until the full-schema Wilma API image was deployed and a credentialed read sweep passed all app queries [@production-schema-session].
+Production schema support can lag behind this client reference. The 2026-08-09 course-tray-detail implementation recorded app-side support for `fetchCourseTray` and a sibling backend branch while the then-current production `api.otamaps.fi` schema still lacked the `courseTray` field [@course-tray-rollout]. The 2026-08-11 production incident showed the same risk for message folders: production rejected the client's `messages(folder: MessageFolder!)` shape until the full-schema Wilma API image was deployed and a credentialed read sweep passed all app queries [@production-schema-session]. The 2026-08-23 schedule incident showed that a schema route can return HTTP 200 while GraphQL reports resolver failure in the JSON body, so endpoint checks must inspect `errors` and `extensions` instead of treating status 200 as success [@wilma-null-exams-session]. The 2026-10-01 automated-message incident added a resolver data-shape boundary: backend message rows must normalize Wilma system messages without human sender metadata to a non-null `Wilma` sender while preserving ordinary sender labels [@wilma-system-message-session]. Use [Wilma API release verification](../../guides/deployment/wilma-api-release) for the production Wilma API schema-deployment procedure instead of treating this reference as deployment proof.
 
 ## Direct REST Leftovers
 

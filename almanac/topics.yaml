@@ -58,7 +58,7 @@ topics:
   - slug: wilma
     title: Wilma
     description: Wilma primary auth, school-data GraphQL, message, schedule, and session flows
-    parents: [integrations, authentication]
+    parents: [integrations, authentication, product]
   - slug: map
     title: Map
     description: Indoor map rendering, room and feature data, floor filtering, and map UI state
@@ -70,7 +70,7 @@ topics:
   - slug: lunch-shifts
     title: Lunch Shifts
     description: Per-period lunch-shift lookup, LLM-assisted PDF-to-JSON admin import, and Wilma-course-code matching for the "Tänään" lunch time
-    parents: [wilma, queue, supabase]
+    parents: [wilma, supabase]
   - slug: search
     title: Search
     description: Room search and Algolia-to-map interaction
@@ -90,7 +90,7 @@ topics:
   - slug: privacy
     title: Privacy And Consent
     description: Friend location, anonymous analytics, consent history, and gated tracking writes
-    parents: [permissions, location]
+    parents: [permissions, location, social]
   - slug: social
     title: Social
     description: Friend codes, friend relations, reports, blocking, and shared-location consumers
@@ -126,7 +126,11 @@ topics:
   - slug: deployment
     title: Deployment
     description: Release and provider-controlled deployment boundaries
-    parents: [configuration]
+    parents: [configuration, guides]
+  - slug: security
+    title: Security
+    description: Credential exposure, provider-secret boundaries, incident recovery, and cleanup procedures
+    parents: [configuration, deployment]
   - slug: development
     title: Development
     description: Local commands, validation workflow, and development caveats

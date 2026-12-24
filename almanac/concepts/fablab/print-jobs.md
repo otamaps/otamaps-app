@@ -1,7 +1,7 @@
 ---
 title: "FabLab Print Jobs"
 summary: "FabLab print jobs are the app's user-facing record for uploaded 3D print files, selected materials, staff review, payment, and print progress."
-topics: [concepts, fablab, print-jobs, supabase, payments]
+topics: [concepts, fablab, print-jobs, supabase, payments, product]
 sources:
   - id: jobs-list
     type: file

@@ -18,6 +18,12 @@ sources:
   - id: package
     type: file
     path: package.json
+  - id: env-example
+    type: file
+    path: .env.example
+  - id: map-route
+    type: file
+    path: app/(tabs)/map.tsx
   - id: eas-ignore
     type: file
     path: .easignore
@@ -48,7 +54,7 @@ node_modules/.bin/eas build:inspect --platform android --stage archive --output 
 
 The August 2026 release run used `build:inspect` before upload, then scanned the archive for dotenv files, keystores, private keys, provisioning profiles, certificates, and package artifacts [@release-session]. A safe archive may still contain `.env.example`; it must not contain real `.env` files or private signing material [@release-session]. `.easignore` excludes local dotenv files, `node_modules`, Expo output, native Pods and Xcode build products, signing material, local artifacts, and `almanac/` from EAS archives [@eas-ignore]. The August 11 message-thread build proved why this matters: after excluding local Pods, build output, and machine-specific Xcode paths, the corrected iOS upload dropped from roughly 558 MB to about 3 MB [@message-thread-session].
 
-After archive creation, check the archive's `eas.json`, `lib/supabase.ts`, and `.env.example` for the intended public hosts and public variable names [@release-session] [@eas-config]. The production profile currently declares `EXPO_PUBLIC_SUPABASE_URL`, `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `EXPO_PUBLIC_OTAMAPS_API_URL`, `EXPO_PUBLIC_WILMA_PRIMARY_AUTH_ENABLED`, Google client ids, and map tokens for native builds [@eas-config]. If those names or hosts change, update [runtime and build config](../../reference/configuration/runtime-and-build-config) and confirm the matching server state before building.
+After archive creation, check the archive's `eas.json`, `lib/supabase.ts`, and `.env.example` for the intended public hosts and public variable names [@release-session] [@eas-config] [@env-example]. The production profile currently declares `EXPO_PUBLIC_SUPABASE_URL`, `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `EXPO_PUBLIC_OTAMAPS_API_URL`, `EXPO_PUBLIC_WILMA_PRIMARY_AUTH_ENABLED`, Google client ids, and Sentry public values [@eas-config]. It does not declare every public key the bundle can read: the active map route reads `EXPO_PUBLIC_MAPTILER_KEY`, and `.env.example` documents that key separately [@map-route] [@env-example]. If those names or hosts change, update [runtime and build config](../../reference/configuration/runtime-and-build-config) and confirm the matching server or hosted EAS environment state before building.
 
 ## Local Native Bundle Check
 
@@ -62,10 +68,11 @@ EXPO_PUBLIC_OTAMAPS_API_URL=<api-url> \
 EXPO_PUBLIC_WILMA_PRIMARY_AUTH_ENABLED=true \
 EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID=<google-web-client-id> \
 EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID=<google-ios-client-id> \
+EXPO_PUBLIC_MAPTILER_KEY=<restricted-maptiler-key> \
 node_modules/.bin/expo export --platform android --output-dir /private/tmp/otamaps-export-android --clear
 ```
 
-Repeat for iOS with `--platform ios`. In the release run, both Android and iOS exports completed and produced native Hermes bundles before the remote upload step [@release-session]. The same run repeatedly printed the React Native Mapbox warning that `RNMapboxMapsDownloadToken` is deprecated and that the token is written into Gradle properties; `app.json` still configures Mapbox with `RNMapboxMapsDownloadToken`, so treat that warning as a release hygiene item rather than a bundle failure [@release-session] [@app-config].
+Repeat for iOS with `--platform ios`. In the release run, both Android and iOS exports completed and produced native Hermes bundles before the remote upload step [@release-session]. Current `app.json` declares the `@rnmapbox/maps` plugin but does not configure `RNMapboxMapsDownloadToken`; current map styling is controlled by the MapTiler style URL that `app/(tabs)/map.tsx` builds from `EXPO_PUBLIC_MAPTILER_KEY` [@app-config] [@map-route]. Treat a missing or mismatched map-provider key as a release gate because the map can still bundle while rendering without the intended style URL [@map-route].
 
 ## EAS Upload
 

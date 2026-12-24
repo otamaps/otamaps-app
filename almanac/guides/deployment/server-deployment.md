@@ -45,12 +45,24 @@ sources:
   - id: queue-config-migration
     type: file
     path: supabase/migrations/20260817002500_queue_config_and_trust_weighting.sql
+  - id: queue-stale-migration
+    type: file
+    path: supabase/migrations/20260824120000_queue_status_stale_fallback.sql
   - id: queue-migration-script
     type: file
     path: scripts/deploy-queue-migration.sh
   - id: queue-update-session
     type: conversation
     path: /Users/renesaarikko/.claude/projects/-Users-renesaarikko-projects-otamaps-app/c1468f0d-b2c5-43f9-9c68-4faee4065cb1.jsonl
+  - id: wilma-null-exams-session
+    type: conversation
+    path: /Users/renesaarikko/.codex/sessions/2026/08/23/rollout-2026-08-23T16-16-41-01a02ec4-24b0-7463-9a0b-cda69219bf06.jsonl
+  - id: wilma-hmac-secret-session
+    type: conversation
+    path: /Users/renesaarikko/.codex/sessions/2026/08/29/rollout-2026-08-29T17-18-48-01a04de3-2c62-70d2-9128-052021449cec.jsonl
+  - id: wilma-system-message-session
+    type: conversation
+    path: /Users/renesaarikko/.codex/sessions/2026/10/01/rollout-2026-10-01T17-43-10-01a0f7eb-5296-71c0-a672-94513566b12c.jsonl
 ---
 
 # Server Deployment
@@ -59,11 +71,15 @@ Use this guide when preparing or verifying the server side that OtaMaps needs in
 
 For choosing between native builds, OTA updates, and server-side work, start at [deployment guides](../deployment).
 
+## How To Read This Guide
+
+Use **Deployment Boundary** and **Server Shape** for the current client-facing contract: which public hostnames the mobile app expects, which ports stay private, and which service owns each route [@wilma-graphql-client] [@wilma-auth-broker] [@supabase-client] [@cutover-session]. Use **Cutover State** and **External Database Connectors** for dated self-hosting observations that must be rechecked before making new capacity or network-access claims [@cutover-session] [@algolia-db-session]. Use **Migration And Recovery Gotchas** before touching host-side SQL, Cloudflare Tunnel routes, Storage restores, or queue-status schema work [@cutover-session] [@queue-migration-script] [@queue-update-session]. Use [Wilma API release verification](wilma-api-release) when a release depends on the sibling API schema, resolver behavior, or Wilma-to-Supabase auth exchange. Use the named sections on Supabase Studio, self-hosted Google Auth, and schedule-sharing schema release when the change matches one of those incidents. Finish at **Release Proof** before calling any server-side release done.
+
 ## Deployment Boundary
 
 The mobile app builds its Wilma GraphQL endpoint by taking `EXPO_PUBLIC_OTAMAPS_API_URL`, defaulting to `https://api.otamaps.fi`, trimming a trailing slash, and appending `/graphql` [@wilma-graphql-client]. Authenticated GraphQL requests add the stored Wilma session token as the `X-Wilma-Session` header [@wilma-graphql-client].
 
-The same OtaMaps API origin owns the Wilma account exchange endpoints. The client posts to `/v1/auth/wilma/start`, `/v1/auth/wilma/create`, and `/v1/auth/wilma/link-legacy`; the link endpoint requires the current Supabase access token in the `Authorization` header [@wilma-auth-broker]. These endpoints are custom OtaMaps API routes, not Supabase's database GraphQL API [@deployment-session] [@wilma-graphql-client] [@wilma-auth-broker].
+The same OtaMaps API origin owns the Wilma account exchange endpoints. The client posts to `/v1/auth/wilma/start`, `/v1/auth/wilma/create`, `/v1/auth/wilma/link-legacy`, and `/v1/auth/wilma/connect`; `link-legacy` and `connect` require the current Supabase access token in the `Authorization` header [@wilma-auth-broker]. These endpoints are custom OtaMaps API routes, not Supabase's database GraphQL API [@deployment-session] [@wilma-graphql-client] [@wilma-auth-broker].
 
 Supabase remains the mobile session and data authority. The client reads `EXPO_PUBLIC_SUPABASE_URL`, then falls back to `https://db.otamaps.fi`; for the public client key it reads `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, then legacy `EXPO_PUBLIC_SUPABASE_ANON_KEY` or `EXPO_PUBLIC_SUPABASE_KEY` [@supabase-client]. `.env.example` documents the split as `EXPO_PUBLIC_SUPABASE_URL` for authentication, beacons, and location sharing, and `EXPO_PUBLIC_OTAMAPS_API_URL` for GraphQL plus the Wilma-to-Supabase auth exchange [@env-example].
 
@@ -81,11 +97,13 @@ Keep the hostname split explicit:
 
 EAS profiles currently set `https://db.otamaps.fi` for Supabase and `https://api.otamaps.fi` for the OtaMaps API in development, preview, and production [@eas-config]. If the deployment moves either service to a different hostname, update and verify the relevant EAS profile values together with [runtime and build config](../../reference/configuration/runtime-and-build-config).
 
+The Wilma API auth exchange also depends on server-only Supabase and identity secrets. `WILMA_IDENTITY_HMAC_SECRET` is not a Wilma password and must not be bundled into Expo; the backend uses it as an HMAC-SHA256 key to derive deterministic synthetic Supabase emails from the Wilma issuer and student id [@wilma-hmac-secret-session]. The August 29, 2026 live check found the production value in `/home/fablab/otamaps-api/.env`, loaded through `/home/fablab/otamaps-api/compose.yml`, injected into the `otamaps-wilma-api` container, and paired with the `otamaps/wilma-api:20260823-full-schema-null-exams-v1` image [@wilma-hmac-secret-session]. Verify only presence and injection for this secret; do not print the value, commit it, include it in mobile configuration, or treat the blank repository example as production state [@wilma-hmac-secret-session].
+
 ## Cutover State
 
 The August 10, 2026 cutover recorded migration parity for 536 Auth users, 606 sessions, 6,062 refresh tokens, public table row counts, two Storage objects, 39 public RLS policies, and ownership/function fingerprints [@cutover-session]. The run preserved target-only Postgres and dashboard credentials while migrating production Google Auth and Wilma API configuration [@cutover-session].
 
-Public probes in the cutover passed for Supabase Auth health, Supabase REST, OtaMaps API `/health`, and GraphQL `{ __typename }` on the production hostnames [@cutover-session]. The recorded stress test is a lightweight endpoint result, not a maximum-user claim: at 128 concurrent health requests Autocannon reached about 727 requests per second with p97.5 latency around 274 ms and zero errors, while 256 concurrent requests flattened throughput and raised p97.5 latency to about 607 ms [@cutover-session].
+Public probes in the cutover passed for Supabase Auth health, Supabase REST, OtaMaps API `/health`, and GraphQL `{ __typename }` on the production hostnames [@cutover-session]. Treat those as dated cutover observations rather than exact reusable curl recipes; repeat the probes with the current gateway and header requirements before relying on them for a new release [@cutover-session]. The recorded stress test is a lightweight endpoint result, not a maximum-user claim: at 128 concurrent health requests Autocannon reached about 727 requests per second with p97.5 latency around 274 ms and zero errors, while 256 concurrent requests flattened throughput and raised p97.5 latency to about 607 ms [@cutover-session].
 
 Treat the cutover as proof for the recorded lightweight workloads only. Any later capacity claim needs representative authenticated GraphQL, REST, Realtime, Storage, and database workloads with user think-time, and should monitor the recorded cold Kong first-use outlier separately from warmed latency [@cutover-session].
 
@@ -113,7 +131,7 @@ Do not diagnose every `ssh.otamaps.fi` failure as a server outage. The August 17
 
 PostgREST write probes need readback verification. During the August 13, 2026 room-to-Wilma backfill, an anonymous PATCH with an impossible zero-row filter returned `HTTP 200 []`, and later real PATCH attempts also returned empty arrays because the anon role could not update the rows through RLS [@room-wilma-link-session]. Do not read `200 []` as "writes are allowed"; it can mean no visible row matched or no row was updated. For production data corrections, apply the SQL through Studio or host-side `psql`, then verify the exact rows and aggregate invariants through REST or SQL readback [@room-wilma-link-session].
 
-Queue-status schema changes have their own host-side helper. `scripts/deploy-queue-migration.sh` streams `supabase/migrations/20260817002500_queue_config_and_trust_weighting.sql` through Cloudflare Access SSH to `fablab@ssh.otamaps.fi`, runs it in the `supabase-db` container with `psql -v ON_ERROR_STOP=1`, and supports `--dry-run` by removing the final PostgREST schema-cache notify and replacing the commit with `rollback` [@queue-migration-script] [@queue-config-migration]. Run `./scripts/deploy-queue-migration.sh --dry-run` first, then run the same script without the flag only after the dry run succeeds [@queue-migration-script]. The migration is transactional and contains a post-migration privilege check for the queue RPCs, so a grant regression aborts the transaction instead of leaving the queue contract half-applied [@queue-config-migration].
+Queue-status schema changes have one host-side helper for the August 17, 2026 configuration migration. `scripts/deploy-queue-migration.sh` streams `supabase/migrations/20260817002500_queue_config_and_trust_weighting.sql` through Cloudflare Access SSH to `fablab@ssh.otamaps.fi`, runs it in the `supabase-db` container with `psql -v ON_ERROR_STOP=1`, and supports `--dry-run` by removing the final PostgREST schema-cache notify and replacing the commit with `rollback` [@queue-migration-script] [@queue-config-migration]. Run `./scripts/deploy-queue-migration.sh --dry-run` first, then run the same script without the flag only after the dry run succeeds when applying that migration [@queue-migration-script]. The helper is migration-specific; later queue SQL such as `20260824120000_queue_status_stale_fallback.sql` still needs the same operator discipline, PostgREST schema reload, and live RPC readback, but it is not what this script streams unless the script is deliberately updated [@queue-migration-script] [@queue-stale-migration]. The configuration migration is transactional and contains a post-migration privilege check for the queue RPCs, so a grant regression aborts the transaction instead of leaving the queue contract half-applied [@queue-config-migration].
 
 The August 17, 2026 queue update did reach production after the access issue was resolved. The deployment verified `queue_area_config` defaults, six PostgREST RPCs after `notify pgrst, 'reload schema'`, healthy `supabase-rest` and `supabase-db` containers, anonymous `42501` denial for `get_queue_statuses()`, and direct `42501` denial for `queue_area_config` reads [@queue-update-session]. The production database does not expose a usable `supabase_migrations.schema_migrations` ledger for this workflow, so answer "is it applied?" by inspecting the live schema, RPC signatures, grants, row counts, and PostgREST schema cache instead of relying on a migrations table [@queue-update-session].
 
@@ -133,11 +151,9 @@ OtaMaps' current iOS Google Sign-In path uses `@react-native-google-signin/googl
 
 Android `DEVELOPER_ERROR` can happen before Supabase receives a request. The August 11 diagnosis tied that error to missing Android OAuth credentials for package `fi.otamaps.app` and the relevant signing SHA-1, while keeping `GoogleSignin.configure()` pointed at the Web client id [@google-auth-session]. Create separate Android OAuth clients for each signing context, including EAS development/production and Play App Signing when applicable [@google-auth-session].
 
-## Wilma API Schema Deployment
+## Wilma API Release Gate
 
-Backend schema drift is a first-class release gate for Wilma work. On August 11, 2026, public `/health` and basic GraphQL probes were healthy, but the production API rejected app queries such as `messages(folder: MessageFolder!)` until the full-schema image `otamaps/wilma-api:f2de54a-full-20260812` was deployed [@wilma-schema-session]. The successful deployment kept a rollback image, verified the container was healthy with zero restarts, and then ran credentialed GraphQL login plus every app read endpoint before declaring production Wilma login fixed [@wilma-schema-session].
-
-Use that shape for future Wilma API changes: test the sibling backend build and suite, deploy the image with rollback retained, verify `/health`, run a live authenticated read sweep across the exact app operations, and log out temporary Wilma and Supabase sessions afterward [@wilma-schema-session]. Do not execute message-sending, reply, course-selection, or other Wilma mutations merely to prove schema availability unless the user explicitly approves that operation.
+Backend schema drift remains a first-class release gate for Wilma work. Use [Wilma API release verification](wilma-api-release) when a client or backend change depends on new GraphQL fields, resolver defaults, message data-shape handling, or the Wilma-to-Supabase account exchange. That guide carries the August 11 schema drift, August 23 HTTP-200-with-GraphQL-errors, and October 1 automated-message sender lessons that are easy to miss when reading only the general host deployment checklist [@wilma-schema-session] [@wilma-null-exams-session] [@wilma-system-message-session].
 
 ## Supabase Installer TLS Failure
 

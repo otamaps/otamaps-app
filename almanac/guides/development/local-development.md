@@ -1,20 +1,20 @@
 ---
 title: "Local Development"
-summary: "Use this guide to run OtaMaps locally and choose the available validation commands without confusing targeted BLE and queue tests with app-wide readiness."
+summary: "Use this guide to run OtaMaps locally and choose the available validation commands without confusing targeted BLE, queue, and lunch-shift tests with app-wide readiness."
 topics: [guides, development, testing]
 sources:
   - id: package
     type: file
     path: package.json
+  - id: yarn-lock
+    type: file
+    path: yarn.lock
   - id: eas-config
     type: file
     path: eas.json
   - id: tsconfig
     type: file
     path: tsconfig.json
-  - id: sdk57-session
-    type: conversation
-    path: /Users/renesaarikko/.codex/sessions/2026/08/08/rollout-2026-08-08T17-37-34-019fe1ce-cd4f-7ee1-b1a8-46157360f6f8.jsonl
   - id: dev-apk-session
     type: conversation
     path: /Users/renesaarikko/.codex/sessions/2026/08/05/rollout-2026-08-05T16-26-35-019fd21a-bd1d-7f21-b404-fa1cf155890d.jsonl
@@ -22,22 +22,22 @@ sources:
 
 # Local Development
 
-Use this guide when starting or validating the local OtaMaps Expo app. The repository is an Expo Router React Native app with package scripts for starting Expo, running platform helpers, linting, and running targeted BLE and queue formatting test suites [@package]. App-wide TypeScript checking remains a manual command rather than a package script, and the August 2026 SDK 57 upgrade made that command pass cleanly in the upgraded dependency graph [@package] [@tsconfig] [@sdk57-session].
+Use this guide when starting or validating the local OtaMaps Expo app. The repository is an Expo Router React Native app with package scripts for starting Expo, running platform helpers, linting, and running targeted BLE, queue formatting, and lunch-shift test suites [@package]. The package manifest declares Yarn 1 as the package manager and the repository commits `yarn.lock`, so dependency changes should preserve the Yarn lockfile unless the package-manager choice is deliberately changed [@package] [@yarn-lock]. App-wide TypeScript checking remains a manual command rather than a package script; run `npx tsc --noEmit` in the current checkout when broad type status matters [@package] [@tsconfig].
 
 ## Run The App
 
 Start the Expo dev server with:
 
 ```bash
-npm run start
+yarn start
 ```
 
 Platform helpers are also defined for Android, iOS, and web [@package]:
 
 ```bash
-npm run android
-npm run ios
-npm run web
+yarn android
+yarn ios
+yarn web
 ```
 
 These commands start local development surfaces. They do not prove native background BLE, EAS builds, Supabase migrations, Wilma backend deployment, or physical-device behavior.
@@ -60,19 +60,25 @@ Native dependency, permission, plugin, Expo config, or version-code changes stil
 Run lint through the package script [@package]:
 
 ```bash
-npm run lint
+yarn lint
 ```
 
 Run the targeted BLE parser, selection, retry-coalescing, and native-config tests with [@package]:
 
 ```bash
-npm run test:ble
+yarn test:ble
 ```
 
 Run the targeted Ruokalinjasto queue formatting and canteen report error-classification tests with [@package]:
 
 ```bash
-npm run test:queue
+yarn test:queue
+```
+
+Run the targeted lunch-shift JSON validation, Wilma course-code matching, and lesson/lunch split tests with [@package]:
+
+```bash
+yarn test:lunch-shifts
 ```
 
 Run broad TypeScript checking manually [@package] [@tsconfig]:
@@ -81,4 +87,4 @@ Run broad TypeScript checking manually [@package] [@tsconfig]:
 npx tsc --noEmit
 ```
 
-Use [typecheck status](../../reference/testing/typecheck-status) and [test coverage](../../reference/testing/test-coverage) to separate targeted local checks from full app validation. A clean local TypeScript run still does not prove native device behavior, EAS artifacts, or live provider state [@sdk57-session].
+Use [typecheck status](../../reference/testing/typecheck-status) and [test coverage](../../reference/testing/test-coverage) to separate targeted local checks from full app validation. A clean local TypeScript run still does not prove native device behavior, EAS artifacts, or live provider state [@package] [@tsconfig].

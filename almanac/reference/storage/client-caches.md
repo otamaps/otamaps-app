@@ -1,7 +1,7 @@
 ---
 title: "Client Caches"
-summary: "This reference catalogs the AsyncStorage and SecureStore keys used by OtaMaps client-side session, onboarding, map, BLE, social, feature-flag, FabLab, and Wilma flows."
-topics: [reference, storage, authentication, onboarding, privacy, map, location, wilma]
+summary: "This reference catalogs the AsyncStorage and SecureStore keys used by OtaMaps client-side session, onboarding, map, BLE, social, feature-flag, FabLab, debug-import, and Wilma flows."
+topics: [reference, storage, runtime, authentication, onboarding, privacy, map, location, wilma]
 sources:
   - id: user-handle
     type: file
@@ -33,6 +33,15 @@ sources:
   - id: tab-layout
     type: file
     path: app/(tabs)/_layout.tsx
+  - id: map-route
+    type: file
+    path: app/(tabs)/map.tsx
+  - id: settings-route
+    type: file
+    path: app/(app)/me/settings.tsx
+  - id: geojson-helper
+    type: file
+    path: components/functions/geoJson.ts
   - id: fablab-settings
     type: file
     path: app/(app)/me/fablab.tsx
@@ -51,6 +60,9 @@ sources:
   - id: wilma-requests
     type: file
     path: lib/wilma/wilmaRequestHandlers.ts
+  - id: disabled-wilma-tab
+    type: file
+    path: app/(tabs)/wilma.tsx.dis
   - id: friends-handler
     type: file
     path: lib/friendsHandler.ts
@@ -58,7 +70,7 @@ sources:
 
 # Client Caches
 
-Client caches in OtaMaps are local device stores spread across AsyncStorage and SecureStore. They cover the app's custom user cache, onboarding and privacy preferences, Supabase-backed map data, BLE tracking snapshots and beacon lookups, friend list results, feature flags, FabLab tab opt-in, BLE background consent, Wilma read-through response caches, and Wilma credentials or response data [@user-handle] [@user-preferences] [@room-service] [@ble-runtime] [@ble-location] [@friends-handler] [@wilma-graphql]. This reference lists the exact keys visible in the assigned source files and links those keys back to the architecture pages that use them.
+Client caches in OtaMaps are local device stores spread across AsyncStorage and SecureStore. They cover the app's custom user cache, onboarding and privacy preferences, Supabase-backed map data, BLE tracking snapshots and beacon lookups, friend list results, feature flags, an inactive FabLab settings-switch value, debug-mode and GeoJSON import state, BLE background consent, Wilma read-through response caches, and Wilma credentials or response data [@user-handle] [@user-preferences] [@room-service] [@ble-runtime] [@ble-location] [@friends-handler] [@settings-route] [@fablab-settings] [@tab-layout] [@feature-constants] [@geojson-helper] [@wilma-graphql]. This reference lists the exact keys visible in the assigned source files and links those keys back to the architecture pages that use them.
 
 ## AsyncStorage Keys
 
@@ -80,7 +92,10 @@ Client caches in OtaMaps are local device stores spread across AsyncStorage and 
 | `cached_friends` | `lib/friendsHandler.ts` | JSON array of friend records joined with location/status data | Returned by `getFriends()` unless a force refresh is requested; no TTL is enforced in this helper [@friends-handler]. |
 | `@feature_flags` | `lib/featureFlagService.ts` | JSON array of enabled feature flag records | Replaced when `fetchAndStoreFeatureFlags()` fetches all flags from Supabase and stores only enabled ones [@feature-flags]. |
 | `fablabEnabled` | `app/(app)/me/fablab.tsx` | String `"true"` or `"false"` from the FabLab settings switch | Read on focus and written when the settings switch changes, but the current tab layout does not read this key; tab exposure is controlled by static `FABLAB_VISIBLE` [@fablab-settings] [@tab-layout] [@feature-constants]. |
+| `isDebugMode` | `app/(app)/me/settings.tsx`, `app/(tabs)/map.tsx` | String `"true"` or `"false"` for debug UI visibility | Written by the settings route, then read by map and account/debug surfaces to expose debug-only UI paths [@settings-route] [@map-route]. |
+| `@findoors:geojson` | `components/functions/geoJson.ts` | Imported GeoJSON object serialized as JSON | Written by `cacheGeoJSON()` and read by `getCachedGeoJSON()` for the debug GeoJSON import helper [@geojson-helper]. |
 | `wilma_read_cache_v1:<scope>:<cacheKey>` | `lib/wilma/graphqlClient.ts` | JSON `{ version: 1, storedAt, data }` envelope for cached Wilma GraphQL reads, scoped by a SHA-256 digest of API base URL and Wilma username | TTL depends on the helper: message lists are shortest at two minutes, profile/rooms/recipients and detail reads are longest at hours; `forceRefresh` bypasses cache-first behavior, auth errors do not fall back to cached data, message send/reply invalidates message keys, and `clearAll()` removes entries for the current scope [@wilma-graphql]. |
+| `wilma_saved_credentials` | `app/(tabs)/wilma.tsx.dis` | JSON username and password object for the disabled direct Otawilma REST tab's auto relogin path | Written after the disabled tab's direct REST login succeeds, read during startup and 401 recovery, and removed on failed relogin or disabled-tab logout [@disabled-wilma-tab]. |
 The `user` keys belong to [session and identity](../../architecture/auth/session-and-identity), and the `user_preferences_v1:<user_id>` key belongs to [onboarding and consent preferences](../../architecture/auth/onboarding-and-consent-preferences). The room and feature keys belong to [room feature data](../../architecture/map/room-feature-data), while the BLE keys belong to [BLE background location](../../architecture/location/ble-background-location). `useBLEScanner` no longer owns AsyncStorage cache keys directly; it reads the shared runtime snapshot instead [@ble-scanner] [@ble-runtime].
 
 ## SecureStore Keys
@@ -96,7 +111,7 @@ The `user` keys belong to [session and identity](../../architecture/auth/session
 | `wilma_messages` | `lib/wilma/wilmaRequestHandlers.ts` | JSON response from direct Wilma inbox request | Valid for 30 minutes when paired with `wilma_messages_time` [@wilma-requests]. |
 | `wilma_messages_time` | `lib/wilma/wilmaRequestHandlers.ts` | Millisecond timestamp for `wilma_messages` | `clearWilmaMessagesCache()` deletes this key with cached messages [@wilma-requests]. |
 
-The GraphQL Wilma client uses SecureStore for both its session token and saved credentials because it can silently reauthenticate when a request fails with an auth error [@wilma-graphql]. The Wilma auth broker uses a separate pending-link key because legacy account linking must survive the transition from Wilma credentials to an old Supabase login before it can exchange the attempt token [@wilma-auth-broker]. The direct Wilma handlers use a separate token, username, login-time, and messages cache namespace [@wilma-login] [@wilma-requests]. Use [Wilma endpoints and SecureStore keys](../wilma/endpoints-and-securestore-keys) for the broader Wilma endpoint contract.
+The active GraphQL session, GraphQL credentials, and pending legacy-link keys are written with `SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY` [@wilma-graphql] [@wilma-auth-broker]. `lib/wilma/graphqlClient.ts` keeps process-local memos for the session token and credentials, and `lib/wilma/authBroker.ts` keeps one for the pending link; those memos are used only when iOS temporarily denies Keychain interaction and are reset by the matching clear paths [@wilma-graphql] [@wilma-auth-broker]. The GraphQL Wilma client uses SecureStore for both its session token and saved credentials because it can silently reauthenticate when a request fails with an auth error [@wilma-graphql]. The Wilma auth broker uses a separate pending-link key because legacy account linking must survive the transition from Wilma credentials to an old Supabase login before it can exchange the attempt token [@wilma-auth-broker]. The direct Wilma handlers use a separate token, username, login-time, and messages cache namespace [@wilma-login] [@wilma-requests]. Use [Wilma endpoints and SecureStore keys](../wilma/endpoints-and-securestore-keys) for the broader Wilma endpoint contract.
 
 ## Cache Clearing And Staleness Rules
 

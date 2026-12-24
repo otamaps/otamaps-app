@@ -1,7 +1,7 @@
 ---
 title: "BLE Beacons And Location"
 summary: "BLE beacons give OtaMaps an indoor location estimate by turning nearby room broadcasts into coordinates, floors, accuracy radius, and live sharing records."
-topics: [concepts, location, ble, supabase]
+topics: [concepts, location, ble, supabase, product]
 sources:
   - id: core
     type: file
@@ -47,6 +47,10 @@ sources:
 # BLE Beacons And Location
 
 BLE beacons are OtaMaps' indoor location signal. The app looks for nearby ESP32 room beacons, extracts a beacon id from OtaMaps service data or manufacturer data, maps observed beacon ids to coordinates and floor data, and then produces a local estimate and a live shared row for the current user [@core] [@runtime] [@location-service] [@estimator]. This concept sits between [BLE background location](../../architecture/location/ble-background-location), which keeps scanning alive, and [live location overlays](../../architecture/location/live-location-overlays), which draw the local user and friends on the map.
+
+## Reading Order
+
+For location work, start here to understand beacon identity, estimation, and table split. Then read [BLE background location](../../architecture/location/ble-background-location) for the process-wide scanner runtime, foreground service, and background task ownership; [live location overlays](../../architecture/location/live-location-overlays) for map rendering of local and friend positions; and [onboarding and consent preferences](../../architecture/auth/onboarding-and-consent-preferences) for the user choices that gate identified and anonymous writes. Use [location, notification, and BLE permissions](../../guides/permissions/location-notification-and-ble) when native permissions change, [client caches](../../reference/storage/client-caches) for persisted scanner and beacon state, and [map, social, location, queue, and consent tables](../../reference/supabase/map-social-and-location-tables) for the exact Supabase table contracts.
 
 ## Beacon Identity
 

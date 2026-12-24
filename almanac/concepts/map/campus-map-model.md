@@ -1,7 +1,7 @@
 ---
 title: "Campus Map Model"
 summary: "The campus map model is the shared room, feature, floor, coordinate, and search vocabulary used by the OtaMaps indoor map."
-topics: [concepts, map, search, supabase]
+topics: [concepts, map, search, supabase, product]
 sources:
   - id: map-screen
     type: file
@@ -53,6 +53,10 @@ There is conflicting documentation in `idTranslation.ts`: `getLocationFromBeacon
 Room search depends on Algolia hits carrying room ids and floor values that match the Supabase room records. `GlobalSearch` uses InstantSearch hits, clears the query on selection, calls `onFloorChange(item.floor)` when the result floor differs, and then calls `onRoomSelect(item.id)` [@global-search]. The map screen passes `handleRoomPress(roomId, { focusMap: true })` as that room-select callback, so the same room id drives floor switching, selection state, modal opening, and camera centering [@map-screen].
 
 Search therefore belongs to the same model rather than a separate navigation layer. [Room search flow](../../architecture/search/room-search-flow) explains that control flow, while [room and feature data](../../architecture/map/room-feature-data) explains how the Supabase-backed records are cached before rendering.
+
+## Reading Order
+
+Use [map architecture](../../architecture/map) as the hub for the whole map neighborhood. Use this concept as the vocabulary page for map records, floors, coordinates, and search identity. Then read [room and feature data](../../architecture/map/room-feature-data) for the Supabase fetch and cache boundary, [geospatial rendering](../../architecture/map/geospatial-rendering) for Mapbox sources and layers, and [room search flow](../../architecture/search/room-search-flow) for Algolia-to-map selection behavior. Map overlays are separate feature neighborhoods: [live location overlays](../../architecture/location/live-location-overlays) covers local and friend markers, [BLE beacons and location](../location/ble-beacons-and-location) covers the indoor estimate behind the local marker, [location, notification, and BLE permissions](../../guides/permissions/location-notification-and-ble) covers the native and consent preconditions for tracking, and [queue status](../../architecture/map/queue-status) covers the Ruokalinjasto `Vilkkaus` polygon and canteen modal [@map-screen].
 
 ## Debug GeoJSON Boundary
 
