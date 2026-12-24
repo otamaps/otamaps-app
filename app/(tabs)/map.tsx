@@ -7,6 +7,7 @@ import {
   useBLELocationReader,
 } from "@/components/functions/bleScanner";
 import GlobalSearch, { SEARCH_HEIGHT } from "@/components/globalSearch";
+import { FloorMoveLayers, useFloorModels, useFloorMove } from "@/components/map/FloorMoveLayers";
 import { FloorStepper } from "@/components/map/FloorStepper";
 import {
   GlassSurface,
@@ -16,6 +17,12 @@ import {
 } from "@/components/map/GlassSurface";
 import { BackgroundLocationRow, InviteFriendsCard, NotSharingRow } from "@/components/map/FriendPrompts";
 import { MapGlassPill } from "@/components/map/MapGlassPill";
+import {
+  PiazzaFlatLayers,
+  PiazzaRaisedLayers,
+  PiazzaSunkenLayers,
+} from "@/components/map/PiazzaLayers";
+import { TheatreLayers } from "@/components/map/TheatreLayers";
 import MapBottomSheet, {
   BottomSheetMethods,
 } from "@/components/mapBottomSheet";
@@ -43,11 +50,22 @@ import {
 } from "@/lib/friendsHandler";
 import { getUser } from "@/lib/getUserHandle";
 import {
-  customRoomColour,
+  baseMapLayer,
   roomCategory,
   roomLabel,
   roomSubtitle,
 } from "@/lib/mapRoomStyleCore";
+import { colourOfRoom, floorColours, groundPieces } from "@/lib/floorColourCore";
+import { FURNITURE_HEIGHT_M, WALL_HEIGHT_M } from "@/lib/floorModelCore";
+import { flatFloor, pushedUp, shownFloor } from "@/lib/floorMoveCore";
+import { floorOutline } from "@/lib/floorOutlineCore";
+import {
+  isPiazza,
+  isPiazzaRailing,
+  isWoodenStairs,
+  piazzaModels,
+  STOREY_M,
+} from "@/lib/piazzaCore";
 import { useNextLesson } from "@/lib/mapNextLesson";
 import { useWhileVisible } from "@/lib/useWhileVisible";
 import { finnishTime, matchRoomByText } from "@/lib/mapSheetCore";
@@ -63,6 +81,7 @@ import {
 import { Room, useFeatureStore, useRoomStore } from "@/lib/roomService";
 import { reportHandledError } from "@/lib/sentry";
 import { labelShift, ringCentre } from "@/lib/mapShapeCore";
+import { theatreShapes } from "@/lib/theatreCore";
 import { fetchOwnProfile } from "@/lib/userProfile";
 import { getUserPreferences } from "@/lib/userPreferences";
 import { updateWidgetQueue } from "@/lib/widgetData";
@@ -82,6 +101,7 @@ import {
   Images,
   Light,
   LineLayer,
+  type MapState,
   MapView,
   ShapeSource,
   SymbolLayer,
@@ -131,7 +151,6 @@ type RoomFeatureProperties = {
   isSelected: boolean;
   /** Your next lesson is here. */
   isLesson: boolean;
-  fill: string;
 };
 
 type OnPressEvent = {
@@ -174,14 +193,23 @@ const emptyGeoJSON: GeoJSON.FeatureCollection = {
   features: [],
 };
 
-/** The camera's tilt: enough to stand the walls up, and still a floor plan. */
-const MAP_PITCH = 35;
-/**
- * Wall and furniture heights in metres: knee-high, not real. At their true
- * height the walls hide the rooms behind them and cover the room numbers.
- */
-const WALL_HEIGHT_M = 1.2;
-const FURNITURE_HEIGHT_M = 0.5;
+/** The rooms with an outline: the one you opened, and your next lesson's. */
+const IS_MARKED = [
+  "any",
+  ["==", ["get", "isSelected"], true],
+  ["==", ["get", "isLesson"], true],
+] as any;
+/** How far above a floor its marks lie: over every layer of the floor's model. */
+const MARK_M = 0.1;
+/** How many degrees the map tilts before the pins move with it. */
+const PITCH_STEP = 2;
+
+/** Staircases drawn as a tint and a glyph: all but Piazza's, whose steps are drawn. */
+const PLAIN_STAIRS = [
+  "all",
+  ["==", ["get", "type"], "stairs"],
+  ["!=", ["get", "piazza"], true],
+] as any;
 /**
  * How far off the light stands. rnmapbox 10.3.5 turns this distance from
  * degrees into radians on iOS, as if it were an angle, which leaves a light
@@ -198,6 +226,8 @@ const WALL_LIGHT = {
   position: [LIGHT_DISTANCE, 180, 50],
   intensity: 0.2,
 };
+/** The camera's tilt: enough to stand the walls up, and still a floor plan. */
+const MAP_PITCH = 35;
 /** Opening zoom: close enough to read the room numbers around you. */
 const MAP_START_ZOOM = 17.6;
 /** Zoom when the map flies to a room or a person, with the rooms beside it still in view. */
@@ -316,20 +346,9 @@ export default function HomeScreen() {
       })
       .then((style) => {
         if (cancelled) return;
-        style.layers = (style.layers ?? []).map((layer: any) => {
-          if (layer["source-layer"] === "poi") {
-            return { ...layer, layout: { ...layer.layout, visibility: "none" } };
-          }
-          // Hallways that nobody has drawn as rooms show the basemap's own
-          // building, whose brown fill looked like a hole in the floor.
-          if (layer["source-layer"] === "building" && layer.type === "fill") {
-            return {
-              ...layer,
-              paint: { ...layer.paint, "fill-color": mapPalette.open, "fill-opacity": 1 },
-            };
-          }
-          return layer;
-        });
+        style.layers = (style.layers ?? []).map((layer: any) =>
+          baseMapLayer(layer, mapPalette),
+        );
         setMapStyleJSON(JSON.stringify(style));
       })
       .catch((error) => {
@@ -339,7 +358,7 @@ export default function HomeScreen() {
     return () => {
       cancelled = true;
     };
-  }, [isDark, mapPalette.open, mapTilerKey]);
+  }, [isDark, mapPalette, mapTilerKey]);
 
   const [geoData, setGeoData] = useState(null);
   const friendModalRef = useRef<FriendModalSheetRef>(null);
@@ -386,6 +405,14 @@ export default function HomeScreen() {
   // refresh, so a position goes stale on screen even with no connection.
   const [now, setNow] = useState(() => new Date());
   const [selectedFloor, setSelectedFloor] = useState<number>(1);
+  const zoomRef = useRef(MAP_START_ZOOM);
+  const [pitch, setPitch] = useState(MAP_PITCH);
+  const followCamera = useCallback(({ properties }: MapState) => {
+    zoomRef.current = properties.zoom;
+    // The pins on a raised floor lean on it. Not for every degree, as each
+    // draws this whole screen again.
+    setPitch((last) => (Math.abs(properties.pitch - last) < PITCH_STEP ? last : properties.pitch));
+  }, []);
   const [isDebugMode, setIsDebugMode] = useState(false);
   const [localUserLocation, setLocalUserLocation] =
     useState<LocalUserLocation | null>(null);
@@ -888,53 +915,132 @@ export default function HomeScreen() {
     [rooms],
   );
 
-  // Filter rooms with geometry by selected floor
-  const filteredRoomsWithGeometry = useMemo(() => {
-    return roomsWithGeometry.filter((room) => {
-      // Use the actual floor field from the database
-      return room.floor === selectedFloor;
-    });
-  }, [roomsWithGeometry, selectedFloor]);
+  const piazzas = useMemo(
+    () => piazzaModels(roomsWithGeometry, features),
+    [roomsWithGeometry, features],
+  );
 
-  // One tint for WCs and one for the areas you walk through; every other room
-  // is the same grey, so that the blue of your lesson is what stands out. A
-  // colour picked by hand in the editor (Helmet's orange) is kept.
+  // Floor 1 is drawn by flat layers and those above it by models, which float
+  // in and out. `flat` is what those layers draw, if anything, and `shown` the
+  // floor whose names and pins are on the map: none while it changes.
+  const floorFiles = useFloorModels(
+    roomsWithGeometry,
+    features,
+    piazzas,
+    mapPalette,
+    selectedFloor,
+  );
+  const move = useFloorMove(selectedFloor, floorFiles, zoomRef);
+  const shown = shownFloor(move);
+  const flat = flatFloor(move);
+  const piazza = flat === null ? undefined : piazzas[flat];
+  const theatre = useMemo(() => theatreShapes(flat, roomsWithGeometry), [flat, roomsWithGeometry]);
+  /** How far above the ground the floor stands that you are on. */
+  const lift = shown !== null && !move.flat ? STOREY_M : 0;
+  const pushed = (down = 0) => pushedUp(lift, pitch, down);
+
+  // Filter rooms with geometry by the floor on the map
+  const filteredRoomsWithGeometry = useMemo(
+    () => roomsWithGeometry.filter((room) => room.floor === shown),
+    [roomsWithGeometry, shown],
+  );
+
+  const { hall: hallColour } = floorColours(mapPalette, flat ?? 1);
+
   const roomsGeoJSON = useMemo(() => {
-    const features = filteredRoomsWithGeometry.map((room) => {
-      const category = roomCategory(room.title, room.room_number, room.color);
-      return {
-        type: "Feature",
-        geometry: room.geometry,
-        properties: {
-          id: room.id,
-          isSelected: selectedRoomId === room.id,
-          isLesson: lessonRoom?.id === room.id,
-          fill:
-            category === "custom"
-              ? (customRoomColour(room.color) ?? mapPalette.classroom)
-              : category === "wc" || category === "open"
-                ? mapPalette[category]
-                : mapPalette.classroom,
-        } satisfies RoomFeatureProperties,
-      };
+    if (flat === null) return emptyGeoJSON;
+    const features = roomsWithGeometry.flatMap((room) => {
+      // Piazza's own layers draw it.
+      if (room.floor !== flat || (piazza && isPiazza(room.title))) return [];
+      return [
+        {
+          type: "Feature",
+          geometry: room.geometry,
+          properties: {
+            isMarked: selectedRoomId === room.id || lessonRoom?.id === room.id,
+            fill: colourOfRoom(mapPalette, flat, room),
+          },
+        },
+      ];
     });
 
     return {
       type: "FeatureCollection",
       features,
     } as any; // Type assertion to fix the TypeScript error with rnmapbox/maps
-  }, [filteredRoomsWithGeometry, selectedRoomId, lessonRoom, mapPalette]);
+  }, [
+    roomsWithGeometry,
+    flat,
+    selectedRoomId,
+    lessonRoom,
+    mapPalette,
+    piazza,
+  ]);
+
+  // The rooms of the floor you are on, to tap and to outline, wherever it stands.
+  const shownRoomsGeoJSON = useMemo(
+    () =>
+      ({
+        type: "FeatureCollection",
+        features: filteredRoomsWithGeometry.map((room) => {
+          const deck = shown !== null && isPiazza(room.title) ? piazzas[shown]?.deck : null;
+          return {
+            type: "Feature",
+            geometry: deck ? { type: "Polygon", coordinates: [deck] } : room.geometry,
+            properties: {
+              id: room.id,
+              isSelected: selectedRoomId === room.id,
+              isLesson: lessonRoom?.id === room.id,
+            } satisfies RoomFeatureProperties,
+          };
+        }),
+      }) as any,
+    [filteredRoomsWithGeometry, shown, piazzas, selectedRoomId, lessonRoom],
+  );
+
+  // The slab under the rooms: the floor's outline, corridors and all, or the
+  // rooms themselves on a floor whose outline is not known.
+  const floorSlabGeoJSON = useMemo(() => {
+    const outline = flat === null ? null : floorOutline(flat);
+    if (!outline) return roomsGeoJSON;
+    return {
+      type: "FeatureCollection",
+      features: [
+        {
+          type: "Feature",
+          geometry: { type: "Polygon", coordinates: [outline] },
+          properties: {},
+        },
+      ],
+    } as GeoJSON.FeatureCollection;
+  }, [flat, roomsGeoJSON]);
+
+  // The top of that slab: stone round the lifts, red carpet in the west of
+  // floor 1, and open where Piazza goes down below it.
+  const floorGeoJSON = useMemo(() => {
+    const pieces = flat === null ? null : groundPieces(mapPalette, flat, piazza?.hole);
+    if (!pieces) return roomsGeoJSON;
+    return {
+      type: "FeatureCollection",
+      features: pieces.map(({ rings, colour }) => ({
+        type: "Feature",
+        geometry: { type: "Polygon", coordinates: rings },
+        properties: { fill: colour },
+      })),
+    } as GeoJSON.FeatureCollection;
+  }, [flat, roomsGeoJSON, mapPalette, piazza]);
 
   // Labels are points of their own, so that one can step aside when a friend
   // stands in the middle of the room it names.
   const roomLabelsGeoJSON = useMemo(() => {
     const faces = friendPins
-      .filter((pin) => pin.floor === selectedFloor)
+      .filter((pin) => pin.floor === shown)
       .map((pin) => pin.coordinates);
     const features = filteredRoomsWithGeometry.flatMap((room) => {
       const category = roomCategory(room.title, room.room_number, room.color);
       const label = roomLabel(room.title, room.room_number, category);
-      const centre = roomCentroid(room);
+      const deck = shown !== null && isPiazza(room.title) ? piazzas[shown]?.deck : null;
+      const centre = deck ? ringCentre(deck) : roomCentroid(room);
       if (!label || !centre) return [];
       return [
         {
@@ -946,18 +1052,19 @@ export default function HomeScreen() {
             shift: labelShift(centre, faces, LABEL_CLEARANCE_M),
             minor: category === "wc" || category === "lift",
             accent: selectedRoomId === room.id || lessonRoom?.id === room.id,
+            onTheatre: category === "theatre",
           },
         },
       ];
     });
     return { type: "FeatureCollection", features } as GeoJSON.FeatureCollection;
-  }, [filteredRoomsWithGeometry, friendPins, selectedFloor, selectedRoomId, lessonRoom]);
+  }, [filteredRoomsWithGeometry, friendPins, shown, selectedRoomId, lessonRoom, piazzas]);
 
   const queueGeoJSON = useMemo(() => {
     if (
       !queueStatus ||
       !queueStatus.reporting_open ||
-      queueStatus.floor !== selectedFloor
+      queueStatus.floor !== shown
     ) {
       return emptyGeoJSON;
     }
@@ -984,9 +1091,9 @@ export default function HomeScreen() {
         },
       ],
     } as any;
-  }, [queueStatus, roomsWithGeometry, selectedFloor]);
+  }, [queueStatus, roomsWithGeometry, shown]);
 
-  // Filter features by selected floor. "floor-plan" records describe the
+  // Filter features by the floor that is drawn flat. "floor-plan" records describe the
   // editor's traced image overlay, not anything in the building: one of them
   // spans the whole campus, and drawing it laid a blue slab over floor 1.
   const filteredFeatures = useMemo(
@@ -995,10 +1102,10 @@ export default function HomeScreen() {
         (feature) =>
           feature &&
           typeof feature.floor === "number" &&
-          feature.floor === selectedFloor &&
+          feature.floor === flat &&
           feature.type !== "floor-plan",
       ),
-    [features, selectedFloor],
+    [features, flat],
   );
 
   // Create GeoJSON for features
@@ -1016,6 +1123,11 @@ export default function HomeScreen() {
           id: feature.id,
           type: feature.type,
           floor: feature.floor,
+          // Drawn by the Piazza layers instead, where there are any.
+          piazza: Boolean(
+            piazza &&
+              (isWoodenStairs(feature.id) || (piazza.fromAbove && isPiazzaRailing(feature.id))),
+          ),
         },
       }));
 
@@ -1023,7 +1135,26 @@ export default function HomeScreen() {
       type: "FeatureCollection",
       features: geoFeatures,
     } as any;
-  }, [filteredFeatures]);
+  }, [filteredFeatures, piazza]);
+
+  // The glyph on a staircase belongs with the names: it is there for the floor
+  // you are on, and stands as high.
+  const stairIconsGeoJSON = useMemo(
+    () =>
+      ({
+        type: "FeatureCollection",
+        features: features
+          .filter(
+            ({ id, floor, type, geometry }) =>
+              floor === shown &&
+              type === "stairs" &&
+              Boolean(geometry) &&
+              !(shown !== null && piazzas[shown] && isWoodenStairs(id)),
+          )
+          .map(({ geometry }) => ({ type: "Feature", geometry, properties: {} })),
+      }) as any,
+    [features, shown, piazzas],
+  );
 
   // Create GeoJSON for friend locations
   // Spiderfy logic: spread friends at the same coordinates in a circle
@@ -1031,7 +1162,7 @@ export default function HomeScreen() {
     // Group friends by their coordinates (rounded to 5 decimals)
     const groups: Record<string, typeof friendPins> = {};
     for (const pin of friendPins) {
-      if (pin.floor !== selectedFloor) continue;
+      if (pin.floor !== shown) continue;
       const key = pin.coordinates.map((value) => value.toFixed(5)).join(",");
       (groups[key] ??= []).push(pin);
     }
@@ -1085,7 +1216,7 @@ export default function HomeScreen() {
       type: "FeatureCollection",
       features,
     } as any;
-  }, [friendPins, selectedFloor]);
+  }, [friendPins, shown]);
 
   // Create GeoJSON for local user location
   const localUserLocationGeoJSON = useMemo(() => {
@@ -1093,7 +1224,7 @@ export default function HomeScreen() {
       !localUserLocation ||
       !localUserLocation.coordinates ||
       localUserLocation.floor == null ||
-      localUserLocation.floor !== selectedFloor
+      localUserLocation.floor !== shown
     ) {
       return emptyGeoJSON;
     }
@@ -1119,7 +1250,7 @@ export default function HomeScreen() {
         },
       ],
     } as any;
-  }, [localUserLocation, selectedFloor]);
+  }, [localUserLocation, shown]);
 
   // Handle room press on the map
   const handleRoomFeaturePress = useCallback(
@@ -1270,11 +1401,13 @@ export default function HomeScreen() {
             // blur on Android; a TextureView can. Ignored on iOS.
             surfaceView={false}
             onMapIdle={(state) => {
+              followCamera(state);
               const [lng, lat] = state.properties.center;
               setCameraCenter([lng, lat]);
               onMapRest();
             }}
             onCameraChanged={(state) => {
+              followCamera(state);
               if (!state.gestures.isGestureActive) return;
               onMapGesture();
               // Drop the filled state as soon as a pan starts, not once it ends.
@@ -1297,9 +1430,8 @@ export default function HomeScreen() {
           >
             <Images
               images={{
-                stairsIcon: isDark
-                  ? require("../../assets/map/stairs-dark.png")
-                  : require("../../assets/map/stairs-light.png"),
+                // The one for light floors: in dark mode they are lit as well.
+                stairsIcon: require("../../assets/map/stairs-light.png"),
                 lessonRing: require("../../assets/map/lesson-ring.png"),
               }}
             />
@@ -1324,18 +1456,12 @@ export default function HomeScreen() {
                 draw. The map stacks layers in the order they are added, so
                 one that came and went would return on top of all the rest:
                 the walls over the room labels, say. */}
-            {/* Room floors. Their labels are a separate source further down,
-                so the walls drawn in between cannot cover them. */}
-            <ShapeSource
-              id="roomsSource"
-              shape={roomsGeoJSON}
-              onPress={handleRoomFeaturePress}
-            >
-              {/* The building under its rooms: a pale base that shows a little way
-                  outside them, over the same shape a few points lower on the screen
-                  as the side of the slab, so the floor reads as one solid thing.
-                  Both are lines round every room, as wide in metres at every zoom.
-                  A blurred shadow broke into spikes where the rooms' lines met. */}
+            {/* The building under its rooms: a floor that shows a little way
+                outside them, over the same shape a few points lower on the screen
+                as the side of the slab, so it reads as one solid thing. The two
+                lines are as wide in metres at every zoom. A blurred shadow
+                broke into spikes where the lines met. */}
+            <ShapeSource id="floorSlabSource" shape={floorSlabGeoJSON}>
               <LineLayer
                 id="building-plinth"
                 style={{
@@ -1349,22 +1475,26 @@ export default function HomeScreen() {
               <LineLayer
                 id="building-base"
                 style={{
-                  lineColor: mapPalette.open,
+                  lineColor: hallColour,
                   lineJoin: "round",
                   lineWidth: ["interpolate", ["exponential", 2], ["zoom"], 15, 1.1, 21, 70],
                 }}
               />
+            </ShapeSource>
+            <PiazzaSunkenLayers models={piazzas} floor={flat} />
+            <ShapeSource id="floorSource" shape={floorGeoJSON}>
+              <FillLayer
+                id="building-floor"
+                style={{ fillColor: ["get", "fill"] }}
+              />
+            </ShapeSource>
+            {/* Room floors. Their labels are a separate source further down,
+                so the walls drawn in between cannot cover them. */}
+            <ShapeSource id="roomsSource" shape={roomsGeoJSON}>
               <FillLayer
                 id="room-fill"
                 style={{
-                  fillColor: [
-                    "case",
-                    ["any", ["==", ["get", "isSelected"], true], ["==", ["get", "isLesson"], true]],
-                    // Opaque: the dark accent tint is an 8-digit hex,
-                    // which the map's colour parser is not sure to read.
-                    theme.event,
-                    ["get", "fill"],
-                  ],
+                  fillColor: ["case", ["get", "isMarked"], mapPalette.lesson, ["get", "fill"]],
                   fillOpacity: 1,
                 }}
               />
@@ -1377,7 +1507,9 @@ export default function HomeScreen() {
               />
             </ShapeSource>
 
-            <ShapeSource id="queueStatusSource" shape={queueGeoJSON}>
+            <PiazzaFlatLayers model={piazza} />
+
+            <ShapeSource id="queueStatusSource" shape={lift ? emptyGeoJSON : queueGeoJSON}>
               <FillLayer
                 id="queue-status-fill"
                 style={{
@@ -1393,12 +1525,16 @@ export default function HomeScreen() {
             <ShapeSource id="featuresSource" shape={featuresGeoJSON}>
               <FillLayer
                 id="stairs-fill"
-                filter={["==", ["get", "type"], "stairs"]}
+                filter={PLAIN_STAIRS}
                 style={{ fillColor: mapPalette.stairs }}
               />
               <FillExtrusionLayer
                 id="walls-and-furniture"
-                filter={["in", ["get", "type"], ["literal", ["wall", "furniture"]]]}
+                filter={[
+                  "all",
+                  ["in", ["get", "type"], ["literal", ["wall", "furniture"]]],
+                  ["!=", ["get", "piazza"], true],
+                ]}
                 minZoomLevel={15.5}
                 // The typings ask for both ends; the map itself stops at 21.
                 maxZoomLevel={24}
@@ -1430,33 +1566,93 @@ export default function HomeScreen() {
                   fillExtrusionVerticalGradient: false,
                 }}
               />
+            </ShapeSource>
+
+            <PiazzaRaisedLayers model={piazza} />
+            <TheatreLayers shapes={theatre} />
+
+            <FloorMoveLayers files={floorFiles} move={move} />
+
+            {/* The same marks as the flat layers put on a floor that lies on
+                the ground, as thin sheets on one that stands over it. */}
+            <ShapeSource id="raisedMarksSource" shape={lift ? shownRoomsGeoJSON : emptyGeoJSON}>
+              <FillExtrusionLayer
+                id="raised-room-marks"
+                filter={IS_MARKED}
+                minZoomLevel={13}
+                maxZoomLevel={24}
+                style={{
+                  fillExtrusionColor: mapPalette.lesson,
+                  fillExtrusionBase: lift + MARK_M,
+                  fillExtrusionHeight: lift + MARK_M + 0.01,
+                  fillExtrusionVerticalGradient: false,
+                }}
+              />
+            </ShapeSource>
+            <ShapeSource id="raisedQueueSource" shape={lift ? queueGeoJSON : emptyGeoJSON}>
+              <FillExtrusionLayer
+                id="raised-queue-status"
+                minZoomLevel={13}
+                maxZoomLevel={24}
+                style={{
+                  fillExtrusionColor: ["get", "color"],
+                  fillExtrusionOpacity: 0.34,
+                  fillExtrusionBase: lift + MARK_M,
+                  fillExtrusionHeight: lift + MARK_M + 0.02,
+                  fillExtrusionVerticalGradient: false,
+                }}
+              />
+            </ShapeSource>
+
+            {/* What a tap on a room hits: unseen, and moved up the screen with
+                the floor. Your next lesson's room and the one you opened are
+                outlined along the tops of their walls. */}
+            <ShapeSource
+              id="shownRoomsSource"
+              shape={shownRoomsGeoJSON}
+              onPress={handleRoomFeaturePress}
+            >
+              <FillLayer
+                id="room-touch"
+                style={{
+                  fillColor: "rgba(0,0,0,0)",
+                  fillTranslate: pushed(),
+                  fillTranslateAnchor: "viewport",
+                }}
+              />
+              <LineLayer
+                id="room-outlines"
+                filter={IS_MARKED}
+                style={{
+                  lineColor: mapPalette.accent,
+                  lineJoin: "round",
+                  lineWidth: ["case", ["==", ["get", "isSelected"], true], 3, 2],
+                  lineElevationReference: "ground",
+                  // Clear of the walls, which rise as the map zooms in.
+                  lineZOffset: [
+                    "interpolate",
+                    ["linear"],
+                    ["zoom"],
+                    16,
+                    lift + MARK_M,
+                    17.3,
+                    lift + WALL_HEIGHT_M + MARK_M,
+                  ],
+                }}
+              />
+            </ShapeSource>
+
+            <ShapeSource id="stairIconsSource" shape={stairIconsGeoJSON}>
               <SymbolLayer
                 id="stairs-icons"
-                filter={["==", ["get", "type"], "stairs"]}
                 minZoomLevel={16}
                 style={{
                   iconImage: "stairsIcon",
                   iconSize: ["interpolate", ["linear"], ["zoom"], 16, 0.12, 18, 0.24, 21, 0.36],
                   iconAllowOverlap: true,
                   iconIgnorePlacement: true,
-                }}
-              />
-            </ShapeSource>
-
-            {/* Your next lesson's room and the one you opened, outlined over
-                the walls, which would hide a line drawn with the floors. */}
-            <ShapeSource id="roomOutlinesSource" shape={roomsGeoJSON}>
-              <LineLayer
-                id="room-outlines"
-                filter={[
-                  "any",
-                  ["==", ["get", "isSelected"], true],
-                  ["==", ["get", "isLesson"], true],
-                ]}
-                style={{
-                  lineColor: theme.accent,
-                  lineJoin: "round",
-                  lineWidth: ["case", ["==", ["get", "isSelected"], true], 3, 2],
+                  symbolElevationReference: "ground",
+                  symbolZOffset: lift,
                 }}
               />
             </ShapeSource>
@@ -1469,6 +1665,8 @@ export default function HomeScreen() {
                 id="room-labels"
                 minZoomLevel={16.5}
                 style={{
+                  symbolElevationReference: "ground",
+                  symbolZOffset: lift,
                   textField: ["get", "label"],
                   textFont: ["Noto Sans Bold"],
                   textSize: [
@@ -1497,12 +1695,19 @@ export default function HomeScreen() {
                   textColor: [
                     "case",
                     ["get", "accent"],
-                    theme.accent,
+                    mapPalette.accent,
+                    ["get", "onTheatre"],
+                    mapPalette.labelOnTheatre,
                     ["get", "minor"],
                     mapPalette.labelSecondary,
                     mapPalette.label,
                   ],
-                  textHaloColor: mapPalette.labelHalo,
+                  textHaloColor: [
+                    "case",
+                    ["all", ["get", "onTheatre"], ["!", ["get", "accent"]]],
+                    mapPalette.theatre,
+                    mapPalette.labelHalo,
+                  ],
                   textHaloWidth: 1.2,
                   // Yours is never the one left out for want of space.
                   symbolSortKey: ["case", ["get", "accent"], 0, ["get", "minor"], 2, 1],
@@ -1517,14 +1722,26 @@ export default function HomeScreen() {
                 ]}
                 minZoomLevel={18.8}
                 style={{
+                  symbolElevationReference: "ground",
+                  symbolZOffset: lift,
                   textField: ["get", "subtitle"],
                   textFont: ["Noto Sans Regular"],
                   textSize: 10,
                   textAnchor: "top",
                   textOffset: [0, 0.9],
                   textMaxWidth: 8,
-                  textColor: mapPalette.labelSecondary,
-                  textHaloColor: mapPalette.labelHalo,
+                  textColor: [
+                    "case",
+                    ["all", ["get", "onTheatre"], ["!", ["get", "accent"]]],
+                    mapPalette.labelOnTheatre,
+                    mapPalette.labelSecondary,
+                  ],
+                  textHaloColor: [
+                    "case",
+                    ["all", ["get", "onTheatre"], ["!", ["get", "accent"]]],
+                    mapPalette.theatre,
+                    mapPalette.labelHalo,
+                  ],
                   textHaloWidth: 1.2,
                 }}
               />
@@ -1535,6 +1752,8 @@ export default function HomeScreen() {
                 id="queue-status-label"
                 minZoomLevel={16}
                 style={{
+                  symbolElevationReference: "ground",
+                  symbolZOffset: lift,
                   textField: ["get", "label"],
                   textFont: ["Noto Sans Bold"],
                   textSize: 13,
@@ -1562,7 +1781,7 @@ export default function HomeScreen() {
                 id="friend-cluster-circles"
                 filter={["has", "point_count"]}
                 style={{
-                  circleColor: theme.accent,
+                  circleColor: mapPalette.accent,
                   circleRadius: [
                     "step",
                     ["get", "point_count"],
@@ -1574,6 +1793,8 @@ export default function HomeScreen() {
                   ],
                   circleStrokeColor: mapPalette.pinRing,
                   circleStrokeWidth: 2.5,
+                  circleTranslate: pushed(),
+                  circleTranslateAnchor: "viewport",
                 }}
               />
               <SymbolLayer
@@ -1585,6 +1806,8 @@ export default function HomeScreen() {
                   textSize: 14,
                   textColor: "white",
                   textAllowOverlap: true,
+                  textTranslate: pushed(),
+                  textTranslateAnchor: "viewport",
                 }}
               />
               <CircleLayer
@@ -1608,7 +1831,8 @@ export default function HomeScreen() {
                   ],
                   circleColor: mapPalette.pinShadow,
                   circleBlur: 0.6,
-                  circleTranslate: [0, 2],
+                  circleTranslate: pushed(2),
+                  circleTranslateAnchor: "viewport",
                 }}
               />
               <CircleLayer
@@ -1653,6 +1877,8 @@ export default function HomeScreen() {
                     1,
                   ],
                   circlePitchAlignment: "viewport",
+                  circleTranslate: pushed(),
+                  circleTranslateAnchor: "viewport",
                   // One size across the tilted map, as the letters and the
                   // dashed ring have, or the ring would come off its pin.
                   circlePitchScale: "viewport",
@@ -1680,6 +1906,8 @@ export default function HomeScreen() {
                     21,
                     0.292,
                   ],
+                  iconTranslate: pushed(),
+                  iconTranslateAnchor: "viewport",
                   iconAllowOverlap: true,
                   iconIgnorePlacement: true,
                 }}
@@ -1703,6 +1931,8 @@ export default function HomeScreen() {
                     15,
                   ],
                   textColor: ["get", "textColor"],
+                  textTranslate: pushed(),
+                  textTranslateAnchor: "viewport",
                   textAllowOverlap: true,
                   textIgnorePlacement: true,
                 }}
@@ -1738,12 +1968,14 @@ export default function HomeScreen() {
                     21,
                     ["*", ["get", "radius"], 27.027],
                   ],
-                  circleColor: theme.accent,
+                  circleColor: mapPalette.accent,
                   circleOpacity: 0.12,
-                  circleStrokeColor: theme.accent,
+                  circleStrokeColor: mapPalette.accent,
                   circleStrokeWidth: 1,
                   circleStrokeOpacity: 0.3,
                   circlePitchAlignment: "map",
+                  circleTranslate: pushed(),
+                  circleTranslateAnchor: "viewport",
                 }}
               />
               <CircleLayer
@@ -1752,17 +1984,20 @@ export default function HomeScreen() {
                   circleRadius: 12,
                   circleColor: mapPalette.pinShadow,
                   circleBlur: 0.6,
-                  circleTranslate: [0, 1.5],
+                  circleTranslate: pushed(1.5),
+                  circleTranslateAnchor: "viewport",
                 }}
               />
               <CircleLayer
                 id="local-user-location-dot"
                 style={{
                   circleRadius: 8,
-                  circleColor: theme.accent,
+                  circleColor: mapPalette.accent,
                   circleStrokeColor: mapPalette.pinRing,
                   circleStrokeWidth: 3,
                   circlePitchAlignment: "viewport",
+                  circleTranslate: pushed(),
+                  circleTranslateAnchor: "viewport",
                 }}
               />
             </ShapeSource>

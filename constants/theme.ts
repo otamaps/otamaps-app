@@ -180,9 +180,22 @@ export const palkkiColors: { light: PalkkiColour[]; dark: PalkkiColour[] } = {
 
 /** The indoor map's colours: floors by kind of room, walls, labels and pins. */
 export type MapColours = {
-  /** Room floors by `RoomCategory` (lib/mapRoomStyleCore), except `custom`. */
+  /** The land round the school, or `null` to leave MapTiler's own colours. */
+  basemap: { ground: string; greenery: string; path: string } | null;
+  /** Other buildings, and the parts of this one that a floor does not reach. */
+  buildings: string;
+  /**
+   * What the building is dimmed with, and how much of it. The colours below
+   * have it mixed in. One picked by hand in the editor gets it on the map.
+   */
+  night: { colour: string; share: number };
+  /**
+   * The floor of a room that is not listed under `floors`, and of a WC. The
+   * others are the tiles behind the place glyphs in the search sheet.
+   */
   classroom: string;
   open: string;
+  wcFloor: string;
   wc: string;
   lift: string;
   food: string;
@@ -201,6 +214,49 @@ export type MapColours = {
   plinth: string;
   furniture: string;
   stairs: string;
+  /**
+   * The floors as they are in the school, corridors and rooms: stone on 1,
+   * then a carpet in a colour of its own on each floor above. Pale, so that
+   * room numbers and the blue of your lesson still stand out. A floor that is
+   * not listed gets `open` and `classroom`.
+   */
+  floors: Partial<Record<number, { hall: string; room: string }>>;
+  /** The red carpet in the corridors in the west of floor 1. As pale as the floors, for the same reason. */
+  redCarpet: string;
+  /** Piazza's wood: the floor, the lowest step of its pit, and the dark gap under each step. */
+  wood: string;
+  woodDeep: string;
+  woodEdge: string;
+  /** The white columns round Piazza, and the edge of the balcony above it. */
+  column: string;
+  /** The tables round Piazza and the white chairs, and the two other colours the chairs are mixed in. */
+  table: string;
+  chairRed: string;
+  chairOrange: string;
+  /** The chairs on floor 2: the yellow of the lockers in fabric, so a little duller than their paint. */
+  chairYellow: string;
+  /** The sofas on floor 2. */
+  sofa: string;
+  /** The lockers on floor 2, and the faint lines between their doors. */
+  locker: string;
+  lockerEdge: string;
+  /** Mixed into the colour of the floor for the shadow under Piazza's staircases and tables. */
+  stairShade: string;
+  /** Otasali, a black-box theatre, and its label: the usual one is as dark as the room. */
+  theatre: string;
+  /** Its curtains and the backs of its seats, the steps under them, what is on its control desk, and its seats. */
+  theatreDark: string;
+  theatreStep: string;
+  theatreStepEdge: string;
+  theatreMixer: string;
+  theatreScreen: string;
+  seatPlum: string;
+  seatRed: string;
+  seatOrange: string;
+  labelOnTheatre: string;
+  /** The room of your lesson and the one you opened: its floor, and its outline and name. Your own dot too. */
+  lesson: string;
+  accent: string;
   /** Room numbers and names, and the halo that keeps them legible over walls. */
   label: string;
   labelSecondary: string;
@@ -234,13 +290,22 @@ export type MapColours = {
  * Pale category tints rather than one colour per room: the map should read as
  * a building first, and a tint only says what kind of room it is. Hues follow
  * the place icons in search — blue WC, orange food, purple library, green
- * staff. Dark mode keeps the same hues, lowered to sit on a dark basemap.
+ * staff.
+ *
+ * In dark mode the school is a lit building at night: the same colours,
+ * dimmed a little, on dark ground. Floors as dark as the ground were tried
+ * first. Floor 1 could not be told from the land round it, and the yellow
+ * carpet of floor 2 turned a muddy green.
  */
 export const mapColors: { light: MapColours; dark: MapColours } = {
   light: {
+    basemap: null,
+    buildings: "#FAFBFC",
+    night: { colour: "#000000", share: 0 },
     classroom: "#EEF1F5",
     open: "#FAFBFC",
     wc: "#DCE9FC",
+    wcFloor: "#DCE9FC",
     lift: "#E4E6EA",
     food: "#FCEEDA",
     library: "#EFE6F9",
@@ -252,6 +317,38 @@ export const mapColors: { light: MapColours; dark: MapColours } = {
     plinth: "#B4BCC8",
     furniture: "#DCE1E8",
     stairs: "#E0E3E9",
+    floors: {
+      1: { hall: "#E5E5E2", room: "#D9DBDE" },
+      2: { hall: "#FCF5DC", room: "#F6ECC6" },
+      3: { hall: "#EEF6E8", room: "#E0EDD6" },
+      // Nobody could say for certain; grey until someone looks.
+      4: { hall: "#EFF0F2", room: "#E3E5E9" },
+    },
+    redCarpet: "#E5A398",
+    wood: "#E8CDA6",
+    woodDeep: "#C49A66",
+    woodEdge: "#6B4A2A",
+    column: "#FFFFFF",
+    table: "#FFFFFF",
+    chairRed: "#B9473F",
+    chairOrange: "#E07F4F",
+    chairYellow: "#E6B73F",
+    sofa: "#CFCFCD",
+    locker: "#F2C03D",
+    lockerEdge: "#E3B236",
+    stairShade: "#000000",
+    theatre: "#484B51",
+    theatreDark: "#2B2D32",
+    theatreStep: "#3C3F45",
+    theatreStepEdge: "#6A6E76",
+    theatreMixer: "#A9AEB8",
+    theatreScreen: "#8DB9F0",
+    seatPlum: "#8C2B52",
+    seatRed: "#CF3A3C",
+    seatOrange: "#E8682E",
+    labelOnTheatre: "#F4F5F7",
+    lesson: "#E1EBFE",
+    accent: "#3478F5",
     label: "#3F4651",
     labelSecondary: "#737B87",
     labelHalo: "#FFFFFF",
@@ -269,23 +366,58 @@ export const mapColors: { light: MapColours; dark: MapColours } = {
     soon: "#C93400",
   },
   dark: {
-    classroom: "#2B2F35",
-    open: "#202327",
+    basemap: { ground: "#15181E", greenery: "#18221C", path: "#2B3038" },
+    buildings: "#262A32",
+    night: { colour: "#1A1E27", share: 0.25 },
+    classroom: "#B9BCC2",
+    open: "#C2C4C7",
     wc: "#22344C",
+    wcFloor: "#ACB6C7",
     lift: "#35383E",
     food: "#3D3121",
     library: "#352B4B",
     office: "#243829",
     sport: "#1F363C",
-    storage: "#2B2D31",
-    roomEdge: "#444A53",
-    wall: "#6A717C",
-    plinth: "#33373E",
-    furniture: "#3B4047",
-    stairs: "#393D44",
-    label: "#E4E7EB",
-    labelSecondary: "#A3A9B2",
-    labelHalo: "#1B1D21",
+    storage: "#B4B6BA",
+    roomEdge: "#9DA4AE",
+    wall: "#9FA6B0",
+    plinth: "#4A505C",
+    furniture: "#ACB0B8",
+    stairs: "#AFB2B9",
+    floors: {
+      1: { hall: "#B2B3B3", room: "#A9ACB0" },
+      2: { hall: "#C4BFAF", room: "#BFB99E" },
+      3: { hall: "#B9C0B8", room: "#AFB9AA" },
+      4: { hall: "#BABCBF", room: "#B1B3B9" },
+    },
+    redCarpet: "#B2827C",
+    wood: "#B5A186",
+    woodDeep: "#9A7B56",
+    woodEdge: "#573F29",
+    column: "#C6C7C9",
+    table: "#C6C7C9",
+    chairRed: "#913D39",
+    chairOrange: "#AF6745",
+    chairYellow: "#B39139",
+    sofa: "#A2A3A4",
+    locker: "#BC9838",
+    lockerEdge: "#B18D32",
+    stairShade: "#000000",
+    theatre: "#3D4047",
+    theatreDark: "#27292F",
+    theatreStep: "#34373E",
+    theatreStepEdge: "#565A62",
+    theatreMixer: "#858A94",
+    theatreScreen: "#8DB9F0",
+    seatPlum: "#702847",
+    seatRed: "#A23337",
+    seatOrange: "#B4562C",
+    labelOnTheatre: "#E4E7EB",
+    lesson: "#9DB7E8",
+    accent: "#1F57BD",
+    label: "#1E2229",
+    labelSecondary: "#4A515C",
+    labelHalo: "#BBBCC0",
     pinRing: "#FFFFFF",
     pinShadow: "rgba(0,0,0,0.5)",
     placeWc: "#0A84FF",

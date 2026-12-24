@@ -123,6 +123,7 @@ const CATEGORY_NAMES: Record<RoomCategory, string> = {
   office: "Toimisto",
   sport: "Liikunta",
   storage: "Varasto",
+  theatre: "Teatterisali",
   custom: "Tila",
 };
 

@@ -98,3 +98,35 @@ export function labelShift(
   if (!nearest) return "none";
   return nearest.north < -SAME_POINT_M ? "down" : "up";
 }
+
+/**
+ * The part of a ring that lies inside an `area` with no corner pointing
+ * inwards. A shape that comes apart stays joined along the area's edge.
+ */
+function clippedRing(ring: LngLat[], area: LngLat[]): LngLat[] {
+  const turns = signedArea(area) > 0 ? 1 : -1;
+  let points = ring;
+  area.forEach((from, i) => {
+    const to = area[(i + 1) % area.length];
+    const depth = ([x, y]: LngLat) =>
+      turns * ((to[0] - from[0]) * (y - from[1]) - (to[1] - from[1]) * (x - from[0]));
+    // A closed ring repeats its first corner, which leaves an edge of no length.
+    points = points.flatMap((point, j) => {
+      const before = points[(j + points.length - 1) % points.length];
+      const [a, b] = [depth(before), depth(point)];
+      const share = a / (a - b);
+      const edge: LngLat = [
+        before[0] + (point[0] - before[0]) * share,
+        before[1] + (point[1] - before[1]) * share,
+      ];
+      return [...(a >= 0 !== b >= 0 ? [edge] : []), ...(b >= 0 ? [point] : [])];
+    });
+  });
+  return points.length ? [...points, points[0]] : [];
+}
+
+/** The part of a polygon that lies inside `area`, or `null` when none of it does. */
+export function clippedPolygon(rings: LngLat[][], area: LngLat[]): LngLat[][] | null {
+  const [outside, ...holes] = rings.map((ring) => clippedRing(ring, area));
+  return outside?.length ? [outside, ...holes.filter((hole) => hole.length)] : null;
+}

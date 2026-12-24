@@ -1,0 +1,188 @@
+/**
+ * The outside of the school, floor by floor, so that the map can lay a floor
+ * under the corridors that nobody has drawn as rooms.
+ *
+ * Traced on 2026-12-24 from the walls and rooms in the map data: the area
+ * they close in, squared to the building. The basemap has the building too,
+ * but as one shape for every floor, joined to its neighbours: colouring that
+ * put floor 2's carpet over half the campus.
+ */
+
+import type { LngLat } from "./mapShapeCore";
+
+const OUTLINES: Partial<Record<number, LngLat[]>> = {
+  0: [
+    [24.817919, 60.184255],
+    [24.817929, 60.184225],
+    [24.818464, 60.184268],
+    [24.818557, 60.183983],
+    [24.818169, 60.183951],
+    [24.818154, 60.183995],
+    [24.817519, 60.183944],
+    [24.817451, 60.184153],
+    [24.817426, 60.184151],
+    [24.817405, 60.184213],
+  ],
+  1: [
+    [24.818200, 60.184279],
+    [24.818214, 60.184235],
+    [24.818261, 60.184239],
+    [24.818273, 60.184202],
+    [24.818598, 60.184228],
+    [24.818575, 60.184297],
+    [24.818807, 60.184316],
+    [24.818870, 60.184125],
+    [24.818955, 60.184131],
+    [24.818958, 60.184123],
+    [24.819044, 60.184130],
+    [24.819054, 60.184098],
+    [24.819175, 60.184107],
+    [24.819165, 60.184139],
+    [24.819432, 60.184161],
+    [24.819411, 60.184225],
+    [24.819675, 60.184246],
+    [24.819818, 60.183812],
+    [24.819747, 60.183806],
+    [24.819763, 60.183757],
+    [24.819435, 60.183730],
+    [24.819415, 60.183792],
+    [24.819297, 60.183782],
+    [24.819304, 60.183759],
+    [24.818991, 60.183734],
+    [24.819002, 60.183700],
+    [24.818866, 60.183689],
+    [24.818793, 60.183911],
+    [24.818579, 60.183893],
+    [24.818556, 60.183964],
+    [24.817016, 60.183839],
+    [24.816984, 60.183937],
+    [24.817094, 60.183946],
+    [24.817021, 60.184169],
+    [24.817409, 60.184201],
+    [24.817405, 60.184215],
+  ],
+  2: [
+    [24.818807, 60.184316],
+    [24.818834, 60.184233],
+    [24.818895, 60.184238],
+    [24.818913, 60.184183],
+    [24.818931, 60.184184],
+    [24.818947, 60.184134],
+    [24.819446, 60.184175],
+    [24.819429, 60.184226],
+    [24.819675, 60.184246],
+    [24.819809, 60.183839],
+    [24.819948, 60.183850],
+    [24.819987, 60.183731],
+    [24.819096, 60.183659],
+    [24.819081, 60.183705],
+    [24.818781, 60.183680],
+    [24.818578, 60.184297],
+  ],
+  3: [
+    [24.818807, 60.184316],
+    [24.818829, 60.184247],
+    [24.818908, 60.184253],
+    [24.819051, 60.183817],
+    [24.819814, 60.183879],
+    [24.819828, 60.183836],
+    [24.819950, 60.183846],
+    [24.819987, 60.183731],
+    [24.819092, 60.183658],
+    [24.819078, 60.183703],
+    [24.818785, 60.183679],
+    [24.818582, 60.184298],
+  ],
+  4: [
+    [24.818738, 60.183790],
+    [24.819811, 60.183877],
+    [24.819825, 60.183836],
+    [24.819946, 60.183846],
+    [24.819984, 60.183731],
+    [24.819092, 60.183658],
+    [24.819077, 60.183704],
+    [24.818774, 60.183680],
+  ],
+};
+
+/**
+ * The hall round the lifts and the main stairs, inside its walls. The same on
+ * every floor above the first, and floored in stone where the rest of the
+ * floor has carpet.
+ */
+const LIFT_HALL: LngLat[] = [
+  [24.818749, 60.183789],
+  [24.818784, 60.183683],
+  [24.819084, 60.183707],
+  [24.819049, 60.183814],
+];
+const LIFT_HALL_FLOORS = [2, 3, 4];
+
+/**
+ * The red carpet on floor 1, where the rest of the floor is stone. It starts
+ * in the corridor where the women's WC by Temekäytävä does, covers the corridors
+ * in the west, and comes round the large block there to the small room next to
+ * Editointi. Its edges lie under the walls.
+ */
+const RED_CARPET: LngLat[] = [
+  [24.818168, 60.183933],
+  [24.817019, 60.183839],
+  [24.817000, 60.183898],
+  [24.817439, 60.183934],
+  [24.817375, 60.184127],
+  [24.817307, 60.184121],
+  [24.817299, 60.184145],
+  [24.818207, 60.184219],
+  [24.818214, 60.184197],
+  [24.818129, 60.184190],
+  [24.818191, 60.184000],
+  [24.818147, 60.183996],
+];
+const RED_CARPET_FLOOR = 1;
+
+const closed = (corners: LngLat[]): LngLat[] => [...corners, corners[0]];
+
+/** The floor's outline as a closed ring, or `null` for a floor that has none. */
+export function floorOutline(floor: number): LngLat[] | null {
+  const corners = OUTLINES[floor];
+  return corners ? closed(corners) : null;
+}
+
+/** The stone floor round the lifts as a closed ring, or `null` where the floor beside it is stone too. */
+export function liftHall(floor: number): LngLat[] | null {
+  return LIFT_HALL_FLOORS.includes(floor) ? closed(LIFT_HALL) : null;
+}
+
+/** The red carpet as a closed ring, or `null` on a floor that has none. */
+export function redCarpet(floor: number): LngLat[] | null {
+  return floor === RED_CARPET_FLOOR ? closed(RED_CARPET) : null;
+}
+
+/** Whether a place on a floor is on its red carpet. */
+export function isOnRedCarpet(floor: number, [x, y]: LngLat): boolean {
+  const ring = redCarpet(floor);
+  if (!ring) return false;
+  // How many edges lie east of the place: an odd number means it is inside.
+  return ring.slice(1).reduce((isInside, [x2, y2], i) => {
+    const [x1, y1] = ring[i];
+    const crosses = y1 > y !== y2 > y && x < x1 + ((x2 - x1) * (y - y1)) / (y2 - y1);
+    return crosses ? !isInside : isInside;
+  }, false);
+}
+
+/** Twice the area, positive when the ring runs anticlockwise. */
+function turn(ring: LngLat[]): number {
+  return ring.reduce((sum, [x, y], i) => {
+    const [nextX, nextY] = ring[(i + 1) % ring.length];
+    return sum + x * nextY - nextX * y;
+  }, 0);
+}
+
+/**
+ * A polygon's rings, with a hole cut in it. The hole has to run the other way
+ * round, or the map fills it in.
+ */
+export function withHole(outline: LngLat[], hole?: LngLat[]): LngLat[][] {
+  if (!hole) return [outline];
+  return [outline, turn(outline) > 0 === turn(hole) > 0 ? [...hole].reverse() : hole];
+}

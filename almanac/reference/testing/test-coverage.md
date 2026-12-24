@@ -117,7 +117,9 @@ The social and Wilma helper tests cover data-shaping boundaries that are easy to
 
 `tests/canteenMenu.test.cjs` checks the pure Compass parser behind [queue status](../../architecture/map/queue-status). It verifies extraction of the `window.__INITIAL_MENU__` payload, keeps only Otaniemen school lunch packages, supplies Finnish default section titles for known school sort orders, and returns `null` when the selected day has no school menu [@canteen-menu-test] [@canteen-menu-core].
 
-`tests/todayCard.test.cjs` (`yarn test:today-card`) checks which friends count as being in the same lesson or free at the same time, what the Tänään card says at each point of a school day, that it never skips over a day still loading to name the next lesson, and the Finnish wording of names and durations.
+`tests/todayCard.test.cjs` (`yarn test:today-card`) checks which friends count as being in the same lesson or free at the same time, what the Tänään card says at each point of a school day, that it never skips over a day still loading to name the next lesson, that two or more weekdays without a lesson read as a break ("Koulu jatkuu to 7.1.") rather than as that far-off lesson, and the Finnish wording of names and durations.
+
+`tests/piazza.test.cjs` (`yarn test:piazza`) checks where Piazza, its pit, staircases, pillars, glass and furniture stand, and that nothing stands in the way of something else. `tests/floorMove.test.cjs` (`yarn test:floor-move`) checks the stages of a floor change, that nothing on floor 1 moves in any of them, how shapes are cut up for the models, and Otasali's seats and desk.
 
 Six of these tests import compiled CommonJS files from `.expo/*-test-build` directories that no package script creates for them [@package-scripts]. A clean checkout therefore needs the matching helper compiled before the individual Node test can run.
 

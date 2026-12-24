@@ -18,6 +18,7 @@ export type RoomCategory =
   | "office"
   | "sport"
   | "storage"
+  | "theatre"
   | "custom";
 
 export type WcKind = "wc" | "women" | "men";
@@ -51,6 +52,64 @@ export function customRoomColour(colour: unknown): string | null {
   return value;
 }
 
+/** Part of the way from one `#RRGGBB` colour to another: 0 is the first, 1 the second. */
+export function mixedColour(from: string, to: string, share: number): string {
+  const channels = [1, 3, 5].map((at) => {
+    const start = parseInt(from.slice(at, at + 2), 16);
+    const end = parseInt(to.slice(at, at + 2), 16);
+    return Math.round(start + (end - start) * Math.min(share, 1));
+  });
+  return `#${channels.map((channel) => channel.toString(16).padStart(2, "0")).join("")}`;
+}
+
+/** A `#RRGGBB` colour mixed with white: 0 leaves it alone, 1 is white. */
+export function lighterColour(colour: string, amount: number): string {
+  return mixedColour(colour, "#ffffff", amount);
+}
+
+/** A layer of the basemap's style, as far as it is changed here. */
+type BaseLayer = {
+  id?: string;
+  type?: string;
+  "source-layer"?: string;
+  layout?: Record<string, unknown>;
+  paint?: Record<string, unknown>;
+};
+type BaseColours = {
+  buildings: string;
+  basemap: { ground: string; greenery: string; path: string } | null;
+};
+
+const GROUND_LAYERS = ["Background", "Residential", "Bridge", "Pier"];
+const GREENERY_LAYERS = ["Forest", "Grass", "Wood", "Sand"];
+const PATH_LAYERS = ["Path", "Path minor"];
+
+/** A layer of MapTiler's style as this map wants it: no shops or bus stops, and in its own colours. */
+export function baseMapLayer<T extends BaseLayer>(layer: T, { buildings, basemap }: BaseColours): T {
+  const painted = (paint: Record<string, unknown>) => ({
+    ...layer,
+    paint: { ...layer.paint, ...paint },
+  });
+  if (layer["source-layer"] === "poi") {
+    return { ...layer, layout: { ...layer.layout, visibility: "none" } };
+  }
+  // Hallways that nobody has drawn as rooms show the basemap's own
+  // building, whose brown fill looked like a hole in the floor.
+  if (layer["source-layer"] === "building" && layer.type === "fill") {
+    return painted({ "fill-color": buildings, "fill-opacity": 1 });
+  }
+  const id = layer.id ?? "";
+  if (!basemap) return layer;
+  if (GROUND_LAYERS.includes(id)) {
+    return painted({ [layer.type === "fill" ? "fill-color" : "background-color"]: basemap.ground });
+  }
+  if (GREENERY_LAYERS.includes(id)) {
+    return painted({ "fill-color": basemap.greenery, "fill-opacity": 0.8 });
+  }
+  if (PATH_LAYERS.includes(id)) return painted({ "line-color": basemap.path });
+  return layer;
+}
+
 /** Which WC a room is, or `null` when it is not one. */
 export function wcKind(title: unknown, roomNumber?: unknown): WcKind | null {
   const text = `${normalise(title)} ${normalise(roomNumber)}`;
@@ -70,6 +129,7 @@ export function roomCategory(
 
   const text = `${normalise(title)} ${normalise(roomNumber)}`;
   if (text.includes("hissi")) return "lift";
+  if (text.includes("otasali")) return "theatre";
   if (includesAny(text, ["linjasto", "ruokala", "kahvio"])) return "food";
   if (text.includes("kirjasto")) return "library";
   if (includesAny(text, ["liikuntasali", "kuntosali", "pukkari", "pukuhuone"])) {

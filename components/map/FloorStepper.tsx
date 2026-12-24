@@ -42,10 +42,10 @@ const hapticTick = () => void Haptics.selectionAsync();
 /**
  * Which floor the map shows, on a floating glass capsule like the map
  * controls in Apple Maps: the current floor between an up and a down
- * button. Swiping up or down anywhere on the capsule moves one floor, the
- * way the number would move under your finger — the
- * map changes as soon as the swipe is recognised, with a tick, rather than
- * waiting for the finger to lift. A tap on an arrow also steps one floor.
+ * button. Swiping anywhere on the capsule moves one floor, up for a floor
+ * up and down for a floor down, as the arrows point — the map changes as
+ * soon as the swipe is recognised, with a tick, rather than waiting for the
+ * finger to lift. A tap on an arrow also steps one floor.
  */
 export function FloorStepper({
   value,
@@ -79,9 +79,9 @@ export function FloorStepper({
     .onUpdate((event) => {
       if (swiped.value) return;
       swiped.value = true;
-      // The strip follows the finger, as scrolling does: higher floors sit
-      // above the number, so dragging down brings the next one up into view.
-      const next = current.value + (event.translationY > 0 ? 1 : -1);
+      // Up is a floor up. The other way round, with higher floors above the
+      // number as in the building, read as reversed to people using it.
+      const next = current.value + (event.translationY < 0 ? 1 : -1);
       if (next < min || next > max) return;
       current.value = next;
       scheduleOnRN(onChange, next);
@@ -89,11 +89,11 @@ export function FloorStepper({
     });
 
   const stripStyle = useAnimatedStyle(() => ({
-    // The strip lists floors top-down from `max`, so floor `max` sits in
-    // the window at zero offset and each lower floor one row further up.
-    transform: [{ translateY: -(max - position.value) * ROW }],
+    // The strip lists floors from `min` down to `max`, so that it rolls up
+    // to a higher floor, the way the finger went.
+    transform: [{ translateY: -(position.value - min) * ROW }],
   }));
-  const floors = Array.from({ length: max - min + 1 }, (_, i) => max - i);
+  const floors = Array.from({ length: max - min + 1 }, (_, i) => min + i);
   const atTop = value >= max;
   const atBottom = value <= min;
 

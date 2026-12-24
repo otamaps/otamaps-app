@@ -1,7 +1,10 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
 const {
+  baseMapLayer,
   customRoomColour,
+  lighterColour,
+  mixedColour,
   roomCategory,
   roomLabel,
   roomSubtitle,
@@ -43,6 +46,49 @@ test("sorts the school's real rooms into categories", () => {
   assert.equal(roomCategory("Piazza", "Piazza ", "#F7FAFE"), "open");
   assert.equal(roomCategory("Temekäytävä", null, "#F7FAFE"), "open");
   assert.equal(roomCategory("Helmet", "Helmet", "#F84F00"), "custom");
+  assert.equal(roomCategory("Otasali", "1508", "#EFF2F7"), "theatre");
+});
+
+test("mixes a colour with white", () => {
+  assert.equal(lighterColour("#f84f00", 0), "#f84f00");
+  assert.equal(lighterColour("#f84f00", 0.25), "#fa7b40");
+  assert.equal(lighterColour("#f84f00", 1), "#ffffff");
+});
+
+test("mixes one colour into another", () => {
+  assert.equal(mixedColour("#000000", "#FFFFFF", 0.5), "#808080");
+  assert.equal(mixedColour("#102030", "#FFFFFF", 0), "#102030");
+  assert.equal(mixedColour("#102030", "#a0b0c0", 1), "#a0b0c0");
+  assert.equal(mixedColour("#102030", "#a0b0c0", 1.4), "#a0b0c0");
+});
+
+test("hides shops and recolours buildings on the basemap in both modes", () => {
+  const night = { ground: "#111111", greenery: "#112211", path: "#222222" };
+  for (const basemap of [null, night]) {
+    const colours = { buildings: "#eeeeee", basemap };
+    const shop = { id: "Shop", type: "symbol", "source-layer": "poi", layout: { "icon-size": 1 } };
+    assert.deepEqual(baseMapLayer(shop, colours).layout, { "icon-size": 1, visibility: "none" });
+    const building = { id: "Building", type: "fill", "source-layer": "building" };
+    assert.deepEqual(baseMapLayer(building, colours).paint, {
+      "fill-color": "#eeeeee",
+      "fill-opacity": 1,
+    });
+  }
+});
+
+test("recolours the land only when it is given colours for it", () => {
+  const land = { id: "Background", type: "background", paint: { "background-color": "#abcdef" } };
+  const wood = { id: "Wood", type: "fill", "source-layer": "landcover", paint: {} };
+  const path = { id: "Path", type: "line", paint: { "line-width": 2 } };
+  const water = { id: "Water", type: "fill", paint: { "fill-color": "#0000ff" } };
+  const basemap = { ground: "#111111", greenery: "#112211", path: "#222222" };
+  const night = { buildings: "#333333", basemap };
+  const day = { buildings: "#eeeeee", basemap: null };
+  for (const layer of [land, wood, path, water]) assert.equal(baseMapLayer(layer, day), layer);
+  assert.equal(baseMapLayer(land, night).paint["background-color"], "#111111");
+  assert.equal(baseMapLayer(wood, night).paint["fill-color"], "#112211");
+  assert.deepEqual(baseMapLayer(path, night).paint, { "line-width": 2, "line-color": "#222222" });
+  assert.equal(baseMapLayer(water, night), water);
 });
 
 test("treats any room the editor filled as open area as open", () => {
