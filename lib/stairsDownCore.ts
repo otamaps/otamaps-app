@@ -5,15 +5,16 @@
  * white one towards the hallway, with two wooden handrails on each side, a wall
  * that ends over the foot of it, and red lockers along the hallway. Farrukh
  * added that the lockers go on to the women's WC and past it, with a single door
- * between the groups that is left out. How deep they are, and where they end in
+ * between the groups that is left out, and that the staircase has a flat landing
+ * halfway. How long that is, how deep the lockers are, and where they end in
  * the west, are guesses.
  */
 
 import { barFaces, halfOf } from "./barCore";
 import type { Vec3 } from "./glbCore";
 import { type LngLat, ringCentre } from "./mapShapeCore";
-import { STOREY_M, toMetres } from "./piazzaCore";
-import { dimmed, WALL_BACK_M, type WellFace, wellWall } from "./wellCore";
+import { toMetres } from "./piazzaCore";
+import { BASEMENT_M, dimmed, WALL_BACK_M, type WellFace, wellWall } from "./wellCore";
 
 type MapRoom = { title?: unknown; floor?: number | null; geometry?: unknown };
 type MapFeature = { id?: unknown; type?: unknown; floor?: number | null; geometry?: unknown };
@@ -34,11 +35,18 @@ export type StairsDownFace = WellFace<
 export type StairsDown = {
   /** The staircase in the database, which is drawn as this instead. */
   featureId: unknown;
+  /** Its middle, where floor 0 has it in the database too. */
+  centre: LngLat;
   /** Where floor 1 is open. */
   hole: LngLat[];
   shapes: StairsDownShape[];
   /** What is under floor 1, for a model that the floor is drawn over. */
   facesFrom: (anchor: LngLat) => StairsDownFace[];
+  /**
+   * The staircase as it stands on floor 0, whose floor is at height 0: in the same
+   * place, but in full light and between walls of its own, as no wall of floor 1 is round it.
+   */
+  risingFrom: (anchor: LngLat) => StairsDownFace[];
   /** The part of the handrails over floor 1, for one that is drawn over the floor. */
   railsFrom: (anchor: LngLat) => StairsDownFace[];
 };
@@ -52,12 +60,20 @@ export const STAIRS_DARKNESS = 0.42;
 
 const STEPS = 12;
 const STEP_M = 0.5;
-const RISE_M = STOREY_M / STEPS;
+const RISE_M = BASEMENT_M / STEPS;
+/** The sixth step is the landing. The staircase ends before the wall beside it on floor 0 does. */
+const LANDING_STEP = 6;
+const LANDING_M = 2.5;
+/** Where a step starts, from the first one, 0. The one after the last is where the floor does. */
+const edgeOf = (step: number) =>
+  step * STEP_M + (step >= LANDING_STEP ? LANDING_M - STEP_M : 0);
+/** Where you are down on floor 0. */
+const FOOT_M = edgeOf(STEPS - 1);
 /** The dark strip along the front edge of each step. */
 const NOSING_M = 0.07;
 const NOSING_UP_M = 0.005;
 /** The wall over the foot ends as high as the ceiling down there, and you walk out under it. */
-const END_WALL_M = 0.5;
+const END_WALL_M = 1.4;
 const PAST_END_M = 1.4;
 
 const PARAPET_M = 0.15;
@@ -72,6 +88,10 @@ const RAIL_M = 0.08;
 const RAIL_THICKNESS_M = 0.1;
 /** Studio's wall starts here, a little after the first step. */
 const RAIL_FROM_M = 0.33;
+
+/** How thick the walls beside it on floor 0 are, and how high over the steps: a little more than the rails. */
+const SIDE_WALL_M = 0.15;
+const SIDE_WALL_UP_M = 0.95;
 
 /** From the staircase over the hallway to the wall of the building. */
 const HALLWAY_M = 1.87;
@@ -142,12 +162,23 @@ export function stairsDown(
     const area = rectangle(place, 0, PARAPET_M, length, width);
     return {
       featureId: id,
+      centre,
       hole: area,
       shapes: shapesOf(place, length, width),
       facesFrom: (anchor) => [
         ...facesOf(place, length, width, anchor),
         ...railFaces(place, width, anchor, -1),
       ],
+      risingFrom: (anchor) =>
+        [
+          ...stepFaces(place, width, anchor),
+          ...sideFaces(place, width, anchor),
+          ...railFaces(place, width, anchor, -1),
+        ].map((face) => ({
+          ...face,
+          corners: face.corners.map(([x, y, up]): Vec3 => [x, y, up + BASEMENT_M]),
+          dark: face.dark.map(() => 0),
+        })),
       railsFrom: (anchor) => railFaces(place, width, anchor, 1),
     };
   }
@@ -188,13 +219,18 @@ function shapesOf(place: Place, length: number, width: number): StairsDownShape[
   return [shape("parapet", parapet, 0, PARAPET_TOP_M), ...lockers];
 }
 
-/** The handrails over floor 1 (1) or under it (-1). */
+/** The handrails over floor 1 (1) or under it (-1), which are level along the landing. */
 function railFaces(place: Place, width: number, anchor: LngLat, side: 1 | -1): StairsDownFace[] {
   const middles = [PARAPET_M + RAIL_M / 2, width - RAIL_M / 2];
   return RAILS_UP_M.flatMap((over) =>
     middles.flatMap((across) => {
-      const path = [RAIL_FROM_M, (STEPS - 1) * STEP_M].map(
-        (along): Vec3 => [...toMetres(anchor, place(along, across)), over - (along / STEP_M) * RISE_M],
+      const path = [
+        [RAIL_FROM_M, RAIL_FROM_M / STEP_M],
+        [LANDING_STEP * STEP_M, LANDING_STEP],
+        [edgeOf(LANDING_STEP), LANDING_STEP],
+        [FOOT_M, STEPS - 1],
+      ].map(
+        ([along, steps]): Vec3 => [...toMetres(anchor, place(along, across)), over - steps * RISE_M],
       );
       return barFaces(path, RAIL_M, RAIL_THICKNESS_M)
         .flatMap((face) => halfOf(face, side))
@@ -210,10 +246,15 @@ function railFaces(place: Place, width: number, anchor: LngLat, side: 1 | -1): S
 
 /** Of what is `up` metres over floor 1. */
 function darknessAt(up: number): number {
-  return dimmed(STAIRS_DARKNESS, Math.min(Math.max(-up / STOREY_M, 0), 1));
+  return dimmed(STAIRS_DARKNESS, Math.min(Math.max(-up / BASEMENT_M, 0), 1));
 }
 
-function facesOf(place: Place, length: number, width: number, anchor: LngLat): StairsDownFace[] {
+/** From one side of the steps to the other. */
+const sidesOf = (width: number) => [PARAPET_M - WALL_BACK_M, width + WALL_BACK_M];
+
+/** Surfaces that get darker further down, from places along the stairs. */
+function drawing(place: Place, width: number, anchor: LngLat) {
+  const [low, high] = sidesOf(width);
   const flat = (along: number, across: number) => toMetres(anchor, place(along, across));
   const at = (along: number, across: number, up: number): Vec3 => [...flat(along, across), up];
   const face = (kind: StairsDownFace["kind"], corners: Vec3[], facing: Vec3): StairsDownFace => ({
@@ -222,17 +263,27 @@ function facesOf(place: Place, length: number, width: number, anchor: LngLat): S
     dark: corners.map(([, , up]) => darknessAt(up)),
     facing,
   });
-  const [low, high] = [PARAPET_M - WALL_BACK_M, width + WALL_BACK_M];
-  const start = -WALL_BACK_M;
-  const UP: Vec3 = [0, 0, 1];
-  const [from, to] = [flat(0, 0), flat(length, 0)];
-  const down: Vec3 = [(to[0] - from[0]) / length, (to[1] - from[1]) / length, 0];
   const level = (kind: StairsDownFace["kind"], x0: number, x1: number, up: number) =>
-    face(kind, [at(x0, low, up), at(x1, low, up), at(x1, high, up), at(x0, high, up)], UP);
+    face(kind, [at(x0, low, up), at(x1, low, up), at(x1, high, up), at(x0, high, up)], [0, 0, 1]);
+  const [[x0, y0], [x1, y1], [x2, y2]] = [flat(0, 0), flat(1, 0), flat(0, 1)];
+  return {
+    flat,
+    at,
+    face,
+    level,
+    /** The way down, and from the hallway towards Studio, as steps of one metre. */
+    down: [x1 - x0, y1 - y0, 0] as Vec3,
+    towardsStudio: [x2 - x0, y2 - y0, 0] as Vec3,
+  };
+}
 
-  const steps = Array.from({ length: STEPS }, (_, i) => {
-    const [edge, up] = [i * STEP_M, -i * RISE_M];
-    const next = up - RISE_M;
+function stepFaces(place: Place, width: number, anchor: LngLat): StairsDownFace[] {
+  const { at, face, level, down } = drawing(place, width, anchor);
+  const [low, high] = sidesOf(width);
+  return Array.from({ length: STEPS }, (_, i) => {
+    // The first one stands back under the edge of the floor.
+    const edge = i === 0 ? -WALL_BACK_M : edgeOf(i);
+    const [up, next] = [-i * RISE_M, -(i + 1) * RISE_M];
     const riser = face(
       "stairRiser",
       [at(edge, low, next), at(edge, high, next), at(edge, high, up), at(edge, low, up)],
@@ -240,29 +291,87 @@ function facesOf(place: Place, length: number, width: number, anchor: LngLat): S
     );
     // The last one goes down to floor 0 itself.
     if (i === STEPS - 1) return [riser];
+    const end = edgeOf(i + 1);
     return [
-      i === 0 ? { ...riser, corners: riser.corners.map(([x, y, z]): Vec3 => [x + down[0] * start, y + down[1] * start, z]) } : riser,
-      level("stairTread", i === 0 ? start : edge, edge + STEP_M, next),
-      level("stairNosing", edge + STEP_M - NOSING_M, edge + STEP_M, next + NOSING_UP_M),
+      riser,
+      level("stairTread", edge, end, next),
+      level("stairNosing", end - NOSING_M, end, next + NOSING_UP_M),
     ];
   }).flat();
+}
 
+/**
+ * The walls the staircase stands between on floor 0: one along each side, that
+ * goes down with the steps and carries the handrails, and one across the upper
+ * end. In the school they go all the way up, but then you would not see the steps.
+ */
+function sideFaces(place: Place, width: number, anchor: LngLat): StairsDownFace[] {
+  const { at, face, down, towardsStudio } = drawing(place, width, anchor);
+  const [low, high] = sidesOf(width);
+  const away = ([x, y]: Vec3): Vec3 => [-x, -y, 0];
+  const start = -WALL_BACK_M;
+  const outer = start - SIDE_WALL_M;
+  // No higher than floor 1, where its own walls go on.
+  const levelAt = SIDE_WALL_UP_M / (RISE_M / STEP_M);
+  const top: [along: number, up: number][] = [
+    [outer, 0],
+    [levelAt, 0],
+    [LANDING_STEP * STEP_M, SIDE_WALL_UP_M - LANDING_STEP * RISE_M],
+    [edgeOf(LANDING_STEP), SIDE_WALL_UP_M - LANDING_STEP * RISE_M],
+    [FOOT_M, SIDE_WALL_UP_M - (STEPS - 1) * RISE_M],
+  ];
+  const across = (along: number, y0: number, y1: number, up: number, facing: Vec3) =>
+    face(
+      "wall",
+      [at(along, y0, -BASEMENT_M), at(along, y1, -BASEMENT_M), at(along, y1, up), at(along, y0, up)],
+      facing,
+    );
+  const walls = [
+    [low - SIDE_WALL_M, low],
+    [high, high + SIDE_WALL_M],
+  ].flatMap(([y0, y1]) => [
+    ...top.slice(1).flatMap(([x1, up1], i) => {
+      const [x0, up0] = top[i];
+      const panel = (across: number, facing: Vec3) =>
+        face(
+          "wall",
+          [at(x0, across, -BASEMENT_M), at(x1, across, -BASEMENT_M), at(x1, across, up1), at(x0, across, up0)],
+          facing,
+        );
+      return [
+        panel(y0, away(towardsStudio)),
+        panel(y1, towardsStudio),
+        face("wall", [at(x0, y0, up0), at(x1, y0, up1), at(x1, y1, up1), at(x0, y1, up0)], [0, 0, 1]),
+      ];
+    }),
+    across(FOOT_M, y0, y1, top[top.length - 1][1], down),
+  ]);
+  return [
+    ...walls,
+    across(outer, low - SIDE_WALL_M, high + SIDE_WALL_M, 0, away(down)),
+    face("wall", [at(outer, low, 0), at(start, low, 0), at(start, high, 0), at(outer, high, 0)], [0, 0, 1]),
+  ];
+}
+
+function facesOf(place: Place, length: number, width: number, anchor: LngLat): StairsDownFace[] {
+  const { flat, level } = drawing(place, width, anchor);
+  const [low, high] = sidesOf(width);
+  const start = -WALL_BACK_M;
   const middle = flat(length / 2, width / 2);
   const past = length + PAST_END_M;
   const walls = [
-    ...wellWall(flat(start, low), flat(past, low), middle, STOREY_M, STAIRS_DARKNESS),
-    ...wellWall(flat(start, high), flat(past, high), middle, STOREY_M, STAIRS_DARKNESS),
-    ...wellWall(flat(past, low), flat(past, high), middle, STOREY_M, STAIRS_DARKNESS),
+    ...wellWall(flat(start, low), flat(past, low), middle, BASEMENT_M, STAIRS_DARKNESS),
+    ...wellWall(flat(start, high), flat(past, high), middle, BASEMENT_M, STAIRS_DARKNESS),
+    ...wellWall(flat(past, low), flat(past, high), middle, BASEMENT_M, STAIRS_DARKNESS),
     ...wellWall(
       flat(length + WALL_BACK_M, low),
       flat(length + WALL_BACK_M, high),
       middle,
-      STOREY_M,
+      BASEMENT_M,
       STAIRS_DARKNESS,
       END_WALL_M,
     ),
   ];
 
-  const foot = (STEPS - 1) * STEP_M;
-  return [...walls, level("stairBottom", foot, past, -STOREY_M), ...steps];
+  return [...walls, level("stairBottom", FOOT_M, past, -BASEMENT_M), ...stepFaces(place, width, anchor)];
 }

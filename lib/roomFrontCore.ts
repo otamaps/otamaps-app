@@ -2,6 +2,7 @@ import { accessibleWcOpenings } from "./addedRoomsCore";
 import { entranceWindows, missingWall } from "./entranceCore";
 import { drawnCrossWall } from "./greenHallwayCore";
 import { libraryOpenings } from "./libraryCore";
+import { fewerCorners } from "./lightMapCore";
 import type { LngLat } from "./mapShapeCore";
 import { studioWalls } from "./studioCore";
 import { theatreWalls, type TheatreWall } from "./theatreCore";
@@ -147,12 +148,13 @@ function outOf({ place }: Line, [lng, lat]: LngLat): number {
  * the sports hall's `opening` and the accessible WCs taken out of the blocks they
  * are in, the glass by the main entrance out of the outer wall, and the library's
  * door and glass out of the wall towards the hallway. One wall is not there at all,
- * and one on floor 3 is drawn again in another size.
+ * and one on floor 3 is drawn again in another size. The lighter map's have fewer corners.
  */
 export function drawnWalls(
   floor: number | null,
   rooms: MapRoom[],
   opening?: Cutter,
+  isLight = false,
 ): (rings: LngLat[][]) => TheatreWall[] {
   const inTheatre = theatreWalls(floor, rooms);
   const inStudio = studioWalls(floor, rooms);
@@ -174,7 +176,11 @@ export function drawnWalls(
     ...drawnCrossWall(floor),
     ...libraryOpenings(floor, rooms),
   ].filter((area) => !!area);
-  return (rings) => openings.reduce(without, [rings]).flatMap(withoutFronts);
+  const parts = (rings: LngLat[][]) => openings.reduce(without, [rings]).flatMap(withoutFronts);
+  // After the cuts, which are made to fit the walls as they are.
+  return isLight
+    ? (rings) => parts(rings).map((wall) => ({ ...wall, rings: wall.rings.map(fewerCorners) }))
+    : parts;
 }
 
 /** What stands in those fronts instead of the wall. */

@@ -4,6 +4,7 @@
  * change floor (`floorModelCore`), and the two have to look the same.
  */
 
+import { type BikeStoreKind, isBikeStore } from "./bikeStoreCore";
 import type { FloorFurnitureKind } from "./floorFurnitureCore";
 import { isOnOrangeCarpet, liftHall, floorOutline, orangeCarpet, withHoles } from "./floorOutlineCore";
 import { stairwell } from "./liftHallCore";
@@ -37,6 +38,7 @@ export type FloorPalette = {
   wcFloor: string;
   floors: Partial<Record<number, { hall: string; room: string }>>;
   orangeCarpet: string;
+  concrete: string;
   orangeCarpetRoom: string;
   sportsFloor: string;
   courtBasketball: string;
@@ -62,6 +64,7 @@ export type FloorPalette = {
   chairRed: string;
   chairOrange: string;
   chairYellow: string;
+  chairGrey: string;
   sofa: string;
   locker: string;
   lockerEdge: string;
@@ -146,6 +149,7 @@ export function colourOfRoom(
   if (isBlackRoom(room.title, room.room_number)) return palette.theatre;
   if (isStudio(room.title)) return palette.studioFloor;
   if (floor === 1 && isHelmet(room.title)) return palette.helmetFloor;
+  if (isBikeStore(room.title)) return palette.concrete;
   if (isSportsHall(room.title)) return palette.sportsFloor;
   if (CARPETED_ROOMS.includes(String(room.room_number ?? "").trim())) return palette.orangeCarpetRoom;
   const category = roomCategory(
@@ -222,6 +226,7 @@ export function piazzaColours(palette: FloorPalette, floor: number): Record<Piaz
     chairRed: palette.chairRed,
     chairOrange: palette.chairOrange,
     chairYellow: palette.chairYellow,
+    chairGrey: palette.chairGrey,
     sofa: palette.sofa,
     locker: palette.locker,
     lockerEdge: palette.lockerEdge,
@@ -342,6 +347,24 @@ export function libraryColours(palette: FloorPalette): Record<LibraryKind, strin
     redLockerEdge: palette.redLockerEdge,
     libraryPlatform: palette.theatreStep,
     librarySofa: palette.greySofa,
+  };
+}
+
+/** The bars round the bike storage, its gates, the pillar at their corner, the bike stands and the bikes. */
+export function bikeStoreColours(palette: FloorPalette): Record<BikeStoreKind, string> {
+  // Not the white of the pillars upstairs, whose top could not be told from this floor.
+  const black = palette.theatreDark;
+  return {
+    bar: black,
+    gate: black,
+    gatePost: black,
+    barPillar: palette.wall,
+    bikeStand: palette.chairRed,
+    bikeTyre: black,
+    bikeBlack: black,
+    bikeBlue: palette.sportsFloor,
+    bikeGrey: palette.greySofa,
+    bikeOrange: palette.chairOrange,
   };
 }
 

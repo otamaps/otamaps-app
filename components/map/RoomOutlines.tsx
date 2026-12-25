@@ -3,6 +3,7 @@ import { type ComponentProps, useMemo, useState } from "react";
 
 import { ShapeSource } from "@/components/map/MapSource";
 import { useTheme } from "@/components/ui";
+import { useMapAnimated } from "@/lib/mapSettings";
 import {
   NO_OUTLINES,
   type OutlinedRoom,
@@ -56,6 +57,8 @@ function RoomOutline({
   height: LineStyle["lineZOffset"];
 }) {
   const { map: palette } = useTheme();
+  const isAnimated = useMapAnimated();
+  const fadeMs = isLit ? FADE_IN_MS : FADE_OUT_MS;
   const shape = useMemo(
     (): GeoJSON.FeatureCollection => ({
       type: "FeatureCollection",
@@ -74,7 +77,7 @@ function RoomOutline({
           lineJoin: "round",
           lineWidth: 3,
           lineOpacity: isLit ? 1 : 0,
-          lineOpacityTransition: { duration: isLit ? FADE_IN_MS : FADE_OUT_MS, delay: 0 },
+          lineOpacityTransition: { duration: isAnimated ? fadeMs : 0, delay: 0 },
           lineElevationReference: "ground",
           lineZOffset: height,
         }}

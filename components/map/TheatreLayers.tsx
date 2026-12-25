@@ -26,6 +26,8 @@ import type { TheatreShape } from "@/lib/theatreCore";
 /** The seats and the desk show only up close, as Piazza's do; the steps under them, the curtains and the staircase from further away. */
 const SEATS_FROM_ZOOM = 17;
 const FINEST_TILES_ZOOM = 20;
+/** At the same height, the two would flicker. */
+const OVER_THE_MODEL_M = 0.02;
 const LARGE_KINDS = [
   "riser",
   "riserEdge",
@@ -70,7 +72,7 @@ const IS_GLASS = ["==", ["get", "kind"], "pane"] as any;
  * Otasali's seats, desk, curtains and doors, the curtains and glass of the
  * rooms near it, Yrityskylä's staircase and walls, what stands round the
  * staircase by the studio, Studio's green screen, and what is in Temenurkka, the
- * library and inside the main entrance, while floor 1 is on the ground.
+ * library and inside the main entrance, while the flat layers draw floor 1.
  */
 export function TheatreLayers({
   shapes,
@@ -153,8 +155,8 @@ export function TheatreLayers({
 }
 
 /**
- * Yrityskylä's floor at the top of its staircase, in `colour`, while floor 1 is
- * on the ground. It is tapped by itself, as it is seen further up the screen
+ * Yrityskylä's floor at the top of its staircase, in `colour`, while you are on
+ * floor 1. It lies on that of the model, and is tapped by itself, as it is seen further up the screen
  * than the room's outline on the ground.
  */
 export function UpperFloorLayer({
@@ -196,7 +198,7 @@ export function UpperFloorLayer({
         style={{
           fillExtrusionColor: colour,
           fillExtrusionBase: grown("base"),
-          fillExtrusionHeight: grown("height"),
+          fillExtrusionHeight: grown("height", OVER_THE_MODEL_M),
           fillExtrusionVerticalGradient: false,
         }}
       />

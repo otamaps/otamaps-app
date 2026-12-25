@@ -3,23 +3,32 @@ const { Buffer } = require("node:buffer");
 const test = require("node:test");
 
 const {
+  between,
+  BLEND_MS,
+  blended,
   flatFloor,
   hallLook,
   liftHeight,
   modelLook,
+  RISE_MS,
+  riseAfter,
+  stageMs,
   moveTo,
   nextStage,
-  pushedUp,
+  riseStart,
+  NAMES_AFTER_MS,
   resting,
   shownFloor,
+  wellLook,
 } = require("../.expo/floor-move-test-build/floorMoveCore.js");
 const {
   convexPieces,
   floorModel,
   lit,
+  wellsModel,
   widened,
 } = require("../.expo/floor-move-test-build/floorModelCore.js");
-const { STOREY_M, toMetres } = require("../.expo/floor-move-test-build/piazzaCore.js");
+const { piazzaModels, STOREY_M, toMetres } = require("../.expo/floor-move-test-build/piazzaCore.js");
 const {
   LEAST_DRAWN_M2,
   theatreShapes,
@@ -37,7 +46,9 @@ const {
   courtShapes,
   LINE_BLUR_M,
   sportsHall,
+  withHallInPlace,
 } = require("../.expo/floor-move-test-build/sportsHallCore.js");
+const { BASEMENT_M } = require("../.expo/floor-move-test-build/wellCore.js");
 const { stairsDown } = require("../.expo/floor-move-test-build/stairsDownCore.js");
 const { spiralStairs } = require("../.expo/floor-move-test-build/spiralStairsCore.js");
 const { barFaces, halfOf, postFaces } = require("../.expo/floor-move-test-build/barCore.js");
@@ -45,6 +56,9 @@ const { studioShapes, studioWalls } = require("../.expo/floor-move-test-build/st
 const { libraryShapes } = require("../.expo/floor-move-test-build/libraryCore.js");
 const { entrance } = require("../.expo/floor-move-test-build/entranceCore.js");
 const { cornerShapes } = require("../.expo/floor-move-test-build/temenurkkaCore.js");
+const { floorOutline } = require("../.expo/floor-move-test-build/floorOutlineCore.js");
+const { ringCentre } = require("../.expo/floor-move-test-build/mapShapeCore.js");
+const { bikeStands, bikeStoreBars, withAddedWalls } = require("../.expo/floor-move-test-build/bikeStoreCore.js");
 const { withAddedRooms } = require("../.expo/floor-move-test-build/addedRoomsCore.js");
 const { without } = require("../.expo/floor-move-test-build/wallCutCore.js");
 const { glbFromFaces } = require("../.expo/floor-move-test-build/glbCore.js");
@@ -69,11 +83,18 @@ function played(from, to, hasModel = all) {
 }
 const names = (stages) => stages.map(({ stage }) => stage);
 
-test("floor 1 lies on the ground and every other floor is a model above it", () => {
-  assert.equal(resting(1, true).flat, true);
-  assert.equal(resting(2, true).flat, false);
-  assert.equal(modelLook(resting(1, true), 1).opacity, 0);
-  assert.deepEqual([modelLook(resting(2, true), 2).up, modelLook(resting(2, true), 2).opacity], [STOREY_M, 1]);
+test("the floor you are on lies on the ground, and is a model once it has one", () => {
+  for (const floor of [0, 1, 2, 3, 4]) {
+    assert.deepEqual([resting(floor, true).flat, resting(floor, false).flat], [false, true]);
+    assert.deepEqual([flatFloor(resting(floor, true)), flatFloor(resting(floor, false))], [null, floor]);
+    assert.equal(modelLook(resting(floor, false), floor).opacity, 0);
+  }
+  assert.deepEqual([modelLook(resting(2, true), 2).up, modelLook(resting(2, true), 2).opacity], [0, 1]);
+  assert.deepEqual([modelLook(resting(0, true), 0).up, modelLook(resting(0, true), 0).opacity], [0, 1]);
+  // Those below lie as deep as they are in the school.
+  assert.deepEqual([between(0, 1), between(1, 2), between(2, 2)], [BASEMENT_M, STOREY_M, 0]);
+  near(between(0, 4), BASEMENT_M + 3 * STOREY_M, 1e-9);
+  near(modelLook(resting(4, true), 1).up, -3 * STOREY_M, 1e-9);
   // Until it has a model, floor 2 has to make do with the ground.
   assert.equal(flatFloor(resting(2, false)), 2);
   assert.equal(modelLook(resting(2, false), 2).opacity, 0);
@@ -81,55 +102,142 @@ test("floor 1 lies on the ground and every other floor is a model above it", () 
 
 test("going up, the next floor comes down from above, and going down it lifts away", () => {
   const up = played(1, 2);
-  assert.deepEqual(names(up), ["cover", "move", "still"]);
-  assert.deepEqual(up.map((move) => modelLook(move, 2).up), [STOREY_M + 40, STOREY_M, STOREY_M]);
-  assert.deepEqual(up.map((move) => modelLook(move, 2).opacity), [0, 1, 1]);
+  assert.deepEqual(names(up), ["move", "still"]);
+  assert.deepEqual(up.map((move) => modelLook(move, 2).up), [STOREY_M + 40, 0]);
+  assert.deepEqual(up.map((move) => modelLook(move, 2).opacity), [0, 1]);
 
   const down = played(2, 1);
-  assert.deepEqual(names(down), ["cover", "move", "land", "still"]);
-  assert.deepEqual(down.map((move) => modelLook(move, 2).up).slice(0, 2), [STOREY_M, STOREY_M + 40]);
-  assert.deepEqual(down.map((move) => modelLook(move, 2).opacity), [1, 0, 0, 0]);
+  assert.deepEqual(names(down), ["move", "still"]);
+  assert.deepEqual(down.map((move) => modelLook(move, 2).opacity), [1, 0]);
+  assert.equal(modelLook(down.at(-1), 1).opacity, 1);
 });
 
-test("nothing of floor 1 moves, on the way up or down", () => {
-  for (const stages of [played(1, 2), played(2, 1), played(1, 3), played(4, 1)]) {
-    for (const move of stages) {
-      assert.equal(modelLook(move, 1).up, 0);
-      assert.equal(hallLook(move).up, 0);
+const PAIRS = [[1, 0], [2, 1], [3, 2], [4, 3], [3, 1], [2, 0], [4, 0]];
+
+test("the upper floor takes the lower one along to the ground, in one movement, between any two", () => {
+  for (const [high, low] of PAIRS) {
+    const [down, up] = [played(high, low), played(low, high)];
+    const gap = between(low, high);
+    // It starts and ends where the floors are at rest, both ways.
+    for (const [stages, start, from] of [[down, 0, high], [up, 1, low]]) {
+      const [rise, after] = stages;
+      const before = resting(from, true, 40);
+      assert.equal(riseStart(rise), start);
+      assert.deepEqual([riseAfter(rise, start, 0), riseAfter(rise, start, 9999)], [start, 1 - start]);
+      assert.ok(stageMs(rise) > RISE_MS && stageMs(rise) < 400);
+      // You see it go in the first tenth of a second.
+      const soon = riseAfter(rise, start, 100);
+      assert.ok(Math.abs(modelLook(rise, high, soon).up - modelLook(rise, high, start).up) > 4);
+      for (const [move, at] of [[before, start], [after, 1 - start]]) {
+        for (const floor of [low, high]) near(modelLook(rise, floor, at).up, modelLook(move, floor).up, 1e-9);
+        near(wellLook(rise, at).up, wellLook(move).up, high - low > 1 ? Infinity : 1e-9);
+        near(hallLook(rise, at).up, hallLook(move).up, high - low > 1 ? Infinity : 1e-9);
+      }
+    }
+    for (const height of [2.5, 9, 36, 140]) {
+      for (const rise of [down[0], up[0]].map((move) => ({ ...move, height }))) {
+        const frames = Array.from({ length: 101 }, (_, i) => i / 100).map((at) => ({
+          over: modelLook(rise, high, at),
+          under: modelLook(rise, low, at),
+        }));
+        const steps = (part) => frames.slice(1).map((frame, i) => frame[part].up - frames[i][part].up);
+        // The upper one never slows down, let alone stops, and the lower one goes with it and only then settles.
+        const over = steps("over");
+        over.forEach((step, i) => assert.ok(step > 0 && (i === 0 || step >= over[i - 1] - 1e-9)));
+        steps("under").forEach((step, i) => {
+          assert.ok(step > -1e-9 && step <= over[i] + 1e-9);
+          if (frames[i + 1].over.up < gap - 1.3) near(step, over[i], 1e-9);
+        });
+        near(frames[0].over.up - frames[0].under.up, gap, 1e-9);
+        near(frames.at(-1).under.up, 0, 0.1);
+        // Nothing shows the ground through both: one of the two is always there.
+        for (const { over: above, under: below } of frames) assert.ok(above.opacity === 1 || below.opacity === 1);
+        assert.ok(frames[0].over.opacity === 1 && frames.at(-1).over.opacity === 0);
+      }
+    }
+    // The lower one stays until the other has landed, and then fades.
+    assert.equal(modelLook(up[0], low, 0).opacity, 1);
+    assert.ok(modelLook(up.at(-1), low).opacity === 0 && modelLook(up.at(-1), low).opacityMs > 200);
+    // Nothing that you cannot see is drawn anew.
+    for (const floor of [0, 1, 2, 3, 4].filter((other) => other !== high && other !== low)) {
+      assert.deepEqual(modelLook(down[0], floor, 0.2), modelLook(down[0], floor, 0.7));
+      assert.equal(modelLook(down[0], floor, 0.2).opacity, 0);
     }
   }
 });
 
-test("the hall is there all the way between floors 1 and 2, and only with floor 2 otherwise", () => {
+test("what you see of a floor from the one above moves with that floor, and is there with the other", () => {
+  for (const at of [0, 0.1, 0.4, 0.8, 1]) {
+    for (const move of [played(1, 0)[0], played(0, 1)[0]]) {
+      near(wellLook(move, at).up - modelLook(move, 0, at).up, wellLook(resting(1, true)).up + BASEMENT_M, 1e-9);
+      assert.equal(wellLook(move, at).opacity, modelLook(move, 1, at).opacity, "the dark goes with floor 1");
+    }
+    for (const move of [played(1, 2)[0], played(2, 1)[0]]) {
+      near(hallLook(move, at).up, modelLook(move, 1, at).up, 1e-9);
+      assert.equal(hallLook(move, at).opacity, 1);
+      // Floor 0 is under floor 1 all the way.
+      near(wellLook(move, at).up - modelLook(move, 1, at).up, wellLook(resting(1, true)).up, 1e-9);
+    }
+    // On the way to any other floor it comes and goes with floor 2.
+    for (const move of [played(2, 3)[0], played(3, 2)[0], played(2, 0)[0]]) {
+      near(modelLook(move, 2, at).up - hallLook(move, at).up, STOREY_M, 1e-9);
+      assert.equal(hallLook(move, at).opacity, modelLook(move, 2, at).opacity);
+    }
+    for (const move of [played(3, 4)[0], played(1, 3)[0]]) assert.equal(hallLook(move, at).opacity, 0);
+  }
+  assert.deepEqual([wellLook(resting(1, true)).opacity, wellLook(resting(1, false)).opacity], [1, 0], "the flat floor has its own");
   const opacity = (stages) => stages.map((move) => hallLook(move).opacity);
-  assert.deepEqual(opacity(played(1, 2)), [1, 1, 1]);
-  // The flat layers have taken over by the end.
-  assert.deepEqual(opacity(played(2, 1)), [1, 1, 1, 0]);
-  assert.deepEqual(opacity(played(2, 3)), [1, 0, 0]);
-  assert.deepEqual(opacity(played(3, 2)), [0, 1, 1]);
-  assert.deepEqual(opacity(played(3, 4)), [0, 0, 0]);
+  assert.deepEqual(opacity(played(1, 2)), [1, 1]);
+  // The whole of floor 1 is there by the end.
+  assert.deepEqual(opacity(played(2, 1)), [1, 0]);
+  assert.deepEqual(opacity(played(2, 3)), [1, 0]);
+  assert.deepEqual(opacity(played(3, 2)), [0, 1]);
   assert.equal(hallLook(resting(2, false)).opacity, 0, "the flat floor has its own");
 });
 
-test("names and pins wait until the floor is in its place", () => {
-  assert.deepEqual(played(1, 2).map(shownFloor), [null, null, 2]);
-  assert.deepEqual(played(3, 1).map(shownFloor), [null, null, 1, 1]);
+test("with animations off the floor changes at once", () => {
+  for (const [from, to] of [[1, 2], [2, 1], [2, 3], [1, 0], [0, 1]]) {
+    const move = moveTo(resting(from, true), to, 40, all, false);
+    assert.deepEqual([move.stage, move.to, shownFloor(move), flatFloor(move)], ["still", to, to, null]);
+    assert.equal(modelLook(move, to).opacity, 1);
+    assert.equal(wellLook(move).opacity, to === 1 ? 1 : 0);
+  }
 });
 
-test("the flat layers go once the model covers them, and are back before it leaves", () => {
-  assert.deepEqual(played(1, 2).map(flatFloor), [1, null, null]);
-  assert.deepEqual(played(2, 1).map(flatFloor), [null, null, 1, 1]);
+test("names and pins wait until the floor is nearly in its place", () => {
+  assert.deepEqual(played(1, 2).map((move) => shownFloor(move)), [null, 2]);
+  assert.deepEqual(played(3, 1).map((move) => shownFloor(move)), [null, 1]);
+  assert.ok(NAMES_AFTER_MS > RISE_MS / 2 && NAMES_AFTER_MS < RISE_MS);
+  for (const [from, to] of [[1, 2], [2, 1], [0, 1], [4, 0]]) {
+    const [move] = played(from, to);
+    assert.equal(shownFloor(move, true), to);
+    const at = riseAfter(move, riseStart(move), NAMES_AFTER_MS);
+    // Going down it is there by then, and going up it has less than a fifth of its way left.
+    const { up, opacity } = modelLook(move, to, at);
+    assert.ok(opacity > 0.75 && up < (between(...[from, to].sort()) + 40) / 5, `${from} to ${to}: ${up} m`);
+  }
+});
+
+test("the flat layers have nothing to do in a change between two models", () => {
+  for (const [from, to] of [[1, 2], [2, 1], [1, 0], [0, 1]]) {
+    assert.deepEqual(played(from, to).map(flatFloor), [null, null]);
+  }
 });
 
 test("a change goes on from where the one before it had got to", () => {
-  const moving = nextStage(moveTo(resting(1, true), 2, 40, all));
+  const moving = moveTo(resting(1, true), 2, 40, all);
   const third = moveTo(moving, 3, 40, all);
   assert.deepEqual([third.stage, third.from, third.to], ["move", 2, 3]);
-  assert.deepEqual([modelLook(third, 2).opacity, modelLook(third, 3).opacity], [0, 1]);
-  // Back again before anything had moved.
-  const covering = moveTo(resting(1, true), 2, 40, all);
-  assert.deepEqual(moveTo(covering, 1, 40, all), resting(1, true, 40));
-  assert.equal(moveTo(covering, 3, 40, all).to, 3);
+  // Everything starts from how it looked, and is on its own way soon after.
+  const [old, own] = [modelLook(moving, 2, 0.4), modelLook(third, 2, 0.9)];
+  near(blended(old, own, 0).up, old.up, 1e-9);
+  near(blended(old, own, 0).opacity, old.opacity, 1e-9);
+  assert.deepEqual(blended(old, own, BLEND_MS), own);
+  assert.ok(BLEND_MS < RISE_MS);
+  // Turned round halfway, it goes back from there, and takes no longer than it took.
+  const back = moveTo(moving, 1, 40, all);
+  near(riseAfter(back, 0.4, 0), 0.4);
+  near(riseAfter(back, 0.4, RISE_MS * 0.6), 1, 1e-9);
   assert.equal(moveTo(moving, 2, 40, all), moving, "the same floor again is no change");
 });
 
@@ -137,11 +245,13 @@ test("changes at once without a model, or when motion is to be reduced", () => {
   const onlyFirst = (floor) => floor === 1;
   assert.deepEqual(moveTo(resting(1, true), 2, 40, onlyFirst), resting(2, false, 40));
   assert.deepEqual(moveTo(resting(1, true), 2, 40, all, false), resting(2, true, 40));
-  // The model of the floor you are on is ready at last.
-  const late = moveTo(resting(2, false), 2, 0, all);
-  assert.equal(late.stage, "land");
-  assert.equal(modelLook(late, 2).opacity, 1);
-  assert.deepEqual(nextStage(late), resting(2, true));
+  // The model of the floor you are on is ready at last. The flat layers stay under it until it is there.
+  for (const floor of [1, 2]) {
+    const late = moveTo(resting(floor, false), floor, 0, all);
+    assert.deepEqual([late.stage, flatFloor(late)], ["land", floor]);
+    assert.equal(modelLook(late, floor).opacity, 1);
+    assert.deepEqual(nextStage(late), resting(floor, true));
+  }
 });
 
 test("lifts a floor as far on the screen at every zoom, within reason", () => {
@@ -149,15 +259,6 @@ test("lifts a floor as far on the screen at every zoom, within reason", () => {
   near(liftHeight(18.6), 18);
   assert.equal(liftHeight(12), 140);
   assert.equal(liftHeight(24), 2.5);
-});
-
-test("pushes a pin up with the floor it stands on", () => {
-  assert.deepEqual(pushedUp(0, 35, 4), [0, 4]);
-  const from = (expression) => expression.at(-1)[1][1];
-  near(from(pushedUp(STOREY_M, 0)), 0);
-  assert.ok(from(pushedUp(STOREY_M, 35)) < 0);
-  assert.ok(from(pushedUp(STOREY_M, 60)) < from(pushedUp(STOREY_M, 35)), "further the flatter you look");
-  near(from(pushedUp(STOREY_M, 35, 4)) - from(pushedUp(STOREY_M, 35)), 4);
 });
 
 test("cuts any shape into pieces that cover it exactly", () => {
@@ -245,7 +346,7 @@ test("stands a raised floor down to the ground, and floor 1 on a thin slab", () 
 test("cuts everything to the area when only a part of a floor is asked for", () => {
   const area = rect(0, 0, 10, 10).coordinates[0].slice(0, -1);
   const rooms = [room("1101", 1, rect(5, 5, 30, 8)), room("1102", 1, rect(20, 20, 30, 30))];
-  const model = floorModel(1, rooms, [], undefined, palette, area);
+  const model = floorModel(1, rooms, [], undefined, palette, { area });
   const corner = toMetres(model.anchor, area[0]);
   assert.ok(model.faces.length > 0);
   for (const { corners } of model.faces) {
@@ -309,6 +410,14 @@ test("a face you can see through is drawn after those you cannot", () => {
   assert.equal(softJson.materials[softJson.meshes[0].primitives[0].material].alphaMode, "BLEND");
   const start = softJson.bufferViews[1].byteOffset + 28 + soft.readUInt32LE(12);
   assert.deepEqual([0, 1, 2, 3].map((corner) => soft.readFloatLE(start + corner * 16 + 12)), [0, 0, 1, 1]);
+});
+
+test("draws nothing of a wall that has no thickness left", () => {
+  const wall = (north) => ({ id: "w", type: "wall", floor: 0, geometry: rect(0, 0, 8, north) });
+  const faces = (features) => floorModel(0, [], features, undefined, palette).faces.length;
+  assert.equal(faces([wall(0.2)]) - faces([]), 5);
+  // What is left of one that an opening was cut along. Its two long sides were on each other, and flickered.
+  assert.ok(faces([wall(0.0005)]) - faces([]) <= 3);
 });
 
 test("draws no wall where an outline runs back along itself", () => {
@@ -975,7 +1084,7 @@ test("lays the courts at the bottom of the sports hall, far down in the dark", (
   const faces = sportsHall([LIIKUNTASALI], [FRAME]).facesFrom(anchor);
   const ups = (kind) => faces.filter((face) => face.kind === kind).flatMap(({ corners }) => corners.map(([, , up]) => up));
   const [bottom] = ups("floor");
-  assert.ok(bottom < -2 * STOREY_M, "it must not look like a floor of floor 1");
+  assert.ok(bottom < -1.8 * STOREY_M, "it must not look like a floor of floor 1");
   near(Math.min(...ups("wall")), bottom);
   near(Math.max(...ups("wall")), 0);
   // Each kind of court over the one before it, and all of them on the floor.
@@ -1018,10 +1127,24 @@ test("cuts the sports hall out of floor 1 and its carpet, on the map and in the 
     const [x, y] = [0, 1].map((axis) => corners.reduce((sum, corner) => sum + corner[axis], 0) / corners.length);
     return x > west && x < west + size[0] && y > south && y < south + size[1];
   });
-  assert.ok(inHall.length > 50);
-  for (const { corners } of inHall) assert.ok(corners.every(([, , up]) => up < -1), "nothing over the court");
+  // It is open, and what you see through it is a model of its own, which stays when floor 1 lifts.
+  assert.deepEqual(inHall, []);
+  assert.ok(heights(model)[0] > -1);
+  const wells = wellsModel([LIIKUNTASALI], [FRAME, BLOCK], palette);
+  // It has a second foot to each wall, in front of the walls that floor 0 has there itself.
+  const { facesFrom, coversFrom } = sportsHall([LIIKUNTASALI], [FRAME]);
+  const covers = coversFrom(hole[0]);
+  const ups = covers.flatMap(({ corners }) => corners.map(([, , up]) => up));
+  near(Math.min(...ups), -BASEMENT_M);
+  assert.ok(Math.max(...ups) > 1.2 - BASEMENT_M && Math.max(...ups) < 1.6 - BASEMENT_M);
+  const darkAt = (faces, up) =>
+    faces.flatMap(({ kind, corners, dark }) => (kind === "wall" ? dark.filter((_, i) => corners[i][2] === up) : []));
+  for (const up of new Set(ups)) assert.equal(new Set([...darkAt(covers, up), ...darkAt(facesFrom(hole[0]), up)]).size, 1);
+  near(heights(wells)[0], -BASEMENT_M);
+  near(heights(wells)[1] + wellLook(resting(1, true)).up, 0, 1e-9);
+  assert.equal(wellsModel([], [BLOCK], palette), null);
   // Floor 2 sees only Piazza's part of floor 1.
-  const part = floorModel(1, [LIIKUNTASALI], [FRAME, BLOCK], undefined, palette, rect(50, 0, 60, 10).coordinates[0].slice(0, -1));
+  const part = floorModel(1, [LIIKUNTASALI], [FRAME, BLOCK], undefined, palette, { area: rect(50, 0, 60, 10).coordinates[0].slice(0, -1) });
   assert.ok(heights(part)[0] >= 0);
 });
 
@@ -1235,18 +1358,24 @@ test("leads down from the end towards OPK-huone, a step at a time", () => {
   const faces = stairs.facesFrom(anchor);
   const kind = (name) => faces.filter((face) => face.kind === name);
   // Eleven steps between the two floors, each lower and further west than the last.
+  // The sixth is a long landing, and the last one ends under the wall over the foot.
+  const lengths = kind("stairTread").map(({ corners }) => {
+    const along = corners.map(([x]) => x);
+    return Math.max(...along) - Math.min(...along);
+  });
   const treads = kind("stairTread").map(({ corners }) => ({
     up: corners[0][2],
     west: Math.min(...corners.map(([x]) => x)),
   }));
   assert.equal(treads.length, 11);
   treads.forEach(({ up, west }, i) => {
-    near(up, -((i + 1) * STOREY_M) / 12, 1e-6);
+    near(up, -((i + 1) * BASEMENT_M) / 12, 1e-6);
     if (i) assert.ok(west < treads[i - 1].west);
   });
   assert.equal(kind("stairRiser").length, 12);
+  lengths.slice(1).forEach((length, i) => near(length, i === 4 ? 2.5 : 0.5, 1e-6));
   for (const { facing } of kind("stairRiser")) near(facing[0], -1);
-  near(kind("stairBottom")[0].corners[0][2], -STOREY_M);
+  near(kind("stairBottom")[0].corners[0][2], -BASEMENT_M);
   // Darker the further down, from nothing at floor 1.
   const byHeight = faces
     .flatMap(({ corners, dark }) => corners.map(([, , up], i) => [up, dark[i]]))
@@ -1260,9 +1389,9 @@ test("leads down from the end towards OPK-huone, a step at a time", () => {
     assert.ok((3.5 - x) * facing[0] + (2.4 - y) * facing[1] > 0);
   }
   const overFoot = walls.filter(({ corners }) => corners.every(([x]) => Math.abs(x) < 0.05));
-  near(Math.min(...overFoot.flatMap(({ corners }) => corners.map(([, , up]) => up))), -0.5);
+  near(Math.min(...overFoot.flatMap(({ corners }) => corners.map(([, , up]) => up))), -1.4);
 
-  assert.equal(stairsDown(0, [STUDIO, OPK], [DOWN]), null, "on floor 0 it is flat");
+  assert.equal(stairsDown(0, [STUDIO, OPK], [DOWN]), null, "it leads up from there");
   assert.equal(stairsDown(2, [STUDIO, OPK], [DOWN]), null);
   assert.equal(stairsDown(null, [STUDIO, OPK], [DOWN]), null);
   assert.equal(stairsDown(1, [STUDIO], [DOWN]), null, "nothing says which end is the top");
@@ -1298,13 +1427,17 @@ test("stands a low wall, handrails and red lockers round the staircase down", ()
   for (const { corners } of below) assert.ok(corners.every(([, , up]) => up <= 0));
   const tops = [...above, ...below].filter(({ facing }) => facing[2] === 1);
   assert.equal(above.filter(({ facing }) => facing[2] === 1).length, 4);
+  const slopes = [];
   for (const { corners } of tops) {
     const [east, west] = [Math.max, Math.min].map((pick) => {
       const x = pick(...corners.map((corner) => corner[0]));
       return corners.find((corner) => corner[0] === x);
     });
-    near((east[2] - west[2]) / (east[0] - west[0]), 0.15 / 0.5, 0.001);
+    slopes.push((east[2] - west[2]) / (east[0] - west[0]));
   }
+  // Level along the landing, and as steep as the steps before and after it.
+  for (const slope of slopes) near(slope, Math.abs(slope) < 0.001 ? 0 : BASEMENT_M / 12 / 0.5, 0.001);
+  assert.equal(slopes.filter((slope) => Math.abs(slope) < 0.001).length, 4);
   for (const shape of shapes) {
     const covers = area(inRoom(shape).slice(0, -1));
     assert.ok(covers > LEAST_DRAWN_M2, `${shape.properties.kind} covers ${covers}`);
@@ -1321,10 +1454,10 @@ test("opens floor 1 over the staircase down, on the map and in the model", () =>
     const [x, y] = [0, 1].map((axis) => corners.reduce((sum, corner) => sum + corner[axis], 0) / corners.length);
     return x > west + 0.3 && x < west + 4 && y > south + 1 && y < south + 3.7;
   });
-  assert.ok(inside.length > 10);
-  for (const { corners } of inside) assert.ok(corners.every(([, , up]) => up < 0), "nothing lies over the steps");
+  assert.deepEqual(inside, [], "nothing lies over the steps");
+  assert.ok(wellsModel(rooms, [DOWN], palette).faces.length > 50);
   // Floor 2 sees only Piazza's part of floor 1.
-  const part = floorModel(1, rooms, [DOWN], undefined, palette, rect(50, 0, 60, 10).coordinates[0].slice(0, -1));
+  const part = floorModel(1, rooms, [DOWN], undefined, palette, { area: rect(50, 0, 60, 10).coordinates[0].slice(0, -1) });
   assert.ok(heights(part)[0] >= 0);
 });
 
@@ -1407,4 +1540,300 @@ test("makes a room of the accessible WC, the solid square beside the men's in Te
   const own = [...rooms, room("WC | Esteetön", 1, null)];
   assert.equal(withAddedRooms(own), own);
   assert.equal(withAddedRooms(rooms.slice(0, 1)).length, 1, "no Temekäytävä");
+});
+
+test("stands the staircase on floor 0 where you see it from floor 1", () => {
+  const anchor = [24.8174, 60.184];
+  const stairs = stairsDown(1, [STUDIO, OPK], [DOWN]);
+  const [seen, standing] = [stairs.facesFrom(anchor), stairs.risingFrom(anchor)];
+  for (const kind of ["stairTread", "stairRiser", "stairNosing", "stairRail"]) {
+    const [above, below] = [seen, standing].map((faces) => faces.filter((face) => face.kind === kind));
+    assert.ok(above.length > 0 && above.length === below.length, kind);
+    above.forEach(({ corners }, i) => {
+      corners.forEach(([x, y, up], j) => {
+        const [x0, y0, up0] = below[i].corners[j];
+        near(Math.hypot(x - x0, y - y0, up + BASEMENT_M - up0), 0, 1e-9);
+      });
+    });
+  }
+  // In full light, from the floor up, and between walls on three sides.
+  assert.ok(standing.every(({ dark }) => dark.every((amount) => amount === 0)));
+  const ups = standing.flatMap(({ corners }) => corners.map(([, , up]) => up));
+  near(Math.min(...ups), 0);
+  near(Math.max(...ups), BASEMENT_M);
+  const sides = standing.filter(({ kind }) => kind === "wall");
+  assert.equal(new Set(sides.map(({ facing }) => facing.map((value) => value.toFixed(2)).join())).size, 5);
+  // The handrails are on them, all the way down: the top of a wall is over every part of one beside it.
+  const tops = sides.filter(({ facing }) => facing[2] === 1);
+  for (const { corners } of standing.filter(({ kind }) => kind === "stairRail")) {
+    for (const [x, y, up] of corners) {
+      const over = tops.some(({ corners: wall }) => {
+        const [low, high] = [0, 1].map((axis) => wall.map((corner) => corner[axis])).map((all) => [Math.min(...all), Math.max(...all)]);
+        const isBeside = x > low[0] - 0.2 && x < low[1] + 0.2 && y > high[0] - 0.2 && y < high[1] + 0.2;
+        return isBeside && Math.max(...wall.map((corner) => corner[2])) >= up - 1e-9;
+      });
+      assert.ok(over, `a rail hangs in the air at ${x}, ${y}, ${up}`);
+    }
+  }
+  // In the model of floor 0 instead of the flat tint from the map data, and in no other floor's.
+  const tint = { ...DOWN, id: "tint", floor: 0 };
+  const top = (floor) => heights(floorModel(floor, [STUDIO, OPK], [DOWN, { ...tint, floor }], undefined, palette))[1];
+  near(top(0), BASEMENT_M);
+  assert.ok(top(2) < 1.5, "no more than its own walls and railings");
+});
+
+test("moves the sports hall on floor 0 to under the opening in floor 1, with its walls", () => {
+  // As far off as in the map data: a metre along the hall and a bit across it.
+  const own = room("Liikuntasali", 0, rect(6.7, -2.7, 39.2, 17.2));
+  const wall = (id, ...sides) => ({ id, type: "wall", floor: 0, geometry: rect(...sides) });
+  const walls = [
+    wall("west", 6.6, -2.8, 6.8, 17.3),
+    wall("south", 6.6, -2.8, 39.3, -2.6),
+    // From the end that the hall moves away from, and somewhere else.
+    wall("stub", 39.1, 17.1, 39.3, 20),
+    wall("far", 60, 0, 60.2, 9),
+  ];
+  const moved = withHallInPlace([own], [FRAME, ...walls]);
+  const { hole } = sportsHall([own], [FRAME]);
+  for (const corner of moved.rooms[0].geometry.coordinates[0]) {
+    assert.ok(hole.some((other) => Math.hypot(...toMetres(corner, other)) < 0.01));
+  }
+  const places = Object.fromEntries(
+    moved.features.map((feature) => [feature.id, [reach([feature], 0), reach([feature], 1)]]),
+  );
+  const [west] = reach([{ geometry: { coordinates: [hole] } }], 0);
+  near(places.west[0][0], west - 0.1, 0.05);
+  near(places.south[0][0], west - 0.1, 0.05);
+  near(places.south[0][1], 39.3, 0.05);
+  near(places.stub[0][1] - places.stub[0][0], 0.2, 0.05);
+  near(places.stub[1][1], 20);
+  near(places.far[0][0], 60);
+  near(places.far[1][1], 9);
+  // The walls on floor 1 stay where they are, as they were straight already.
+  near(places.frame[0][0], 5.2, 0.05);
+  near(places.frame[1][1], 17.3, 0.05);
+  // Without the opening everything stays.
+  assert.equal(withHallInPlace([own], walls).features, walls);
+});
+
+test("makes the sports hall a straight rectangle on both floors, in line with the building", () => {
+  const own = room("Liikuntasali", 0, rect(6.7, -2.7, 39.2, 17.2));
+  const spot = (x, y) => rect(x, y, x, y).coordinates[0][0];
+  // As in the map data: the corners are up to 20 cm off.
+  const askew = [spot(5.5, -2.9), spot(38.1, -3.1), spot(37.9, 17.1), spot(5.5, 16.9)];
+  const frame = wallOf("frame", {
+    type: "Polygon",
+    coordinates: [FRAME.geometry.coordinates[0], [...askew, askew[0]]],
+  });
+  const wall = (id, ...corners) => ({
+    id,
+    type: "wall",
+    floor: 0,
+    geometry: { type: "Polygon", coordinates: [[...corners, corners[0]]] },
+  });
+  const walls = [
+    // Along the whole of one side and on past the hall, and a short one from its corner.
+    wall("long", spot(6.6, -2.8), spot(45, -2.8), spot(45, -2.6), spot(6.6, -2.6)),
+    wall("short", spot(6.6, 17.1), spot(6.8, 17.1), spot(6.8, 20), spot(6.6, 20)),
+    // Two pieces of one wall, on either side of a door.
+    wall("piece", spot(10, 17.05), spot(18, 17.05), spot(18, 17.25), spot(10, 17.25)),
+    wall("next piece", spot(20, 17.13), spot(30, 17.13), spot(30, 17.33), spot(20, 17.33)),
+    // Nowhere near the hall: one that leans, with a blunt end, and one round a corner.
+    wall("leaning", spot(50, 0), spot(50.2, 0), spot(50.35, 9.9), spot(50.25, 10), spot(50.15, 9.9)),
+    wall("corner", spot(60, 0), spot(70, 0.1), spot(70, 0.3), spot(60.2, 0.2), spot(60.3, 8), spot(60.1, 8)),
+  ];
+  const slanting = wall("slanting", spot(80, 0), spot(85, 5), spot(84.8, 5.2), spot(79.8, 0.2));
+  walls.push(slanting);
+  const { rooms, features } = withHallInPlace([own], [frame, ...walls]);
+  const isStraight = (ring) =>
+    ring.slice(1).every((corner, i) => {
+      const [x, y] = toMetres(ring[i], corner).map(Math.abs);
+      return Math.min(x, y) < 0.001 && Math.max(x, y) > 0.05;
+    });
+  const hall = sportsHall(rooms, features);
+  const [outside, inside] = features[0].geometry.coordinates;
+  assert.equal(hall.hole, inside);
+  for (const ring of [rooms[0].geometry.coordinates[0], outside, inside]) assert.ok(isStraight(ring));
+  assert.deepEqual(
+    rooms[0].geometry.coordinates[0].map((corner) => inside.some((other) => Math.hypot(...toMetres(corner, other)) < 0.001)),
+    Array(5).fill(true),
+  );
+  // As large as it was, to a hand's breadth.
+  near(reach([rooms[0]], 0)[1] - reach([rooms[0]], 0)[0], 32.5, 0.1);
+  near(reach([rooms[0]], 1)[1] - reach([rooms[0]], 1)[0], 20, 0.1);
+  for (const { id, geometry } of features.slice(1, -1)) {
+    assert.ok(isStraight(geometry.coordinates[0]), `${id} leans`);
+  }
+  near(reach([features[1]], 0)[1], 45, 0.05);
+  near(reach([features[2]], 1)[1], 20, 0.05);
+  near(reach([features[3]], 1)[0], reach([features[4]], 1)[0], 0.001);
+  near(reach([features[5]], 1)[1], 10);
+  near(reach([features[6]], 0)[1], 70);
+  // One that is meant to be at an angle keeps it.
+  const kept = features[7].geometry.coordinates[0];
+  slanting.geometry.coordinates[0].forEach((corner, i) => near(Math.hypot(...toMetres(corner, kept[i])), 0));
+});
+
+test("adds the bike storage on floor 0, with walls against the school and bars towards the yard", () => {
+  const rooms = [{ ...room("Varasto", 0, rect(0, 0, 9, 9)), id: "store", wilma_id: "7" }];
+  const added = withAddedRooms(rooms);
+  const [, store] = added;
+  assert.deepEqual([added.length, store.title, store.floor, store.wilma_id], [2, "Pyörävarasto", 0, null]);
+  const ring = store.geometry.coordinates[0];
+  near(Math.hypot(...toMetres(ring[0], ring[1])), 21.9, 0.1);
+  near(Math.hypot(...toMetres(ring[1], ring[2])), 28.9, 0.1);
+
+  const wall = { id: "a", type: "wall", floor: 0, geometry: rect(0, 0, 1, 0.2) };
+  const walls = withAddedWalls(added, [wall]);
+  assert.equal(walls.length, 4);
+  assert.equal(new Set(walls.map(({ id }) => id)).size, 4);
+  // The whole south side, and the start of the west one.
+  const sizes = walls.slice(1, 3).map(({ type, floor, geometry }) => {
+    assert.deepEqual([type, floor], ["wall", 0]);
+    const [a, b, c] = geometry.coordinates[0];
+    near(Math.hypot(...toMetres(a, b)), 0.2);
+    return Math.hypot(...toMetres(b, c));
+  });
+  near(sizes[0], 22.1, 0.1);
+  near(sizes[1], 28.9 - 13.1 + 0.2, 0.1);
+
+  // Upright bars on the rest, evenly, and taller than a wall. None lies across.
+  // A solid storage room in the corner by the school, and a metre of wall on from it.
+  const storage = walls[3].geometry.coordinates[0];
+  near(Math.hypot(...toMetres(storage[0], storage[1])), 9.7, 0.01);
+  near(Math.hypot(...toMetres(storage[1], storage[2])), 0.2, 0.01);
+  near(Math.hypot(...toMetres(storage[4], storage[5])), 8.7, 0.01);
+  near(Math.hypot(...toMetres(storage[5], storage[6])), 4.6, 0.01);
+  const shapes = bikeStoreBars(0, added);
+  const bars = shapes.filter(({ properties }) => properties.kind === "bar");
+  // One pillar, over the corner where the two rows meet, and a little taller.
+  const [pillar, ...others] = shapes.filter(({ properties }) => properties.kind === "barPillar");
+  assert.equal(others.length, 0);
+  near(Math.hypot(...toMetres(ring[2], ringCentre(pillar.geometry.coordinates[0]))), 0, 0.01);
+  assert.ok(pillar.properties.height > bars[0].properties.height);
+  assert.deepEqual([bikeStoreBars(1, added), bikeStoreBars(0, rooms)], [[], []]);
+  // Two gates where the road comes in, 4 m from the pillar, with a post in place of a bar on each side.
+  const posts = shapes.filter(({ properties }) => properties.kind === "gatePost").map(({ geometry }) => ringCentre(geometry.coordinates[0]));
+  assert.equal(posts.length, 2);
+  near(Math.hypot(...toMetres(...posts)), 9 * 0.4, 0.05);
+  near(Math.hypot(...toMetres(ring[2], ringCentre(posts))), 4.1, 0.25);
+  const gates = shapes.filter(({ properties }) => properties.kind === "gate");
+  assert.equal(gates.length, 2 * (4 + 4));
+  for (const { geometry, properties } of gates) {
+    assert.ok(properties.base > 0 && properties.height <= 1.6 && properties.height > properties.base);
+    assert.ok(Math.hypot(...toMetres(ringCentre(posts), ringCentre(geometry.coordinates[0]))) < 1.8);
+  }
+  // Eight bars and the two posts are not there as bars, nor are those at the corner.
+  near((bars.length + 2 + 10) * 0.4, 13.1 + 21.5 - 9.6, 0.5);
+  const middles = bars.map(({ geometry, properties }) => {
+    const [a, b, c] = geometry.coordinates[0];
+    near(Math.hypot(...toMetres(a, b)), 0.09, 0.005);
+    near(Math.hypot(...toMetres(b, c)), 0.09, 0.005);
+    assert.ok(properties.base === 0 && properties.height > 1.2);
+    return ringCentre(geometry.coordinates[0]);
+  });
+  for (let i = 1; i < middles.length; i++) {
+    const apart = Math.hypot(...toMetres(middles[i - 1], middles[i]));
+    // Past the gates, with a gap to the post on each side.
+    if (apart > 4) {
+      near(apart, 11 * 0.4, 0.05);
+      continue;
+    }
+    // Round the corner it is the way across from one row to the other.
+    if (Math.abs(apart - 0.4) > 0.03) near(apart, 0.4 * Math.SQRT2, 0.03);
+  }
+  const stands = bikeStands(0, added, ring[0]);
+  const model = (list) => floorModel(0, list, walls, undefined, palette).faces.length;
+  assert.equal(model(added) - model(added.map((r) => ({ ...r, id: `${r.id}x` }))), shapes.length * 5 + stands.length);
+  // Four rows of red stands, each of them inside the room and clear of the storage room and the gates.
+  assert.deepEqual([bikeStands(1, added, ring[0]), bikeStands(0, rooms, ring[0])], [[], []]);
+  const south = toMetres(ring[0], ring[1]);
+  const wide = Math.hypot(...south);
+  let inLastRow = 0;
+  for (const { corners } of stands) {
+    // The last row is along the bars, from the storage room to the gates.
+    const depth = Math.abs((corners[0][1] * south[0] - corners[0][0] * south[1]) / wide);
+    if (depth > 23) {
+      inLastRow++;
+      for (const [x, y, up] of corners) {
+        const [across, into] = [(x * south[0] + y * south[1]) / wide, Math.abs(y * south[0] - x * south[1]) / wide];
+        assert.ok(across > 9.6 && across < wide - 0.8 && into > 28.9 - 2.3 && into < 28.9 - 0.1 && up >= 0 && up < 1.3);
+      }
+      continue;
+    }
+    for (const [x, y, up] of corners) {
+      const [across, into] = [(x * south[0] + y * south[1]) / wide, (y * south[0] - x * south[1]) / wide];
+      assert.ok(across > 0.8 && across < wide - 0.1 && Math.abs(into) > 1 && Math.abs(into) < 20.1 && up >= 0 && up < 1.3);
+    }
+  }
+  // A rack is a beam on two legs with a foot each, and six loops. In three rows it has them on both sides.
+  const [loop, frame] = [7 * 5, 5 + 2 * 2 * 5];
+  const red = stands.filter(({ kind }) => kind === "bikeStand").length;
+  assert.equal(red, 3 * 4 * (frame + 12 * loop) + (4 + 2) * (frame + 6 * loop));
+  // A bike is two wheels, six tubes, a saddle and a handlebar. Seven along the bars, and more on the other racks.
+  const bike = 2 * 8 * 4 + 8 * 5;
+  assert.equal(inLastRow - 2 * (frame + 6 * loop), 7 * bike);
+  const parked = (stands.length - red) / bike;
+  assert.ok(Number.isInteger(parked) && parked > 20 && parked < 40, `${parked} bikes`);
+  assert.deepEqual(bikeStands(0, added, ring[0]), stands);
+  // Every corner of the room is on the floor under it.
+  const [low, high] = [0, 1].map((end) => [0, 1].map((axis) => reach([{ geometry: { coordinates: [floorOutline(0)] } }], axis)[end]));
+  for (const corner of ring) {
+    const [x, y] = [0, 1].map((axis) => reach([{ geometry: { coordinates: [[corner]] } }], axis)[0]);
+    assert.ok(x > low[0] && x < high[0] && y > low[1] && y < high[1]);
+  }
+  // Not once the editor has it, nor without the rooms beside it, and then no walls either.
+  const own = [...rooms, { ...room("Pyörävarasto", 0, null), id: "own" }];
+  assert.equal(withAddedRooms(own), own);
+  assert.equal(withAddedRooms([]).length, 0);
+  const features = [wall];
+  assert.equal(withAddedWalls(own, features), features);
+});
+
+test("lines up the classrooms across the hallway with the sports hall", () => {
+  const own = room("Liikuntasali", 0, rect(6.7, -2.7, 39.2, 17.2));
+  const corner = (x, y) => rect(x, y, x, y).coordinates[0][0];
+  const shape = (...corners) => ({ type: "Polygon", coordinates: [[...corners, corners[0]]] });
+  // One leans, the next one does not, and the last ends short of where the others do.
+  const leaning = room("1518", 1, shape(corner(5, 20), corner(20, 20.15), corner(20, 26), corner(5, 26)));
+  const straight = room("1519", 1, rect(20, 20.1, 35, 26.1));
+  const store = room("Temevarasto", 1, rect(-2, 20.1, 5, 24));
+  const beside = room("WC", 1, rect(6, 17.35, 12, 19));
+  const away = room("Helmet", 1, rect(60, 20.2, 70, 26));
+  // Across the other hallway, and no rectangle.
+  const other = shape(corner(6, -9), corner(30, -9), corner(30, -5), corner(20, -5), corner(20, -7), corner(6, -7));
+  const hallway = room("Temekäytävä", 1, other);
+  const walls = [
+    wallOf("leaning wall", shape(corner(5, 19.9), corner(20, 20.05), corner(20, 20.25), corner(5, 20.1))),
+    wallOf("straight wall", rect(20, 20, 35, 20.2)),
+    wallOf("thick wall", rect(-2, 19.95, 5, 20.25)),
+    wallOf("elsewhere", rect(60, 20, 70, 20.2)),
+  ];
+  const rooms = [own, leaning, straight, store, beside, away, hallway];
+  const moved = withHallInPlace(rooms, [FRAME, ...walls]);
+  const [front, ...fronts] = moved.rooms.slice(1, 4).map((other) => reach([other], 1)[0]);
+  for (const other of fronts) near(other, front, 0.001);
+  near(front, 20.1, 0.05);
+  near(reach([moved.rooms[1]], 1)[1], reach([moved.rooms[2]], 1)[1], 0.001);
+  near(reach([moved.rooms[3]], 1)[1], 24, 0.05);
+  for (const wall of moved.features.slice(1, 4)) near(reach([wall], 1)[0], front - 0.1, 0.001);
+  near(reach([moved.features[3]], 1)[1] - front, 0.2, 0.001);
+  // Nothing else on that floor is touched.
+  assert.deepEqual([...moved.rooms.slice(4), moved.features[4]], [beside, away, hallway, walls[3]]);
+});
+
+test("Piazza's pit meets the edge of its hole in the model of floor 1", () => {
+  const { features, rooms: stored } = require("../lib/mapSnapshot.json");
+  const rooms = withAddedRooms(stored.filter(({ geometry }) => geometry));
+  const piazza = piazzaModels(rooms, features)[1];
+  const { anchor, faces } = floorModel(1, rooms, features, piazza, palette);
+  // The model stands on the map's grid, some centimetres from Piazza's own point.
+  assert.ok(Math.hypot(...toMetres(anchor, piazza.anchor)) > 0.01);
+  const drawn = new Set(faces.flatMap(({ corners }) => corners.map((corner) => corner.map((metres) => metres.toFixed(3)).join())));
+  const [east, north] = toMetres(anchor, piazza.anchor);
+  for (const { corners } of piazza.sunken) {
+    for (const [x, y, up] of corners) {
+      assert.ok(drawn.has([x + east, y + north, up].map((metres) => metres.toFixed(3)).join()), `${x}, ${y}, ${up}`);
+    }
+  }
 });

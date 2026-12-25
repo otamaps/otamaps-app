@@ -363,11 +363,16 @@ export function withTheatreStore<T extends MapRoom & { id: string }>(rooms: T[])
   return [...rooms, store];
 }
 
-/** Everything that stands in Otasali and behind its stage, when it is on this floor. */
+/**
+ * Everything that stands in Otasali and behind its stage, when it is on this
+ * floor. On the lighter map each row of seats is one piece, in the colours of
+ * the seats by turns, and the curtains have no folds.
+ */
 export function theatreShapes(
   floor: number | null,
   rooms: MapRoom[],
   side: StageSide = STAGE_SIDE,
+  isLight = false,
 ): TheatreShape[] {
   const plan = theatrePlan(floor, rooms, side);
   if (!plan) return [];
@@ -411,10 +416,12 @@ export function theatreShapes(
     const seatFront = near + LEGROOM_M;
     const backFront = seatFront + SEAT_DEPTH_M;
     const backEnd = backFront + BACK_DEPTH_M;
-    for (let seat = 0; seat < SEATS; seat++) {
-      const kind = colourOf(row, seat);
-      const x = start + seat * seatWidth;
-      const across: [number, number] = [x + SEAT_GAP_M / 2, x + seatWidth - SEAT_GAP_M / 2];
+    const pieces = isLight ? 1 : SEATS;
+    const pieceWidth = (end - start) / pieces;
+    for (let seat = 0; seat < pieces; seat++) {
+      const kind = isLight ? COLOURS[row % COLOURS.length] : colourOf(row, seat);
+      const x = start + seat * pieceWidth;
+      const across: [number, number] = [x + SEAT_GAP_M / 2, x + pieceWidth - SEAT_GAP_M / 2];
       add(kind, across, [seatFront, backFront], step, step + SEAT_TOP_M);
       add(kind, across, [backFront, backEnd], step, step + BACK_TOP_M);
     }
@@ -462,7 +469,7 @@ export function theatreShapes(
 
   /** Every other fold stands out from the wall. */
   const folds = (from: number, to: number, hang: (at: [number, number], out: number) => void) => {
-    const count = Math.max(1, Math.round((to - from) / FOLD_M));
+    const count = isLight ? 1 : Math.max(1, Math.round((to - from) / FOLD_M));
     for (let i = 0; i < count; i++) {
       const fold = (n: number) => from + ((to - from) * n) / count;
       hang([fold(i), fold(i + 1)], (i % 2) * FOLD_DEPTH_M);

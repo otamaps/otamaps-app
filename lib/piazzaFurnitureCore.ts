@@ -19,6 +19,7 @@ export type FurnitureKind =
   | "chairRed"
   | "chairOrange"
   | "chairYellow"
+  | "chairGrey"
   | "locker"
   | "lockerEdge"
   | "sofa";
@@ -207,11 +208,12 @@ export function longTable(
   ];
 }
 
-/** A small round table with a yellow chair in each of the directions, from east to south. */
+/** A small round table with a chair in each of the directions, from east to south: yellow, or as `kindOf` says. */
 export function roundTable(
   place: Place,
   [east, south]: [number, number],
   directions: number[],
+  kindOf: (chair: number) => FurnitureKind = () => "chairYellow",
 ): FurniturePart[] {
   const under = TABLE_TOP_M - TABLE_THICKNESS_M;
   const round = Array.from({ length: 13 }, (_, i) => {
@@ -230,13 +232,13 @@ export function roundTable(
       base: 0,
       top: under,
     },
-    ...directions.flatMap((angle) => {
+    ...directions.flatMap((angle, i) => {
       const out = ROUND_RADIUS_M + CHAIR_OUT_M;
       return chair(
         place,
         [east + Math.cos(angle) * out, south + Math.sin(angle) * out],
         angle + Math.PI,
-        "chairYellow",
+        kindOf(i),
       );
     }),
   ];
@@ -268,7 +270,7 @@ export function cornerTables(place: Place): FurniturePart[] {
  * The round tables of floor 2. `backPillars` are the middles of the pillars
  * along the north side, from west to east: a table stands on either side of
  * each gap between two of them, right by the pillar and up against the glass,
- * which is `toGlass` south of the pillars' middles.
+ * which is `toGlass` south of the pillars' middles. Every other chair is grey.
  */
 export function roundTables(
   place: Place,
@@ -276,6 +278,8 @@ export function roundTables(
   toGlass: number,
 ): FurniturePart[] {
   const behind = ROUND_RADIUS_M - toGlass;
+  // All the way along, as a table can have an odd number of them.
+  let count = 0;
   return backPillars
     .slice(1)
     .flatMap(([east, south], i): [number, number][] => [
@@ -289,7 +293,7 @@ export function roundTables(
         { length: chairs },
         (_, chair) => Math.PI + (Math.PI * chair) / (chairs - 1),
       );
-      return roundTable(place, at, directions);
+      return roundTable(place, at, directions, () => (count++ % 2 ? "chairGrey" : "chairYellow"));
     });
 }
 

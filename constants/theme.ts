@@ -233,6 +233,8 @@ export type MapColours = {
   floors: Partial<Record<number, { hall: string; room: string }>>;
   /** The orange carpet in the corridors in the west of floor 1. As pale as the floors, for the same reason. */
   orangeCarpet: string;
+  /** The bare floor of the bike storage on floor 0. Paler than it is, like the other floors. */
+  concrete: string;
   /** The same carpet in the classrooms there, a little darker, as rooms are on every floor. */
   orangeCarpetRoom: string;
   /**
@@ -264,8 +266,9 @@ export type MapColours = {
   table: string;
   chairRed: string;
   chairOrange: string;
-  /** The chairs on floor 2: the yellow of the lockers in fabric, so a little duller than their paint. */
+  /** The chairs on floor 2: half in the yellow of the lockers, a little duller as it is fabric, and half grey. */
   chairYellow: string;
+  chairGrey: string;
   /** The sofas on floor 2. */
   sofa: string;
   /** The lockers on floor 2, and the faint lines between their doors. */
@@ -373,6 +376,7 @@ export const mapColors: { light: MapColours; dark: MapColours } = {
       4: { hall: "#EFF0F2", room: "#E3E5E9" },
     },
     orangeCarpet: "#FBE2CE",
+    concrete: "#E6E2DA",
     orangeCarpetRoom: "#F6D2B6",
     sportsFloor: "#728C9F",
     courtBasketball: "#F3CD82",
@@ -392,6 +396,7 @@ export const mapColors: { light: MapColours; dark: MapColours } = {
     chairRed: "#B9473F",
     chairOrange: "#E07F4F",
     chairYellow: "#E6B73F",
+    chairGrey: "#A3A7AC",
     sofa: "#CFCFCD",
     locker: "#F2C03D",
     lockerEdge: "#E3B236",
@@ -406,7 +411,7 @@ export const mapColors: { light: MapColours; dark: MapColours } = {
     seatRed: "#CF3A3C",
     seatOrange: "#E8682E",
     studioFloor: "#AEAFB1",
-    helmetFloor: "#D69E8A",
+    helmetFloor: "#E6C2B5",
     poolCloth: "#3F9A68",
     curtain: "#B3202E",
     curtainFold: "#8E1825",
@@ -460,6 +465,7 @@ export const mapColors: { light: MapColours; dark: MapColours } = {
       4: { hall: "#BABCBF", room: "#B1B3B9" },
     },
     orangeCarpet: "#C4B0A2",
+    concrete: "#B1AEA7",
     orangeCarpetRoom: "#BFA590",
     sportsFloor: "#5A6F7E",
     courtBasketball: "#BFA167",
@@ -479,6 +485,7 @@ export const mapColors: { light: MapColours; dark: MapColours } = {
     chairRed: "#913D39",
     chairOrange: "#AF6745",
     chairYellow: "#B39139",
+    chairGrey: "#7F8388",
     sofa: "#A2A3A4",
     locker: "#BC9838",
     lockerEdge: "#B18D32",
@@ -493,7 +500,7 @@ export const mapColors: { light: MapColours; dark: MapColours } = {
     seatRed: "#A23337",
     seatOrange: "#B4562C",
     studioFloor: "#828386",
-    helmetFloor: "#A67A6B",
+    helmetFloor: "#B39992",
     poolCloth: "#357D56",
     curtain: "#8D202C",
     curtainFold: "#711A26",

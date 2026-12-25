@@ -36,6 +36,7 @@ import * as Notifications from "expo-notifications";
 import {
   AppText,
   Row,
+  SettingSwitch,
   StateView,
   Surface,
   useNativeHeader,
@@ -43,7 +44,7 @@ import {
 } from "@/components/ui";
 import { router, Stack } from "expo-router";
 import { useEffect, useState } from "react";
-import { Alert, Platform, Pressable, ScrollView, StyleSheet, Switch, View } from "react-native";
+import { Alert, Platform, Pressable, ScrollView, StyleSheet, View } from "react-native";
 
 type Banner = { message: string; actionLabel?: string; onAction?: () => void };
 
@@ -356,6 +357,14 @@ export default function Settings() {
                   onValueChange={(value) => void changeLiveActivity(value)}
                 />
               ) : null}
+              <Row onPress={() => router.push("/me/map")}>
+                <View style={styles.rowText}>
+                  <AppText variant="rowTitle">Kartta</AppText>
+                  <AppText variant="meta" color="textMuted" style={styles.rowDescription}>
+                    Animaatiot ja kevyempi kartta.
+                  </AppText>
+                </View>
+              </Row>
               <SettingSwitch
                 title="Debug-tila"
                 description="Näytä kehittäjätoiminnot."
@@ -459,53 +468,11 @@ function ErrorBanner({
   );
 }
 
-function SettingSwitch({
-  title,
-  description,
-  value,
-  disabled = false,
-  onValueChange,
-}: {
-  title: string;
-  description: string;
-  value: boolean;
-  disabled?: boolean;
-  onValueChange: (value: boolean) => void;
-}) {
-  const theme = useTheme();
-  return (
-    <Row style={disabled ? styles.disabled : undefined}>
-      <View style={styles.rowText}>
-        <AppText variant="rowTitle">{title}</AppText>
-        <AppText variant="meta" color="textMuted" style={styles.rowDescription}>
-          {description}
-        </AppText>
-      </View>
-      {/* The off state is left to the platform, which already draws the grey
-          iOS uses for it; only the "on" tint is ours. On Android a solid blue
-          track made the thumb sit badly on it, so the thumb takes the accent
-          and the track a tint of it — the whole switch reads blue, with the
-          thumb still visible. */}
-      <Switch
-        value={value}
-        disabled={disabled}
-        onValueChange={onValueChange}
-        trackColor={{
-          false: undefined,
-          true: Platform.OS === "ios" ? theme.accent : theme.accentTint,
-        }}
-        thumbColor={Platform.OS === "android" && value ? theme.accent : undefined}
-      />
-    </Row>
-  );
-}
-
 const styles = StyleSheet.create({
   content: { flexGrow: 1, paddingBottom: 40 },
   rowText: { flex: 1 },
   rowLabel: { flex: 1 },
   rowDescription: { marginTop: 4 },
-  disabled: { opacity: 0.45 },
   errorBanner: {
     flexDirection: "row",
     alignItems: "flex-start",

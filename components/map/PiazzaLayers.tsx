@@ -86,8 +86,8 @@ export function PiazzaFlatLayers({ model }: { model: PiazzaModel | undefined }) 
 }
 
 /** Rises from nothing as the map zooms in, together with the walls. */
-export function grown(property: "base" | "height") {
-  return ["interpolate", ["linear"], ["zoom"], 16, 0, 17.3, ["get", property]] as any;
+export function grown(property: "base" | "height", more = 0) {
+  return ["interpolate", ["linear"], ["zoom"], 16, 0, 17.3, ["+", ["get", property], more]] as any;
 }
 
 const FURNITURE = [
@@ -97,6 +97,7 @@ const FURNITURE = [
   "chairRed",
   "chairOrange",
   "chairYellow",
+  "chairGrey",
   "sofa",
   "tableShadow",
   "deckShadow",

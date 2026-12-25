@@ -5,6 +5,7 @@
  * one is used and the walls are left alone.
  */
 
+import { BIKE_STORE_ID, BIKE_STORE_RING, BIKE_STORE_TITLE } from "./bikeStoreCore";
 import { wcKind } from "./mapRoomStyleCore";
 import { type LngLat, ringCentre } from "./mapShapeCore";
 import { toMetres } from "./piazzaCore";
@@ -144,6 +145,24 @@ function byHelmet(rooms: MapRoom[]): Spot | null {
 const spotsOf = (rooms: MapRoom[]) =>
   [inTemekaytava(rooms), byHelmet(rooms)].filter((spot) => !!spot);
 
+/** What nobody has written down about a room that the map data lacks. */
+const UNKNOWN = {
+  room_number: null,
+  description: "",
+  seats: null,
+  equipment: null,
+  wilma_id: null,
+  image_url: null,
+  schedule: null,
+};
+
+function withBikeStore<T extends MapRoom & { id: string }>(rooms: T[]): T[] {
+  const store = rooms.find((room) => room.floor === 0 && isTitled(room, "Varasto"));
+  if (!store || rooms.some((room) => isTitled(room, BIKE_STORE_TITLE))) return rooms;
+  const geometry = { type: "Polygon", coordinates: [BIKE_STORE_RING] };
+  return [...rooms, { ...store, ...UNKNOWN, id: BIKE_STORE_ID, title: BIKE_STORE_TITLE, geometry }];
+}
+
 function withAccessibleWcs<T extends MapRoom & { id: string }>(rooms: T[]): T[] {
   const added = spotsOf(rooms).flatMap(({ id, wc, place, room: [[a0, a1], [o0, o1]] }) => {
     const middle = place((a0 + a1) / 2, (o0 + o1) / 2);
@@ -157,15 +176,9 @@ function withAccessibleWcs<T extends MapRoom & { id: string }>(rooms: T[]): T[] 
     return [
       {
         ...(wc as T),
+        ...UNKNOWN,
         id,
         title: ACCESSIBLE_WC_TITLE,
-        room_number: null,
-        description: "",
-        seats: null,
-        equipment: null,
-        wilma_id: null,
-        image_url: null,
-        schedule: null,
         geometry: { type: "Polygon", coordinates: [[...ring, ring[0]]] },
       },
     ];
@@ -188,7 +201,7 @@ function withKnownNames<T extends MapRoom>(rooms: T[]): T[] {
 
 /** The downloaded rooms with those that the map data lacks, and with names put right. */
 export function withAddedRooms<T extends MapRoom & { id: string }>(rooms: T[]): T[] {
-  return withAccessibleWcs(withTheatreStore(withKnownNames(rooms)));
+  return withBikeStore(withAccessibleWcs(withTheatreStore(withKnownNames(rooms))));
 }
 
 /** Takes the insides of the WCs that were added to this floor out of the blocks they are in. */
