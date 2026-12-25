@@ -4,6 +4,8 @@
   android:initialLayout="@layout/otamaps_widget_lunch"
   android:minWidth="110dp"
   android:minHeight="110dp"
+  android:previewImage="@drawable/otamaps_widget_lunch_preview"
+  android:previewLayout="@layout/otamaps_widget_lunch_preview"
   android:resizeMode="horizontal|vertical"
   android:targetCellWidth="2"
   android:targetCellHeight="2"

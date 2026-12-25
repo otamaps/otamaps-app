@@ -5,4 +5,22 @@
   <string name="otamaps_widget_lunch_label">Lounas</string>
   <string name="otamaps_widget_lunch_description">Oma lounasvuoro, ruokalan jono ja päivän ruoka.</string>
   <string name="otamaps_widget_loading">Avaa OtaMaps päivittääksesi.</string>
+
+  <!-- A made-up day for the widget picker, the same one as in the iOS gallery
+       (HomeWidgets.swift). -->
+  <string name="otamaps_widget_preview_day">Tänään</string>
+  <string name="otamaps_widget_preview_time_1">8.15</string>
+  <string name="otamaps_widget_preview_title_1">ENA04.1</string>
+  <string name="otamaps_widget_preview_room_1">A101</string>
+  <string name="otamaps_widget_preview_time_2">9.45</string>
+  <string name="otamaps_widget_preview_title_2">MAA05.2</string>
+  <string name="otamaps_widget_preview_room_2">B203</string>
+  <string name="otamaps_widget_preview_time_3">11.05</string>
+  <string name="otamaps_widget_preview_title_3">Lounas</string>
+  <string name="otamaps_widget_preview_time_4">11.45</string>
+  <string name="otamaps_widget_preview_title_4">FY03.1</string>
+  <string name="otamaps_widget_preview_room_4">C110</string>
+  <string name="otamaps_widget_preview_lunch_time">11.05–11.40</string>
+  <string name="otamaps_widget_preview_lunch_shift">2. vuoro</string>
+  <string name="otamaps_widget_preview_lunch_menu">Broileria kookoskastikkeessa\nKasviskeitto</string>
 </resources>

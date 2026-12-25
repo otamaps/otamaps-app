@@ -19,11 +19,12 @@ import java.util.Locale
  * Draws the timetable and lunch widgets from the stored [WidgetData], and keeps
  * them moving through the day without the app: an alarm at the next lesson
  * boundary, lunch boundary or queue expiry redraws them and sets the next one.
- * The alarm is inexact — a widget a minute or two late is fine, and it needs no
- * permission — unlike the lesson card's.
+ * See [setAlarm] for how close to the moment that is.
  */
 object HomeWidgets {
   private const val ALARM_REQUEST_CODE = 7201
+  /** The shortest window Android 12 and later reliably keep to. */
+  private const val ALARM_WINDOW_MS = 10L * 60 * 1000
 
   /** Redraws every placed widget of both kinds and sets the next alarm. */
   fun updateAll(context: Context) {
@@ -236,6 +237,30 @@ object HomeWidgets {
       add(midnight)
     }
     val next = moments.filter { it > now }.minOrNull() ?: return
-    alarms.set(AlarmManager.RTC, next * 1000, alarmIntent(context))
+    setAlarm(context, alarms, next)
+  }
+
+  /**
+   * On the minute when the user has allowed exact alarms, which the lesson card
+   * asks for; otherwise within ten minutes. A plain `set` is not enough: since
+   * Android 12 it may come up to an hour late, and the widget would go on
+   * marking a lesson that is over.
+   *
+   * RTC rather than RTC_WAKEUP, unlike the card's alarm: nobody sees a widget on
+   * a sleeping phone, and an alarm that came due meanwhile fires when it wakes.
+   */
+  private fun setAlarm(context: Context, alarms: AlarmManager, boundarySeconds: Long) {
+    // A second past, so that when it fires the boundary is behind us.
+    val at = boundarySeconds * 1000 + 1000
+    val pending = alarmIntent(context)
+    try {
+      if (LessonCardNotifier.canScheduleExactAlarms(context)) {
+        alarms.setExact(AlarmManager.RTC, at, pending)
+        return
+      }
+    } catch (_: SecurityException) {
+      // The permission was taken away between the check and the call.
+    }
+    alarms.setWindow(AlarmManager.RTC, at, ALARM_WINDOW_MS, pending)
   }
 }

@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What the widget picker shows on Android 12 and later: otamaps_widget_lunch.xml
+     with a made-up day filled in. Keep the two looking alike.
+     Android 11 and older show a picture of this layout instead, light and dark,
+     in drawable-xhdpi and drawable-night-xhdpi: redo it when this changes. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+  android:layout_width="match_parent"
+  android:layout_height="match_parent"
+  android:background="@drawable/otamaps_widget_background"
+  android:orientation="vertical"
+  android:padding="14dp">
+
+  <TextView
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:fontFamily="sans-serif-medium"
+    android:singleLine="true"
+    android:text="@string/otamaps_widget_lunch_label"
+    android:textColor="@color/otamaps_widget_lunch"
+    android:textSize="12sp" />
+
+  <TextView
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:fontFamily="sans-serif-medium"
+    android:singleLine="true"
+    android:text="@string/otamaps_widget_preview_lunch_time"
+    android:textColor="@color/otamaps_widget_text"
+    android:textSize="20sp" />
+
+  <TextView
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:text="@string/otamaps_widget_preview_lunch_shift"
+    android:textColor="@color/otamaps_widget_text_secondary"
+    android:textSize="12sp" />
+
+  <TextView
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:layout_marginTop="6dp"
+    android:ellipsize="end"
+    android:maxLines="4"
+    android:text="@string/otamaps_widget_preview_lunch_menu"
+    android:textColor="@color/otamaps_widget_text_secondary"
+    android:textSize="12sp" />
+</LinearLayout>
