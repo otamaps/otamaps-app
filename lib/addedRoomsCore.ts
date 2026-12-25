@@ -173,9 +173,22 @@ function withAccessibleWcs<T extends MapRoom & { id: string }>(rooms: T[]): T[] 
   return added.length ? [...rooms, ...added] : rooms;
 }
 
-/** The downloaded rooms with those that the map data lacks. */
+/** The hallway of the rooms 3100 to 3199, by the name that people use. */
+const RENAMED: Record<string, string> = { "31xx-käytävä": "31-käytävä" };
+
+function withKnownNames<T extends MapRoom>(rooms: T[]): T[] {
+  const named = (value: unknown) => RENAMED[String(value ?? "").trim().toLowerCase()];
+  if (!rooms.some((room) => named(room.title) || named(room.room_number))) return rooms;
+  return rooms.map((room) => {
+    const [title, number] = [named(room.title), named(room.room_number)];
+    if (!title && !number) return room;
+    return { ...room, ...(title && { title }), ...(number && { room_number: number }) };
+  });
+}
+
+/** The downloaded rooms with those that the map data lacks, and with names put right. */
 export function withAddedRooms<T extends MapRoom & { id: string }>(rooms: T[]): T[] {
-  return withAccessibleWcs(withTheatreStore(rooms));
+  return withAccessibleWcs(withTheatreStore(withKnownNames(rooms)));
 }
 
 /** Takes the insides of the WCs that were added to this floor out of the blocks they are in. */

@@ -828,6 +828,46 @@ test("hangs curtains with a gap in the middle, and stands panes of glass side by
   assert.ok(gapsOf(glass).every(([a, b]) => b - a < 0.05));
 });
 
+test("glazes the two classrooms on floor 4 towards the hallway south of them, and only there", () => {
+  const rooms = ["4219", "4223"].map((number, i) => ({
+    ...room("Opetustila", 4, rect(i * 20, 0, i * 20 + 15, 5)),
+    room_number: number,
+  }));
+  assert.ok(rooms.every((each) => frontShapes(4, [each]).every(({ properties }) => properties.kind === "pane")));
+  const across = reach(frontShapes(4, rooms), 1);
+  assert.ok(across[0] > -0.1 && across[1] < 0.1);
+  const walls = drawnWalls(4, rooms);
+  for (const x of [0, 20]) {
+    assert.equal(walls(rect(x - 0.1, -0.1, x + 15.1, 0.1).coordinates).length, 2);
+    assert.equal(walls(rect(x - 0.1, 4.9, x + 15.1, 5.1).coordinates).length, 1);
+  }
+});
+
+test("puts green curtains and glass on the side where the hallway of floor 3 is", () => {
+  const at = (title, room_number) => ({ ...room(title, 3, rect(0, 0, 7, 12)), room_number });
+  const near0 = ([from, to], line) => Math.abs(from - line) < 0.2 && Math.abs(to - line) < 0.2;
+  const east = frontShapes(3, [at("Opetustila", "3145")]);
+  assert.ok(ofKind(east, "greenCurtain", "greenCurtainFold").length > 20);
+  assert.ok(near0(reach(east, 0), 7));
+  assert.ok(near0(reach(frontShapes(3, [at("Opetustila", "3225")]), 1), 12));
+  // A window in the wall, from two metres after the corner by 3225 to one metre before the other.
+  const windowed = [at("Opetustila", "3226")];
+  const [from, to] = reach(frontShapes(3, windowed), 0);
+  near(from, 2);
+  near(to, 6);
+  assert.equal(drawnWalls(3, windowed)(rect(-0.1, 11.9, 7.1, 12.1).coordinates).length, 2);
+  // No wall in the map data here, so its solid ends are drawn too, up to both corners.
+  const open = frontShapes(3, [{ ...room("Opetustila", 3, rect(0, 0, 12, 6.8)), room_number: "3142" }]);
+  const solid = ofKind(open, "frontWall").map((each) => reach([each], 1)).sort((a, b) => a[0] - b[0]);
+  assert.equal(solid.length, 2);
+  [0, 2, 5.8, 6.8].forEach((end, i) => near(solid.flat()[i], end));
+  // The teachers' rooms have no number, and glass on both sides that the hallway passes.
+  const teachers = [at("Opettajat", null)];
+  const walls = drawnWalls(3, teachers);
+  const pieces = [rect(-0.1, -0.1, 7.1, 0.1), rect(-0.1, -0.1, 0.1, 12.1), rect(6.9, -0.1, 7.1, 12.1), rect(-0.1, 11.9, 7.1, 12.1)];
+  assert.deepEqual(pieces.map(({ coordinates }) => walls(coordinates).length), [2, 2, 1, 1]);
+});
+
 test("makes nothing in these rooms so small that the map would leave it out", () => {
   const shapes = [...theatreShapes(1, [OTASALI]), ...frontShapes(1, [CURTAINED, GLAZED])];
   for (const shape of shapes) {
@@ -1286,6 +1326,13 @@ test("opens floor 1 over the staircase down, on the map and in the model", () =>
   // Floor 2 sees only Piazza's part of floor 1.
   const part = floorModel(1, rooms, [DOWN], undefined, palette, rect(50, 0, 60, 10).coordinates[0].slice(0, -1));
   assert.ok(heights(part)[0] >= 0);
+});
+
+test("calls the hallway of floor 3 by the name people use", () => {
+  const rooms = [{ ...room("31xx-käytävä", 3, rect(0, 0, 9, 3)), room_number: "31xx-käytävä" }, room("3101", 3, rect(0, 3, 9, 9))];
+  const [hallway, other] = withAddedRooms(rooms);
+  assert.deepEqual([hallway.title, hallway.room_number], ["31-käytävä", "31-käytävä"]);
+  assert.equal(other, rooms[1]);
 });
 
 test("makes a room of the accessible WC between the two others across from the library", () => {

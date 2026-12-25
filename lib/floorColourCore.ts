@@ -77,6 +77,10 @@ export type FloorPalette = {
   seatOrange: string;
   curtain: string;
   curtainFold: string;
+  greenCurtain: string;
+  greenCurtainFold: string;
+  coatShelf: string;
+  coatShelfInside: string;
   greySofa: string;
   studioFloor: string;
   helmetFloor: string;
@@ -380,9 +384,12 @@ export function frontColours(palette: FloorPalette): Record<FrontKind, string> {
   return {
     curtain: palette.curtain,
     curtainFold: palette.curtainFold,
+    greenCurtain: palette.greenCurtain,
+    greenCurtainFold: palette.greenCurtainFold,
     // As the glass round Piazza.
     pane: palette.wall,
     curtainRail: palette.theatreStepEdge,
+    frontWall: palette.wall,
   };
 }
 
@@ -405,6 +412,13 @@ export function furnitureColours(
     fridge: palette.sofa,
     partition: palette.wall,
     toilet: palette.column,
+    // As the walls beside them, not white like the pillars round Piazza: Farrukh asked for that.
+    pillar: palette.wall,
+    coatShelf: palette.coatShelf,
+    coatShelfInside: palette.coatShelfInside,
+    wallBar: palette.coatShelfInside,
+    blackSofa: palette.theatreDark,
+    blackSofaSeat: palette.theatreStep,
     liftWall: palette.wall,
     liftDoor: palette.theatreMixer,
     liftSeam: palette.theatreStep,

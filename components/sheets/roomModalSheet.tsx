@@ -58,6 +58,8 @@ export interface RoomModalSheetMethods {
 
 interface RoomModalSheetProps {
   onDismiss?: () => void;
+  /** As it starts to slide away, with `true`, or comes back up. */
+  onClosingChange?: (isClosing: boolean) => void;
   /** Your friends, to say who is in the room now. */
   friends?: PlacedFriend[];
   /** Your next lesson, for the card of the room it is in. */
@@ -162,7 +164,7 @@ function dayScheduleEntries(
 }
 
 const RoomModalSheet = forwardRef<RoomModalSheetMethods, RoomModalSheetProps>(
-  ({ onDismiss, friends = [], ownLesson = null, onFriendPress }, ref) => {
+  ({ onDismiss, onClosingChange, friends = [], ownLesson = null, onFriendPress }, ref) => {
     const sheetRef = useRef<BottomSheetModal>(null);
     const activeRequestRef = useRef(0);
     const [room, setRoom] = useState<Room | null>(null);
@@ -349,6 +351,7 @@ const RoomModalSheet = forwardRef<RoomModalSheetMethods, RoomModalSheetProps>(
         ref={sheetRef}
         snapPoints={snapPoints}
         enablePanDownToClose
+        onAnimate={(_, to) => onClosingChange?.(to === -1)}
         onDismiss={() => {
           activeRequestRef.current += 1;
           setRoomId(null);

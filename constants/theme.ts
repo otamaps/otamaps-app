@@ -293,6 +293,12 @@ export type MapColours = {
   /** The curtains of room 1519, and every other fold of them. */
   curtain: string;
   curtainFold: string;
+  /** The curtains of 3145, 3146 and 3225, and every other fold of them. */
+  greenCurtain: string;
+  greenCurtainFold: string;
+  /** The coat shelves on floor 3, outside and inside. Its wall bars are as dark as the inside. */
+  coatShelf: string;
+  coatShelfInside: string;
   /** The sofas in the hallway beside Otasali and in Temenurkka, a little green as in the photos. */
   greySofa: string;
   labelOnTheatre: string;
@@ -404,6 +410,10 @@ export const mapColors: { light: MapColours; dark: MapColours } = {
     poolCloth: "#3F9A68",
     curtain: "#B3202E",
     curtainFold: "#8E1825",
+    greenCurtain: "#61AE5B",
+    greenCurtainFold: "#4C9449",
+    coatShelf: "#A3A877",
+    coatShelfInside: "#7E845A",
     greySofa: "#7B8483",
     labelOnTheatre: "#F4F5F7",
     lesson: "#E1EBFE",
@@ -487,6 +497,10 @@ export const mapColors: { light: MapColours; dark: MapColours } = {
     poolCloth: "#357D56",
     curtain: "#8D202C",
     curtainFold: "#711A26",
+    greenCurtain: "#4F8A4E",
+    greenCurtainFold: "#407640",
+    coatShelf: "#818663",
+    coatShelfInside: "#656A4D",
     greySofa: "#626968",
     labelOnTheatre: "#E4E7EB",
     lesson: "#9DB7E8",

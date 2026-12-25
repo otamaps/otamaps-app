@@ -9,6 +9,7 @@ import {
 import GlobalSearch, { SEARCH_HEIGHT } from "@/components/globalSearch";
 import { FloorMoveLayers, useFloorModels, useFloorMove } from "@/components/map/FloorMoveLayers";
 import { FloorStepper } from "@/components/map/FloorStepper";
+import { RoomOutlines } from "@/components/map/RoomOutlines";
 import {
   GlassSurface,
   HAS_LIQUID_GLASS,
@@ -216,7 +217,7 @@ const emptyGeoJSON: GeoJSON.FeatureCollection = {
   features: [],
 };
 
-/** The rooms with an outline: the one you opened, and your next lesson's. */
+/** The rooms with a pale blue floor: the one you opened, and your next lesson's. */
 const IS_MARKED = [
   "any",
   ["==", ["get", "isSelected"], true],
@@ -253,11 +254,14 @@ const WALL_LIGHT = {
 };
 /** The camera's tilt: enough to stand the walls up, and still a floor plan. */
 const MAP_PITCH = 35;
-/** Opening zoom: close enough to read the room numbers around you. */
+/** Opening zoom: one end of the school, with the whole of its hall in view. */
 const MAP_START_ZOOM = 17.6;
-/** The rooms' labels go as you zoom out from there, before they cover the rooms, and fade over the last bit. */
-const LABELS_FROM_ZOOM = 17.2;
-const LABELS_WHOLE_ZOOM = 17.4;
+/**
+ * The rooms' labels are there only from close by, and fade over the last bit. Further
+ * out they covered the rooms, so the map opens without them, as Farrukh asked.
+ */
+const LABELS_FROM_ZOOM = 18;
+const LABELS_WHOLE_ZOOM = 18.3;
 /** Zoom when the map flies to a room or a person, with the rooms beside it still in view. */
 const FOCUS_ZOOM = 18.5;
 /** A face this close to a room's label would cover it. */
@@ -640,6 +644,10 @@ export default function HomeScreen() {
     fetchFeatures,
   } = useFeatureStore();
   const [selectedRoomId, setSelectedRoomId] = useState<string | null>(null);
+  // The room is let go only when its card is gone, so its blue stayed on the
+  // map with nothing open. It goes as the card starts to close instead.
+  const [isRoomCardClosing, setIsRoomCardClosing] = useState(false);
+  const markedRoomId = isRoomCardClosing ? null : selectedRoomId;
   const fetchRoomsRef = useRef(fetchRooms);
   const [friendId, setFriendId] = useState("");
   // Every friend with where they are, worked out once here for the pins, the
@@ -763,6 +771,8 @@ export default function HomeScreen() {
         );
         setSelectedFloor(room.floor);
       }
+      // Tapped while the last card is on its way out, which may turn back without a word.
+      setIsRoomCardClosing(false);
 
       // Ruokalinjasto is a queue rather than a room: what someone wants on
       // tapping it is how long the line is and what is being served, not the
@@ -1019,17 +1029,17 @@ export default function HomeScreen() {
   const upperFloorColour = useMemo(() => {
     const room = roomsWithGeometry.find(({ id }) => id === winding?.roomId);
     if (!room) return mapPalette.classroom;
-    return selectedRoomId === room.id || lessonRoom?.id === room.id
+    return markedRoomId === room.id || lessonRoom?.id === room.id
       ? markedColourOfRoom(mapPalette, room)
       : colourOfRoom(mapPalette, 1, room);
-  }, [roomsWithGeometry, winding, selectedRoomId, lessonRoom, mapPalette]);
+  }, [roomsWithGeometry, winding, markedRoomId, lessonRoom, mapPalette]);
 
   const roomsGeoJSON = useMemo(() => {
     if (flat === null) return emptyGeoJSON;
     const features = roomsWithGeometry.flatMap((room) => {
       // Piazza's own layers draw it.
       if (room.floor !== flat || (piazza && isPiazza(room.title))) return [];
-      const isMarked = selectedRoomId === room.id || lessonRoom?.id === room.id;
+      const isMarked = markedRoomId === room.id || lessonRoom?.id === room.id;
       return [
         {
           type: "Feature",
@@ -1056,7 +1066,7 @@ export default function HomeScreen() {
   }, [
     roomsWithGeometry,
     flat,
-    selectedRoomId,
+    markedRoomId,
     lessonRoom,
     mapPalette,
     piazza,
@@ -1075,15 +1085,34 @@ export default function HomeScreen() {
             geometry: deck ? { type: "Polygon", coordinates: [deck] } : room.geometry,
             properties: {
               id: room.id,
-              isSelected: selectedRoomId === room.id,
+              isSelected: markedRoomId === room.id,
               isLesson: lessonRoom?.id === room.id,
               up: spiral?.roomId === room.id ? spiral.up : 0,
             } satisfies RoomFeatureProperties,
           };
         }),
       }) as any,
-    [filteredRoomsWithGeometry, shown, piazzas, selectedRoomId, lessonRoom, spiral],
+    [filteredRoomsWithGeometry, shown, piazzas, markedRoomId, lessonRoom, spiral],
   );
+
+  /** The room you opened, for its outline. */
+  const outlinedRoom = useMemo(() => {
+    const feature = (shownRoomsGeoJSON.features as { geometry: GeoJSON.Geometry; properties: RoomFeatureProperties }[])
+      .find(({ properties }) => properties.isSelected);
+    return feature
+      ? { id: feature.properties.id, geometry: feature.geometry, up: feature.properties.up }
+      : null;
+  }, [shownRoomsGeoJSON]);
+  /** Clear of the walls, which rise as the map zooms in. */
+  const outlineHeight = [
+    "interpolate",
+    ["linear"],
+    ["zoom"],
+    16,
+    lift + MARK_M,
+    17.3,
+    ["+", lift + WALL_HEIGHT_M + MARK_M, ["get", "up"]],
+  ] as any;
 
   // The slab under the rooms: the floor's outline, corridors and all, or the
   // rooms themselves on a floor whose outline is not known.
@@ -1145,7 +1174,7 @@ export default function HomeScreen() {
             subtitle: roomSubtitle(room.title, room.room_number),
             shift: labelShift(centre, faces, LABEL_CLEARANCE_M),
             minor: category === "wc" || category === "lift",
-            accent: selectedRoomId === room.id || lessonRoom?.id === room.id,
+            accent: markedRoomId === room.id || lessonRoom?.id === room.id,
             onBlack: isBlackRoom(room.title, room.room_number),
             up: spiral?.roomId === room.id ? spiral.up : 0,
           },
@@ -1153,7 +1182,7 @@ export default function HomeScreen() {
       ];
     });
     return { type: "FeatureCollection", features } as GeoJSON.FeatureCollection;
-  }, [filteredRoomsWithGeometry, friendPins, shown, selectedRoomId, lessonRoom, piazzas, spiral]);
+  }, [filteredRoomsWithGeometry, friendPins, shown, markedRoomId, lessonRoom, piazzas, spiral]);
 
   const queueGeoJSON = useMemo(() => {
     if (
@@ -1744,25 +1773,17 @@ export default function HomeScreen() {
               />
               <LineLayer
                 id="room-outlines"
-                filter={IS_MARKED}
+                filter={["==", ["get", "isLesson"], true]}
                 style={{
                   lineColor: mapPalette.accent,
                   lineJoin: "round",
-                  lineWidth: ["case", ["==", ["get", "isSelected"], true], 3, 2],
+                  lineWidth: 2,
                   lineElevationReference: "ground",
-                  // Clear of the walls, which rise as the map zooms in.
-                  lineZOffset: [
-                    "interpolate",
-                    ["linear"],
-                    ["zoom"],
-                    16,
-                    lift + MARK_M,
-                    17.3,
-                    ["+", lift + WALL_HEIGHT_M + MARK_M, ["get", "up"]],
-                  ],
+                  lineZOffset: outlineHeight,
                 }}
               />
             </ShapeSource>
+            <RoomOutlines floor={shown} room={outlinedRoom} height={outlineHeight} />
 
             <ShapeSource id="stairIconsSource" shape={stairIconsGeoJSON}>
               <SymbolLayer
@@ -2270,7 +2291,9 @@ export default function HomeScreen() {
             ref={roomModalRef}
             onDismiss={() => {
               setSelectedRoomId(null);
+              setIsRoomCardClosing(false);
             }}
+            onClosingChange={setIsRoomCardClosing}
             friends={placedFriends}
             ownLesson={
               nextLesson && lessonRoom
