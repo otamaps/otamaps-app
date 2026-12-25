@@ -1,7 +1,7 @@
 import { askForBackgroundLocation } from "@/components/friends/BackgroundLocationPrompt";
 import { PlaceDisc } from "@/components/map/MapSheetCards";
 import { nativeListColors, sheetPalette } from "@/components/sheets/sheetTheme";
-import { useTheme } from "@/components/ui";
+import { Pressable, useTheme } from "@/components/ui";
 import { fonts } from "@/constants/typography";
 import {
   onBackgroundLocationAnswered,
@@ -12,7 +12,7 @@ import {
 import { reportHandledError } from "@/lib/sentry";
 import { useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useState, type ComponentProps } from "react";
-import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
+import { Alert, StyleSheet, Text, View } from "react-native";
 
 /**
  * What the friends list says to someone with no friends yet. The map is only

@@ -1,8 +1,8 @@
 import { nativeListColors } from "@/components/sheets/sheetTheme";
-import { useTheme } from "@/components/ui";
+import { Pressable, useTheme } from "@/components/ui";
 import { fonts } from "@/constants/typography";
 import { getReadableLabelColor } from "@/lib/color";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 
 type Props = {
   /** Your own name — only its first letter is shown, on the avatar. */

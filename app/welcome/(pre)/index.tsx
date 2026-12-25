@@ -1,3 +1,4 @@
+import { Pressable } from "@/components/ui";
 import {
   createWilmaAccount,
   completePendingLegacyLink,
@@ -25,7 +26,6 @@ import {
   ImageBackground,
   KeyboardAvoidingView,
   Platform,
-  Pressable,
   ScrollView,
   StyleSheet,
   Text,

@@ -70,6 +70,13 @@ export const colors = {
   mapControl: "#F3F4F5",
   mapControlDark: "#2B2C2F",
 
+  /**
+   * The ripple under a finger on Android, over a card and over a filled
+   * button alike. Android's own strengths for the two themes.
+   */
+  ripple: "rgba(0,0,0,0.12)",
+  rippleDark: "rgba(255,255,255,0.16)",
+
   /** Dims the whole screen behind a question that has to be answered first. */
   scrim: "rgba(0,0,0,0.42)",
 

@@ -61,6 +61,7 @@
     "plugins": [
       "expo-router",
       "./plugins/withNotifeeAndroid",
+      "./plugins/withAndroidBackPreview",
       "./plugins/withIosGoogleModularHeaders",
       "./plugins/withIosForceQuitNotification",
       "./plugins/withIosSegmentedControlFont",

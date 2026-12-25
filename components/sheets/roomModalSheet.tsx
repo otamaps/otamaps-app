@@ -1,3 +1,4 @@
+import { Pressable } from "@/components/ui";
 import FriendItem, { FRIEND_ROW_SEPARATOR_INSET } from "@/components/friendItem";
 import { fonts } from "@/constants/typography";
 import DayScheduleSection, {
@@ -44,7 +45,6 @@ import React, {
 import {
   ActivityIndicator,
   Image,
-  Pressable,
   StyleSheet,
   Text,
   useColorScheme,
@@ -378,6 +378,7 @@ const RoomModalSheet = forwardRef<RoomModalSheetMethods, RoomModalSheetProps>(
               accessibilityRole="button"
               accessibilityLabel="Sulje"
               hitSlop={8}
+              rippleRadius={18}
               onPress={close}
               style={({ pressed }) => [!HAS_LIQUID_GLASS && pressed && styles.pressed]}
             >

@@ -1,7 +1,7 @@
 import { PlaceDisc } from "@/components/map/MapSheetCards";
 import { PlatformSymbol } from "@/components/PlatformSymbol";
-import { AppText, Button, useTheme } from "@/components/ui";
-import { sheet } from "@/constants/theme";
+import { AppText, Button, Pressable, useTheme } from "@/components/ui";
+import { radii, sheet } from "@/constants/theme";
 import {
   setBackgroundLocationAnswered,
   setBackgroundLocationAsked,
@@ -20,7 +20,6 @@ import {
   Linking,
   Modal,
   Platform,
-  Pressable,
   ScrollView,
   StyleSheet,
   View,
@@ -182,6 +181,7 @@ export function BackgroundLocationPrompt() {
             <Button title="Ota käyttöön" onPress={() => void accept()} loading={busy} />
             <Pressable
               onPress={decline}
+              rippleRadius={radii.pill}
               disabled={busy}
               accessibilityRole="button"
               accessibilityState={{ disabled: busy }}

@@ -1,16 +1,16 @@
 import { FriendFaces } from "@/components/friends/FriendFaces";
-import { AppText, useTheme } from "@/components/ui";
+import { AppText, Pressable, useTheme } from "@/components/ui";
 import { colors, radii } from "@/constants/theme";
 import { fonts } from "@/constants/typography";
-import { inviteFriend } from "@/lib/friendSharing";
+import { declineInvite, inviteFriend, mayOfferInvite } from "@/lib/friendSharing";
 import { useLunchNow } from "@/lib/lunchNow";
 import { reportHandledError } from "@/lib/sentry";
 import { durationText, firstNames, type TodayCard as Card, untilText } from "@/lib/todayCardCore";
 import { type AgendaLesson, finnishClock, roomBadge } from "@/lib/wilma/dayAgendaCore";
 import { parseLocalISO, shortDateLabel, weekdayLabel } from "@/lib/wilma/scheduleDates";
 import { router } from "expo-router";
-import { useState } from "react";
-import { Alert, Pressable, StyleSheet, View } from "react-native";
+import { useEffect, useState } from "react";
+import { Alert, StyleSheet, View } from "react-native";
 
 /** The canteen queue's name on the map, whose card has the menu and the queue. */
 const CANTEEN_ROOM = "Ruokalinjasto";
@@ -70,12 +70,30 @@ function detail(card: Card, menu: string | null): string | null {
  * look. A tap goes to the room it names on the map.
  *
  * With no friends yet, the friends' line says what would be there instead,
- * where someone is wondering exactly that.
+ * where someone is wondering exactly that — until they say "Ei kiitos".
  */
 export function TodayCard({ card, hasFriends }: { card: Card; hasFriends: boolean | null }) {
   const theme = useTheme();
   const { menu, queue } = useLunchNow(card.kind === "lunch");
   const [inviting, setInviting] = useState(false);
+  // Off until the saved answer is read, so a declined offer never flashes up.
+  const [offering, setOffering] = useState(false);
+  useEffect(() => {
+    let gone = false;
+    mayOfferInvite()
+      .then((may) => {
+        if (!gone) setOffering(may);
+      })
+      .catch(() => undefined);
+    return () => {
+      gone = true;
+    };
+  }, []);
+  const decline = () => {
+    setOffering(false);
+    // Not saved, it is only asked once more.
+    void declineInvite().catch(() => undefined);
+  };
 
   const { title, trailing } = heading(card, queue);
   const more = detail(card, menu);
@@ -101,6 +119,7 @@ export function TodayCard({ card, hasFriends }: { card: Card; hasFriends: boolea
     <View style={[styles.card, { backgroundColor: theme.card }]}>
       <Pressable
         onPress={showMap}
+        rippleRadius={radii.sm}
         disabled={!room}
         accessibilityRole={room ? "button" : "text"}
         accessibilityLabel={[title, trailing, more, together].filter(Boolean).join(", ")}
@@ -132,14 +151,21 @@ export function TodayCard({ card, hasFriends }: { card: Card; hasFriends: boolea
         ) : null}
       </Pressable>
 
-      {hasFriends === false ? (
+      {hasFriends === false && offering ? (
         <>
           <AppText variant="bodySmall" color="textMuted" style={styles.detail}>
             {card.kind === "free"
               ? "Kuka muu on vapaana? Kun kaverisi ovat mukana, näet heidät tässä."
               : "Kun kaverisi ovat mukana, näet tässä, ketkä ovat samalla tunnilla."}
           </AppText>
-          <CardButton label="Kutsu kaveri" onPress={() => void invite()} busy={inviting} filled />
+          <View style={styles.buttons}>
+            <View style={styles.third}>
+              <CardButton label="Ei kiitos" onPress={decline} />
+            </View>
+            <View style={styles.twoThirds}>
+              <CardButton label="Kutsu kaveri" onPress={() => void invite()} busy={inviting} filled />
+            </View>
+          </View>
         </>
       ) : card.kind === "free" ? (
         <CardButton label="Näytä kartalla" onPress={showMap} />
@@ -187,13 +213,17 @@ const styles = StyleSheet.create({
   detail: { marginTop: 3 },
   together: { flexDirection: "row", alignItems: "center", gap: 8, marginTop: 8 },
   togetherText: { flex: 1 },
+  buttons: { flexDirection: "row", gap: 10 },
+  third: { flex: 1 },
+  twoThirds: { flex: 2 },
   button: {
     marginTop: 12,
     minHeight: 40,
     borderRadius: radii.pill,
     alignItems: "center",
     justifyContent: "center",
-    paddingHorizontal: 16,
+    // Narrow, so that "Ei kiitos" fits a third of a small phone on one line.
+    paddingHorizontal: 10,
   },
   pressed: { opacity: 0.6 },
 });

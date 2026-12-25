@@ -1,13 +1,17 @@
 import { MaterialIcons } from "@expo/vector-icons";
 import type { ReactNode } from "react";
-import { Pressable, StyleSheet, View, type ViewStyle } from "react-native";
+import { Platform, StyleSheet, View, type ViewStyle } from "react-native";
 import { useInSurface } from "./Surface";
+import { Pressable } from "./Pressable";
 import { useTheme } from "./theme";
 
 type Props = {
   children: ReactNode;
   onPress?: () => void;
-  /** The trailing disclosure arrow. On by default when the row is tappable. */
+  /**
+   * The trailing disclosure arrow. On by default when the row is tappable, and
+   * never on Android, where a list row has none.
+   */
   chevron?: boolean;
   accessibilityLabel?: string;
   style?: ViewStyle;
@@ -27,7 +31,7 @@ export function Row({ children, onPress, chevron, accessibilityLabel, style }: P
   // Inside a Surface the group draws the separators, so the row must not add
   // its own on top of them.
   const inSurface = useInSurface();
-  const showChevron = chevron ?? Boolean(onPress);
+  const showChevron = Platform.OS === "ios" && (chevron ?? Boolean(onPress));
 
   const content = (
     <>

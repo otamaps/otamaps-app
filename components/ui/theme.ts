@@ -46,6 +46,8 @@ export type Palette = {
   scrim: string;
   /** The fill of a control floating over the map, where there is no glass. */
   mapControl: string;
+  /** Android's ripple; `Pressable` draws it. */
+  ripple: string;
   /** The wash over a day with no school on it, such as a weekend. */
   offDay: string;
   /** The current-time line across the timetable. */
@@ -88,6 +90,7 @@ const LIGHT: Palette = {
   placeholder: colors.placeholder,
   scrim: colors.scrim,
   mapControl: colors.mapControl,
+  ripple: colors.ripple,
   offDay: colors.offDay,
   nowLine: colors.nowLine,
   onSolidTint: colors.onSolidTint,
@@ -121,6 +124,7 @@ const DARK: Palette = {
   placeholder: colors.placeholderDark,
   scrim: colors.scrim,
   mapControl: colors.mapControlDark,
+  ripple: colors.rippleDark,
   offDay: colors.offDayDark,
   nowLine: colors.nowLineDark,
   onSolidTint: colors.onSolidTint,

@@ -20,6 +20,7 @@ import {
 } from "@/lib/bleTrackingRuntime";
 import { clearLessonLiveActivity } from "@/lib/lessonLiveActivity";
 import { supabase } from "@/lib/supabase";
+import { useBackPreview } from "@/lib/useBackPreview";
 import { getTrackingConsentChoices } from "@/lib/userPreferences";
 import { clearWidgetData } from "@/lib/widgetData";
 import { liteClient as algoliasearch } from "algoliasearch/lite";
@@ -57,6 +58,7 @@ function useLoadedAssets() {
 
 function RootLayoutNav() {
   const fontsLoaded = useLoadedAssets();
+  useBackPreview();
   const isDark = useColorScheme() === "dark";
 
   useEffect(() => {

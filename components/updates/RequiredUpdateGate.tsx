@@ -1,3 +1,4 @@
+import { Pressable } from "@/components/ui";
 import { reportHandledError } from "@/lib/sentry";
 import { isTransientNetworkError } from "@/lib/networkErrors";
 import { MaterialIcons } from "@expo/vector-icons";
@@ -7,7 +8,6 @@ import {
   ActivityIndicator,
   AppState,
   Modal,
-  Pressable,
   StyleSheet,
   Text,
   useColorScheme,

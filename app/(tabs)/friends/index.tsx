@@ -4,7 +4,7 @@ import { BackgroundLocationRow, InviteFriendsCard, NotSharingRow } from "@/compo
 import { OfflineNotice } from "@/components/OfflineNotice";
 import { PlatformSymbol } from "@/components/PlatformSymbol";
 import FriendModalSheet, { type FriendModalSheetRef } from "@/components/sheets/friendModalSheet";
-import { AppText, BarRowTitle, Row, RowIcon, StateView, Surface, useNativeHeader, useTheme } from "@/components/ui";
+import { AppText, BarRowTitle, Pressable, Row, RowIcon, StateView, Surface, useNativeHeader, useTheme } from "@/components/ui";
 import { colors, radii, tint } from "@/constants/theme";
 import { fonts } from "@/constants/typography";
 import { comparePlaced, friendPlace } from "@/lib/friendPresenceCore";
@@ -26,7 +26,7 @@ import { fetchOwnProfile } from "@/lib/userProfile";
 import { useWhileVisible } from "@/lib/useWhileVisible";
 import { router, Stack, useFocusEffect } from "expo-router";
 import { useCallback, useMemo, useRef, useState } from "react";
-import { FlatList, Platform, Pressable, RefreshControl, StyleSheet, View } from "react-native";
+import { FlatList, Platform, RefreshControl, StyleSheet, View } from "react-native";
 
 /** As often as the map asks, so the two never disagree for long. */
 const REFRESH_MS = 30_000;
@@ -153,7 +153,7 @@ export default function FriendsScreen() {
       ...baseHeader,
       headerRight: () => (
         <View style={styles.androidActions}>
-          <Pressable onPress={openAdd} accessibilityRole="button" accessibilityLabel={addLabel} hitSlop={8}>
+          <Pressable onPress={openAdd} accessibilityRole="button" accessibilityLabel={addLabel} hitSlop={8} inBar>
             <PlatformSymbol ios="person.badge.plus" android="person_add" size={24} tintColor={theme.text} />
           </Pressable>
           <Pressable
@@ -161,6 +161,7 @@ export default function FriendsScreen() {
             accessibilityRole="button"
             accessibilityLabel="Oma profiili ja asetukset"
             hitSlop={8}
+            inBar
           >
             <PlatformSymbol ios="person.crop.circle" android="account_circle" size={24} tintColor={theme.text} />
           </Pressable>

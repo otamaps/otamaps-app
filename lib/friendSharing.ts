@@ -12,7 +12,19 @@ import { fetchOwnProfile } from "./userProfile";
 const BACKGROUND_ANSWERED_KEY = "background_location_answered_v1";
 /** Set once the question has been on screen, answered or not. */
 const BACKGROUND_ASKED_KEY = "background_location_asked_v1";
+/** Set once "Ei kiitos" has been said to the invitation on the Tänään card. */
+const INVITE_DECLINED_KEY = "today_invite_declined_v1";
 const answerListeners = new Set<() => void>();
+
+/** Whether the Tänään card may still suggest inviting a friend. */
+export async function mayOfferInvite(): Promise<boolean> {
+  return !(await AsyncStorage.getItem(INVITE_DECLINED_KEY));
+}
+
+/** Kept for good: the map and the Kaverit tab still have the invitation. */
+export async function declineInvite(): Promise<void> {
+  await AsyncStorage.setItem(INVITE_DECLINED_KEY, "1");
+}
 
 /**
  * Records the choice to show one's position to friends, then starts looking

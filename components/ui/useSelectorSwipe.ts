@@ -1,3 +1,4 @@
+import { tickSelection } from "@/lib/haptics";
 import { useMemo } from "react";
 import { Gesture } from "react-native-gesture-handler";
 
@@ -34,7 +35,10 @@ export function useSelectorSwipe<T extends string>(
           const left = event.translationX < -MIN_DISTANCE || event.velocityX < -MIN_VELOCITY;
           const right = event.translationX > MIN_DISTANCE || event.velocityX > MIN_VELOCITY;
           const next = options[left ? index + 1 : right ? index - 1 : index];
-          if (next && next[0] !== value) onChange(next[0]);
+          if (next && next[0] !== value) {
+            tickSelection();
+            onChange(next[0]);
+          }
         }),
     [options, value, onChange],
   );

@@ -3,7 +3,7 @@ import { TimeGrid } from "@/components/home/TimeGrid";
 import { GlassSurface, HAS_LIQUID_GLASS } from "@/components/map/GlassSurface";
 import { PlatformSymbol } from "@/components/PlatformSymbol";
 import { nativeListColors, sheetPalette } from "@/components/sheets/sheetTheme";
-import { AppText, useTheme } from "@/components/ui";
+import { AppText, DisclosureArrow, Pressable, useTheme } from "@/components/ui";
 import { colors } from "@/constants/theme";
 import { formatClassLabel } from "@/lib/classLabel";
 import { getReadableLabelColor } from "@/lib/color";
@@ -24,7 +24,6 @@ import {
   Alert,
   Dimensions,
   Modal,
-  Pressable,
   StyleSheet,
   Text,
   TextInput,
@@ -276,6 +275,7 @@ export default function FriendProfileSheetContent({
           accessibilityRole="button"
           accessibilityLabel="Sulje kaverin tiedot"
           hitSlop={8}
+          rippleRadius={18}
           onPress={onClose}
           style={({ pressed }) => [
             !HAS_LIQUID_GLASS && pressed && styles.pressed,
@@ -326,13 +326,7 @@ export default function FriendProfileSheetContent({
           )}
         </View>
         {canShowOnMap && (
-          <PlatformSymbol
-            ios="chevron.right"
-            android="chevron_right"
-            size={13}
-            weight="semibold"
-            tintColor={list.tertiaryLabel}
-          />
+          <DisclosureArrow size={13} color={list.tertiaryLabel} />
         )}
       </Pressable>
 

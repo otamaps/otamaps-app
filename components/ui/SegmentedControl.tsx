@@ -1,7 +1,9 @@
 import { fonts } from "@/constants/typography";
+import { tickSelection } from "@/lib/haptics";
 import { Host, Picker, Text as SwiftText } from "@expo/ui/swift-ui";
 import { pickerStyle, tag } from "@expo/ui/swift-ui/modifiers";
-import { Platform, Pressable, StyleSheet, Text, View, type ViewStyle } from "react-native";
+import { Platform, StyleSheet, Text, View, type ViewStyle } from "react-native";
+import { Pressable } from "./Pressable";
 import { useTheme } from "./theme";
 
 type Props<T extends string> = {
@@ -67,7 +69,10 @@ function UnderlineTabs<T extends string>({ value, onChange, options, style }: Pr
             accessibilityRole="tab"
             accessibilityState={{ selected: active }}
             style={[styles.tab, active && { borderBottomColor: theme.accent }]}
-            onPress={() => onChange(optionValue)}
+            onPress={() => {
+              if (!active) tickSelection();
+              onChange(optionValue);
+            }}
           >
             <Text
               style={[

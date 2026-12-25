@@ -1,6 +1,6 @@
 import { FriendFaces } from "@/components/friends/FriendFaces";
 import { LunchPill } from "@/components/schedule/LunchPill";
-import { AppText, useTheme } from "@/components/ui";
+import { AppText, Pressable, useTheme } from "@/components/ui";
 import { colors, radii } from "@/constants/theme";
 import { fonts } from "@/constants/typography";
 import { type FriendDay, firstNames, friendsFree, friendsInLesson } from "@/lib/todayCardCore";
@@ -24,7 +24,6 @@ import {
   ActivityIndicator,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
-  Pressable,
   StyleSheet,
   View,
   type ViewToken,
@@ -360,7 +359,9 @@ const DayColumn = memo(function DayColumn({
               exam does not keep an empty slot that makes the row taller. */}
           {day?.exams.length ? <View style={[styles.examDot, { backgroundColor: theme.accent }]} /> : null}
         </View>
-        <View style={[styles.headingDate, isToday && { backgroundColor: theme.accent }]}>
+        {/* Not collapsable, or it is square on Android once the day changes; see
+            `StripCell` in `WilmaHome`. */}
+        <View collapsable={false} style={[styles.headingDate, isToday && { backgroundColor: theme.accent }]}>
           <AppText
             variant="rowTitle"
             style={{

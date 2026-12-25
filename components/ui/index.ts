@@ -1,8 +1,10 @@
 export { AppHeader } from "./AppHeader";
 export { AppText } from "./AppText";
 export { Button } from "./Button";
+export { DisclosureArrow } from "./DisclosureArrow";
 export { GlassSegmentedControl } from "./GlassSegmentedControl";
 export { BarRowTitle, useNativeHeader } from "./nativeHeader";
+export { Pressable } from "./Pressable";
 export { Row } from "./Row";
 export { RowIcon } from "./RowIcon";
 export { Screen } from "./Screen";

@@ -1,4 +1,4 @@
-import { AppText, Row, StateView, useNativeHeader, useTheme } from "@/components/ui";
+import { AppText, Pressable, Row, StateView, useNativeHeader, useTheme } from "@/components/ui";
 import { colors } from "@/constants/theme";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import {
@@ -10,7 +10,7 @@ import { wilmaPageErrorText } from "@/lib/wilma/wilmaErrors";
 import { MaterialIcons } from "@expo/vector-icons";
 import { Stack, useRouter } from "expo-router";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { FlatList, Pressable, RefreshControl, StyleSheet, View } from "react-native";
+import { FlatList, RefreshControl, StyleSheet, View } from "react-native";
 import ReanimatedSwipeable from "react-native-gesture-handler/ReanimatedSwipeable";
 
 /**

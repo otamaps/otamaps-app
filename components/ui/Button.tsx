@@ -1,5 +1,6 @@
-import { ActivityIndicator, Pressable, StyleSheet } from "react-native";
+import { ActivityIndicator, StyleSheet } from "react-native";
 import { AppText } from "./AppText";
+import { Pressable } from "./Pressable";
 import { useTheme } from "./theme";
 
 type Props = {

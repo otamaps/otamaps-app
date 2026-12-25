@@ -1,3 +1,4 @@
+import { Pressable } from "@/components/ui";
 import {
   getAdminQueueActivity,
   getQueueColor,
@@ -17,7 +18,6 @@ import React, { useCallback, useEffect, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
-  Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,

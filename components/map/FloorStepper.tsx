@@ -1,9 +1,10 @@
 import { PlatformSymbol } from "@/components/PlatformSymbol";
-import { useTheme } from "@/components/ui";
+import { Pressable, useTheme } from "@/components/ui";
+import { tickSelection } from "@/lib/haptics";
 import { fonts } from "@/constants/typography";
 import * as Haptics from "expo-haptics";
 import { useEffect, type ComponentProps } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import Animated, {
   useAnimatedStyle,
@@ -170,7 +171,10 @@ function StepButton({
   const theme = useTheme();
   return (
     <Pressable
-      onPress={onPress}
+      onPress={() => {
+        tickSelection();
+        onPress();
+      }}
       disabled={disabled}
       hitSlop={4}
       accessibilityRole="button"

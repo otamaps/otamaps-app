@@ -34,6 +34,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Linking from "expo-linking";
 import * as Notifications from "expo-notifications";
 import {
+  Pressable,
   AppText,
   Row,
   StateView,
@@ -43,7 +44,7 @@ import {
 } from "@/components/ui";
 import { router, Stack } from "expo-router";
 import { useEffect, useState } from "react";
-import { Alert, Platform, Pressable, ScrollView, StyleSheet, Switch, View } from "react-native";
+import { Alert, Platform, ScrollView, StyleSheet, Switch, View } from "react-native";
 
 type Banner = { message: string; actionLabel?: string; onAction?: () => void };
 

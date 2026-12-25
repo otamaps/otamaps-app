@@ -40,7 +40,7 @@ import RoomModalSheet, {
   RoomModalSheetMethods,
 } from "@/components/sheets/roomModalSheet";
 import { nativeListColors, sheetPalette } from "@/components/sheets/sheetTheme";
-import { StateView, useTheme } from "@/components/ui";
+import { DisclosureArrow, Pressable, StateView, useTheme } from "@/components/ui";
 import { colors, DEFAULT_USER_COLOR } from "@/constants/theme";
 import { BLELocationService } from "@/lib/bleLocationService";
 import { getReadableLabelColor } from "@/lib/color";
@@ -141,8 +141,8 @@ import React, {
   useState,
 } from "react";
 import {
+  BackHandler,
   Platform,
-  Pressable,
   StyleSheet,
   Text,
   useColorScheme,
@@ -1456,6 +1456,24 @@ export default function HomeScreen() {
     if (!cardOpen.current) mapBottomSheetRef.current?.snapToMid();
   }, []);
 
+  // Android's back closes what lies over the map before it leaves the tab, as
+  // it does in every map app: the card, then a friends list pulled up tall.
+  // The search field has a handler of its own. iOS has no back button.
+  useFocusEffect(
+    useCallback(() => {
+      const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
+        if (canteenVisible) setCanteenVisible(false);
+        else if (friendId) friendModalRef.current?.close();
+        else if (selectedRoomId) roomModalRef.current?.close();
+        else if (mapBottomSheetRef.current?.getCurrentSnapIndex() === 2) {
+          mapBottomSheetRef.current.snapToMid();
+        } else return false;
+        return true;
+      });
+      return () => subscription.remove();
+    }, [canteenVisible, friendId, selectedRoomId]),
+  );
+
   // A function of whether the search shows it, so its glass can hide itself.
   const recenterButton = (visible: boolean) => (
     <Pressable
@@ -1464,6 +1482,7 @@ export default function HomeScreen() {
       accessibilityState={{ disabled: !userCoordinates, selected: isCentered }}
       disabled={!userCoordinates || !visible}
       onPress={recenterOnUser}
+      rippleRadius={SEARCH_HEIGHT / 2}
       // Real glass answers a touch itself; the blur fallback needs a cue.
       style={({ pressed }) => [!HAS_LIQUID_GLASS && pressed && { opacity: 0.6 }]}
     >
@@ -2169,7 +2188,7 @@ export default function HomeScreen() {
                     style={styles.pillShrink}
                   >
                     {/* Dressed as a button rather than a label: a filled badge
-                        leading, a chevron trailing. */}
+                        leading, and on iOS a chevron trailing. */}
                     <View
                       style={[
                         styles.pillBadge,
@@ -2202,13 +2221,7 @@ export default function HomeScreen() {
                     >
                       {queuePillLabel(queueStatus)}
                     </Text>
-                    <PlatformSymbol
-                      ios="chevron.right"
-                      android="chevron_right"
-                      size={11}
-                      weight="semibold"
-                      tintColor={theme.textMuted}
-                    />
+                    <DisclosureArrow size={11} color={theme.textMuted} />
                   </MapGlassPill>
                 ) : null}
               </View>
@@ -2385,6 +2398,7 @@ export default function HomeScreen() {
                               : "Lisää kaveri"
                           }
                           hitSlop={8}
+                          rippleRadius={20}
                           style={({ pressed }) => [
                             styles.addFriendIconButton,
                             pressed && { opacity: 0.4 },

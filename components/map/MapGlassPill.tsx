@@ -1,6 +1,7 @@
+import { Pressable } from "@/components/ui";
 import { radii } from "@/constants/theme";
 import type { ReactNode } from "react";
-import { Pressable, StyleSheet, View, type ViewStyle } from "react-native";
+import { StyleSheet, View, type ViewStyle } from "react-native";
 import { GlassSurface, HAS_LIQUID_GLASS } from "./GlassSurface";
 
 type Props = {
@@ -50,6 +51,7 @@ export function MapGlassPill({
       accessibilityLabel={accessibilityLabel}
       disabled={!visible}
       hitSlop={6}
+      rippleRadius={radii.pill}
       // Liquid Glass gives its own touch response; the fallback needs one.
       style={({ pressed }) => [style, !HAS_LIQUID_GLASS && pressed && styles.pressed]}
     >

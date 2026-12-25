@@ -1,7 +1,8 @@
 import { OfflineNotice } from "@/components/OfflineNotice";
 import { PlatformSymbol } from "@/components/PlatformSymbol";
-import { AppText, SegmentedControl, StateView, useNativeHeader, useTheme } from "@/components/ui";
+import { AppText, Pressable, SegmentedControl, StateView, useNativeHeader, useTheme } from "@/components/ui";
 import { colors, radii } from "@/constants/theme";
+import { tickSelection } from "@/lib/haptics";
 import { fonts } from "@/constants/typography";
 import {
   ensureCardNotifications,
@@ -57,7 +58,6 @@ import {
   AppState,
   ScrollView,
   Platform,
-  Pressable,
   RefreshControl,
   StyleSheet,
   View,
@@ -386,6 +386,7 @@ export function WilmaHome({ onLogout }: { onLogout: () => void }) {
 
   const goTo = useCallback(
     (date: Date) => {
+      tickSelection();
       setSelected(formatLocalISO(date));
       setWeekError(null);
       ensureWeek(date, true);
@@ -612,6 +613,8 @@ export function WilmaHome({ onLogout }: { onLogout: () => void }) {
               accessibilityRole="button"
               accessibilityLabel="Siirry tähän päivään"
               hitSlop={8}
+              inBar
+              rippleRadius={32}
             >
               <AppText variant="rowTitle" color="accent" style={fonts.medium}>
                 Tänään
@@ -623,6 +626,7 @@ export function WilmaHome({ onLogout }: { onLogout: () => void }) {
             accessibilityRole="button"
             accessibilityLabel={unread > 0 ? `Viestit, ${unread} lukematonta` : "Viestit"}
             hitSlop={8}
+            inBar
           >
             <PlatformSymbol ios="bubble.left.and.bubble.right" android="forum" size={24} tintColor={theme.text} />
             {unread > 0 ? (
@@ -638,6 +642,7 @@ export function WilmaHome({ onLogout }: { onLogout: () => void }) {
             accessibilityRole="button"
             accessibilityLabel="Lisää Wilmasta"
             hitSlop={8}
+            inBar
           >
             <PlatformSymbol ios="ellipsis" android="more_vert" size={24} tintColor={theme.text} />
           </Pressable>
@@ -878,7 +883,12 @@ const StripCell = memo(function StripCell({
       <AppText variant="caption" color={isToday ? "accent" : isWeekend ? "textFaint" : "textMuted"}>
         {WEEKDAY_SHORT[date.getDay()]}
       </AppText>
+      {/* `collapsable` here and on the dot below: Android leaves out a view
+          with nothing to draw, and one that gets its colour later comes back
+          without its round corners — the marker was a square on every day but
+          the first. */}
       <View
+        collapsable={false}
         style={[
           styles.stripDate,
           isSelected && { backgroundColor: isToday ? theme.accent : theme.text },
@@ -894,7 +904,7 @@ const StripCell = memo(function StripCell({
           {date.getDate()}
         </AppText>
       </View>
-      <View style={[styles.examDot, hasExam && { backgroundColor: theme.accent }]} />
+      <View collapsable={false} style={[styles.examDot, hasExam && { backgroundColor: theme.accent }]} />
     </Pressable>
   );
 });

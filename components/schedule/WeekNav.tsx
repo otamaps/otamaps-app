@@ -1,8 +1,8 @@
 import { PlatformSymbol } from "@/components/PlatformSymbol";
-import { AppText, useTheme } from "@/components/ui";
+import { AppText, Pressable, useTheme } from "@/components/ui";
 import { getISOWeekNumber, weekMonthLabel } from "@/lib/wilma/scheduleDates";
 import { LinearGradient } from "expo-linear-gradient";
-import { Pressable, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 type Props = {

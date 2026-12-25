@@ -1,4 +1,5 @@
 import {
+  Pressable,
   AppText,
   Row,
   RowIcon,
@@ -32,7 +33,6 @@ import { Stack } from "expo-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
-  Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,

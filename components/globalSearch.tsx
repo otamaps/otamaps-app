@@ -1,19 +1,21 @@
 import { useFonts } from "expo-font";
 import React, {
   forwardRef,
+  useCallback,
   useEffect,
   useImperativeHandle,
   useMemo,
   useRef,
   useState,
 } from "react";
+import { useFocusEffect } from "expo-router";
 import { useHits, useSearchBox } from "react-instantsearch-core";
 import {
   ActivityIndicator,
   Animated,
+  BackHandler,
   FlatList,
   Keyboard,
-  Pressable,
   StyleSheet,
   Text,
   TextInput,
@@ -25,7 +27,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { GlassSurface } from "@/components/map/GlassSurface";
 import { nativeListColors } from "@/components/sheets/sheetTheme";
 import { PlatformSymbol } from "@/components/PlatformSymbol";
-import { useTheme } from "@/components/ui";
+import { Pressable, useTheme } from "@/components/ui";
 import { fonts } from "@/constants/typography";
 import { getReadableLabelColor } from "@/lib/color";
 import { friendPlaceLabel } from "@/lib/friendPresenceCore";
@@ -178,6 +180,13 @@ const GlobalSearch = forwardRef(function GlobalSearch(
     }
   };
 
+  // Behind a ref, as `handleBlur` is a new function on every render and the
+  // back handler below should not be put up again each time.
+  const closeRef = useRef(handleBlur);
+  useEffect(() => {
+    closeRef.current = handleBlur;
+  });
+
   const dismissKeyboard = () => {
     Keyboard.dismiss();
   };
@@ -189,6 +198,24 @@ const GlobalSearch = forwardRef(function GlobalSearch(
     if (result.kind === "friend") props.onFriendSelect(result.friend);
     else props.onRoomSelect(result.hit.id);
   };
+
+  // Android's first back press only puts the keyboard away, and with a word
+  // still in the field its results stay up. The next one clears the search,
+  // rather than leaving the map with it open.
+  const searching = isFocused || searchQuery.length > 0;
+  useFocusEffect(
+    useCallback(() => {
+      if (!searching) return;
+      const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
+        setSearchQuery("");
+        refine("");
+        closeRef.current("");
+        Keyboard.dismiss();
+        return true;
+      });
+      return () => subscription.remove();
+    }, [refine, searching]),
+  );
 
   // Algolia wraps matches in <mark>; the rows show plain text.
   const plain = (value?: string) => (value ?? "").replace(/<\/?mark>/g, "");

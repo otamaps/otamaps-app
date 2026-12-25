@@ -1,10 +1,12 @@
 import { PlatformSymbol } from "@/components/PlatformSymbol";
+import { fonts } from "@/constants/typography";
 import { Stack, useRouter } from "expo-router";
 import type { AndroidSymbol, SFSymbol } from "expo-symbols";
-import { Platform, Pressable, StyleSheet, View } from "react-native";
+import { Platform, StyleSheet, View } from "react-native";
 import type { ScrollEdgeEffect } from "react-native-screens";
 import { createContext, useContext, useMemo, type ComponentProps, type ReactNode } from "react";
 import { AppText } from "./AppText";
+import { Pressable } from "./Pressable";
 import { BACKGROUND_KEY, useTheme, type Background } from "./theme";
 
 /**
@@ -118,7 +120,7 @@ type Args = {
  * full opacity. That is why the background is set through `contentStyle`
  * here instead of by a wrapper — there is no wrapper to put it on.
  *
- * ⚠️ The bar's own background cannot be set. `headerStyle.backgroundColor`,
+ * ⚠️ On iOS the bar's own background cannot be set. `headerStyle.backgroundColor`,
  * `headerLargeStyle` and `headerTransparent` each make the large title
  * vanish at rest — the space stays reserved and the text does not draw.
  * Tested with explicit `headerLargeTitleStyle.color`, and with
@@ -162,11 +164,19 @@ export function useNativeHeader({
       // divided from it by a line.
       headerShadowVisible: false,
       contentStyle: { backgroundColor: theme[BACKGROUND_KEY[background]] },
+      // Android's bar never shows the page through: it was white over a grey
+      // page, and a white card at the top of the page ran into it. It has no
+      // large title to lose, so there the bar is simply given the page's colour.
+      ...(Platform.OS === "android"
+        ? { headerStyle: { backgroundColor: theme[BACKGROUND_KEY[background]] } }
+        : {}),
 
       // Set explicitly rather than derived, so the title cannot pick up the
       // back button's tint and the two stay independently adjustable.
       headerTintColor: theme.accent,
-      headerTitleStyle: { color: theme.text },
+      // Android's bar sets its title in Roboto unless told otherwise, over a
+      // page in Figtree. The face is named, as a weight alone would be faked.
+      headerTitleStyle: { color: theme.text, ...(Platform.OS === "android" ? fonts.semiBold : {}) },
 
       // Unset by default rather than `hard`: `hard` draws its backdrop at the
       // top edge whether or not anything is under it, so at rest it read as a
@@ -222,8 +232,9 @@ export function useNativeHeader({
               <Pressable
                 onPress={() => router.back()}
                 accessibilityRole="button"
-                accessibilityLabel="Back"
+                accessibilityLabel="Takaisin"
                 hitSlop={8}
+                inBar
                 style={{ marginRight: 16 }}
               >
                 <PlatformSymbol
@@ -264,6 +275,7 @@ export function useNativeHeader({
                 accessibilityRole="button"
                 accessibilityLabel={action.accessibilityLabel}
                 hitSlop={8}
+                inBar
               >
                 <PlatformSymbol
                   ios={action.icon}

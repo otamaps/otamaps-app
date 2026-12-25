@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <!-- Off below Android 16. React Native catches back in the new way only from
+       there on, so with this on an older phone every back would close the app. -->
+  <bool name="back_preview_enabled">false</bool>
+</resources>

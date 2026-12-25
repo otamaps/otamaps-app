@@ -1,3 +1,4 @@
+import { Pressable } from "@/components/ui";
 import { PlatformSymbol } from "@/components/PlatformSymbol";
 import LessonTitleRow from "@/components/schedule/LessonTitleRow";
 import { LunchPill } from "@/components/schedule/LunchPill";
@@ -9,7 +10,6 @@ import {
 import { useEffect, useState } from "react";
 import {
   ActivityIndicator,
-  Pressable,
   StyleSheet,
   Text,
   View,

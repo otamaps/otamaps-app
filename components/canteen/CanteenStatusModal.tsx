@@ -1,3 +1,4 @@
+import { Pressable } from "@/components/ui";
 import {
   sheetChrome,
   sheetPalette,
@@ -5,6 +6,7 @@ import {
 } from "@/components/sheets/sheetTheme";
 import { fetchOtaniemiMenu, OTANIEMI_MENU_URL } from "@/lib/canteenMenu";
 import type { CanteenDayMenu } from "@/lib/canteenMenuCore";
+import { tickSelection } from "@/lib/haptics";
 import { isTransientNetworkError } from "@/lib/networkErrors";
 import { openExternalUrl } from "@/lib/openExternalUrl";
 import {
@@ -28,7 +30,6 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
-  Pressable,
   StyleSheet,
   Text,
   useColorScheme,
@@ -581,8 +582,10 @@ export default function CanteenStatusModal({
             step={1}
             value={selectedLevel}
             onValueChange={(value) => {
+              const level = Math.round(value) as QueueLevel;
+              if (level !== selectedLevel) tickSelection();
               setAdjusted(true);
-              setSelectedLevel(Math.round(value) as QueueLevel);
+              setSelectedLevel(level);
             }}
             minimumTrackTintColor="transparent"
             maximumTrackTintColor="transparent"

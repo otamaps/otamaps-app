@@ -1,3 +1,4 @@
+import { Pressable } from "@/components/ui";
 import {
   configureGoogleSignIn,
   isGoogleSignInAvailable,
@@ -13,7 +14,6 @@ import { useEffect, useState } from "react";
 import {
   ActivityIndicator,
   Image,
-  Pressable,
   StyleSheet,
   Text,
   View,

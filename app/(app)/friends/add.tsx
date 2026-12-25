@@ -1,6 +1,7 @@
 import { askForBackgroundLocation } from "@/components/friends/BackgroundLocationPrompt";
 import { PlatformSymbol } from "@/components/PlatformSymbol";
 import {
+  Pressable,
   AppText,
   Button,
   Row,
@@ -30,7 +31,6 @@ import {
   FlatList,
   KeyboardAvoidingView,
   Platform,
-  Pressable,
   StyleSheet,
   TextInput,
   View,

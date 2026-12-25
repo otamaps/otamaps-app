@@ -1,3 +1,4 @@
+import { Pressable } from "@/components/ui";
 import { generateCode } from "@/components/functions/codeGen";
 import {
   isBLEBackgroundEnabled,
@@ -31,7 +32,6 @@ import React, { useEffect, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
-  Pressable,
   ScrollView,
   StyleSheet,
   Switch,

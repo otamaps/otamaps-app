@@ -1,3 +1,4 @@
+import { Pressable } from "@/components/ui";
 import { signInErrorMessage } from "@/lib/networkErrors";
 import { supabase } from "@/lib/supabase";
 import { completePendingLegacyLink } from "@/lib/wilma/authBroker";
@@ -10,7 +11,6 @@ import {
   Alert,
   KeyboardAvoidingView,
   Platform,
-  Pressable,
   ScrollView,
   StyleSheet,
   Text,

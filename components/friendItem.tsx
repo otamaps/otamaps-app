@@ -1,13 +1,11 @@
 import { fonts } from "@/constants/typography";
-import { PlatformSymbol } from "@/components/PlatformSymbol";
 import { nativeListColors } from "@/components/sheets/sheetTheme";
-import { useTheme } from "@/components/ui";
+import { DisclosureArrow, Pressable, useTheme } from "@/components/ui";
 import { getReadableLabelColor } from "@/lib/color";
 import { friendPlaceLabel } from "@/lib/friendPresenceCore";
 import type { PlacedFriend } from "@/lib/friendsHandler";
 import React from "react";
 import {
-  Pressable,
   StyleSheet,
   Text,
   View,
@@ -23,7 +21,7 @@ interface FriendItemProps {
 /**
  * One friend in the map sheet's list, laid out as a native list row: a round
  * avatar, the name in the system font, where they are and when in secondary
- * text beneath, and the system chevron. Separators come from the list.
+ * text beneath, and on iOS the system chevron. Separators come from the list.
  */
 const FriendItem: React.FC<FriendItemProps> = ({ friend, now, onPress }) => {
   const theme = useTheme();
@@ -75,13 +73,7 @@ const FriendItem: React.FC<FriendItemProps> = ({ friend, now, onPress }) => {
           </Text>
         </View>
       </View>
-      <PlatformSymbol
-        ios="chevron.right"
-        android="chevron_right"
-        size={13}
-        weight="semibold"
-        tintColor={list.tertiaryLabel}
-      />
+      <DisclosureArrow size={13} color={list.tertiaryLabel} />
     </Pressable>
   );
 };

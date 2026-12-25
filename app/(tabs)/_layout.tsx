@@ -1,5 +1,6 @@
 import { AuthProvider } from "@/context/AuthContext";
 import { FABLAB_VISIBLE } from "@/constants/features";
+import { fonts } from "@/constants/typography";
 import { NativeTabs } from "expo-router/unstable-native-tabs";
 import React from "react";
 import { Platform, useColorScheme } from "react-native";
@@ -18,7 +19,9 @@ export default function TabLayout() {
           selected: isDark ? "#51A2FF" : "#3478F5",
         }}
         labelStyle={{
-          default: { color: isDark ? "#A1A1AA" : "#6B7280" },
+          // Android's labels are in Roboto unless the face is named, under a
+          // page in Figtree. It takes one face for both states.
+          default: { color: isDark ? "#A1A1AA" : "#6B7280", ...(Platform.OS === "android" ? fonts.medium : {}) },
           selected: { color: isDark ? "#51A2FF" : "#3478F5" },
         }}
         backgroundColor={
