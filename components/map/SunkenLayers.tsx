@@ -21,6 +21,7 @@ import {
   LINE_BLUR_M,
   type SportsHall,
 } from "@/lib/sportsHallCore";
+import type { Entrance } from "@/lib/entranceCore";
 import type { SpiralStairs } from "@/lib/spiralStairsCore";
 import { type StairsDown, STAIRS_DARKNESS } from "@/lib/stairsDownCore";
 
@@ -130,7 +131,7 @@ function useStoredModel<Place>(
   return { stored, files };
 }
 
-/** Liikuntasali under floor 1, while that floor is on the ground. */
+/** Liikuntasali under floor 1, while the flat layers draw that floor. */
 export function SportsHallLayers({ hall, floor }: { hall: SportsHall | null; floor: number | null }) {
   const { map: palette } = useTheme();
   const { stored, files } = useStoredModel("sports-hall", hall, sportsHallModel);
@@ -148,7 +149,7 @@ export function SportsHallLayers({ hall, floor }: { hall: SportsHall | null; flo
   );
 }
 
-/** The staircase down by the studio, while floor 1 is on the ground. `isOpen` then, and on no other floor. */
+/** The staircase down by the studio, while the flat layers draw floor 1. `isOpen` then, and on no other floor. */
 export function StairsDownLayers({ stairs, isOpen }: { stairs: StairsDown | null; isOpen: boolean }) {
   const { map: palette } = useTheme();
   const { stored, files } = useStoredModel("stairs-down", stairs, stairsDownModel);
@@ -166,20 +167,26 @@ export function StairsDownLayers({ stairs, isOpen }: { stairs: StairsDown | null
 }
 
 /**
- * The railings of the staircases, while floor 1 is on the ground. Mount it
+ * The railings of the staircases, and the thin sloping parts of what is inside
+ * the main entrance, while the flat layers draw floor 1. Mount it
  * after the walls: a model and the walls hide each other by where they stand,
  * but the flat floor would be painted over one that is mounted before it.
  */
 export function RailLayers({
   stairs,
   spiral,
+  hallway,
   isOpen,
 }: {
   stairs: StairsDown | null;
   spiral: SpiralStairs | null;
+  hallway: Entrance | null;
   isOpen: boolean;
 }) {
-  const railed = useMemo(() => (stairs || spiral ? { stairs, spiral } : null), [stairs, spiral]);
+  const railed = useMemo(
+    () => (stairs || spiral || hallway ? { stairs, spiral, hallway } : null),
+    [stairs, spiral, hallway],
+  );
   const { stored } = useStoredModel("rails", railed, railModel);
   const place = useModelPlace(isOpen ? stored : undefined);
   return (

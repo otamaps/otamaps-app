@@ -6,6 +6,7 @@ const {
   lighterColour,
   mixedColour,
   isBlackRoom,
+  isHelmet,
   roomCategory,
   roomLabel,
   roomSubtitle,
@@ -102,6 +103,7 @@ test("treats any room the editor filled as open area as open", () => {
 test("labels a room by its number, or its name when it has none", () => {
   assert.equal(roomLabel("Biologia", "2239", "classroom"), "2239");
   assert.equal(roomLabel("Kanslia", null, "office"), "Kanslia");
+  assert.equal(roomLabel("Harrin koppi", "2", "classroom"), "Harrin koppi");
   assert.equal(roomLabel("WC | Naiset", null, "wc"), "WC");
   assert.equal(roomLabel("Hissit", "1. kerros", "lift"), "Hissi");
   assert.equal(roomLabel("  ", null, "classroom"), "");
@@ -111,6 +113,7 @@ test("adds the name under a number only when it says something", () => {
   assert.equal(roomSubtitle("Biologia", "2239"), "Biologia");
   assert.equal(roomSubtitle("Opetustila", "3128"), "");
   assert.equal(roomSubtitle("Kanslia", null), "");
+  assert.equal(roomSubtitle("Harrin koppi", "2"), "", "it is the label");
   assert.equal(roomSubtitle("Piazza", "Piazza "), "");
   assert.equal(roomSubtitle("WC | Naiset", null), "Naiset");
   assert.equal(roomSubtitle("WC | Miehet", null), "Miehet");
@@ -123,5 +126,7 @@ test("paints Otasali and the rooms behind its stage black, and no other music ro
   assert.ok(isBlackRoom("Temevarasto", null));
   assert.ok(isBlackRoom("Musiikki", "1504"));
   assert.ok(!isBlackRoom("Musiikki", "1518"));
+  assert.ok(!isBlackRoom("Studio", "1534"), "only its walls are");
+  assert.ok(isHelmet(" Helmet ") && !isHelmet("Kirjastoluokka"));
   assert.ok(!isBlackRoom(null, null));
 });

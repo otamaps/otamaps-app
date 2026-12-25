@@ -7,6 +7,16 @@
 
 import type { Vec3 } from "./glbCore";
 
+/**
+ * How far floor 0 lies below floor 1. About twice the storey that the map puts
+ * between two floors: with one, the court of the sports hall looked as if it were
+ * on floor 1 itself, and with 5 metres the staircase was far too tall. At 3.6 a
+ * step is level with the wall beside it, and the two flicker. All that you see of
+ * floor 0 from floor 1 has to lie this deep, as floor 0 is drawn here too, or it
+ * would jump when you go down.
+ */
+export const BASEMENT_M = 3.5;
+
 /** A surface in metres from an anchor. `dark` is how much of its colour is lost at each corner. */
 export type WellFace<Kind extends string> = {
   kind: Kind;

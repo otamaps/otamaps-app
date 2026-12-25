@@ -291,7 +291,7 @@ test("stands the pillars of floor 2 on those of the floor below, but for those i
 });
 
 const HALL_CHAIRS = ["chairWhite", "chairRed", "chairOrange"];
-const CHAIRS = [...HALL_CHAIRS, "chairYellow"];
+const CHAIRS = [...HALL_CHAIRS, "chairYellow", "chairGrey"];
 const box = (shape) => [...span(outline(shape), 0), ...span(outline(shape), 1)];
 /** Things that only touch, as the round tables do the glass, do not overlap. */
 const TOUCH = 0.001;
@@ -320,6 +320,12 @@ test("puts a wall between the pillars by the western staircase and glass south o
   const longer = [west, east, south - 0.05, north + 0.05];
   assert.equal(pillars.filter((pillar) => overlap(pillar, longer)).length, 2);
   assert.ok(east < -5, "the wall runs into the staircase");
+  // As thick and as tall as the two, so that the three look like one piece.
+  const [pillar] = pillars.filter((other) => overlap(other, longer));
+  near(west, pillar[0]);
+  near(east, pillar[1]);
+  const [height, tall] = ["wall", "column"].map((kind) => ofKind(ground.raised, kind)[0].properties.height);
+  assert.equal(height, tall);
   for (const [w, e, s, n] of glass) {
     assert.equal(pillars.filter((pillar) => overlap(pillar, [w - 0.05, e + 0.05, s, n])).length, 2);
     assert.ok(n < -10.8, "the glass stands on Piazza");
@@ -341,9 +347,12 @@ test("sets round tables with three or four chairs by the northern pillars of flo
   const chairs = ofKind(balcony.raised, ...CHAIRS)
     .filter((shape) => shape.properties.base < 0.2)
     .map(centre);
-  // Yellow ones up here, and only here.
-  assert.equal(ofKind(balcony.raised, "chairYellow").length, chairs.length * 2);
-  assert.equal(ofKind(ground.raised, "chairYellow").length, 0);
+  // Yellow and grey ones up here, as many of each, and only here.
+  assert.equal(chairs.length, 28);
+  for (const kind of ["chairYellow", "chairGrey"]) {
+    assert.equal(ofKind(balcony.raised, kind).length, chairs.length);
+    assert.equal(ofKind(ground.raised, kind).length, 0);
+  }
   const [, glass] = span(balcony.hole, 1);
   // Two to a gap, one by either pillar.
   tables.forEach(([x, y], i) => {
@@ -520,7 +529,7 @@ test("draws the hall on its own floor and the opening on the one above", () => {
     kinds(balcony.raised),
     [
       ...["column", "handrail", "locker", "lockerEdge", "railing", "roundTable"],
-      ...["sofa", "tableShadow", "chairYellow"],
+      ...["sofa", "tableShadow", "chairYellow", "chairGrey"],
     ].sort(),
   );
 

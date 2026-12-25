@@ -12,10 +12,11 @@
  */
 
 import { outwardsAlong } from "./barCore";
+import type { Vec3 } from "./glbCore";
 import { type LngLat, ringCentre } from "./mapShapeCore";
 import { toMetres } from "./piazzaCore";
 import { type Cutter, cutter, type Place } from "./wallCutCore";
-import { WALL_BACK_M, type WellFace, wellWall } from "./wellCore";
+import { BASEMENT_M, WALL_BACK_M, type WellFace, wellWall } from "./wellCore";
 
 type HallRoom = { title?: unknown; floor?: number | null; geometry?: unknown };
 type HallFeature = { type?: unknown; floor?: number | null; geometry?: unknown };
@@ -32,6 +33,8 @@ export type SportsHall = {
   /** Takes the block out of the walls from the editor. */
   opening: Cutter;
   facesFrom: (anchor: LngLat) => HallFace[];
+  /** Over floor 0's own walls, for while the two are drawn at once. */
+  coversFrom: (anchor: LngLat) => HallFace[];
 };
 
 /** A painted line on the floor of the hall itself, `width` metres wide. */
@@ -44,12 +47,6 @@ export type CourtShape = {
 /** The two floors are drawn a little over a metre apart in the editor. */
 const SAME_PLACE_M = 3;
 
-/**
- * How far below floor 1 the hall's floor lies. Much more than the storey that
- * the map puts between two floors: with that, the court looked as if it were
- * on floor 1 itself.
- */
-const DEPTH_M = 5;
 /** Piazza's floor loses 0.42 of its colour seen from floor 2. You hardly see this one. */
 export const HALL_FLOOR_DARKNESS = 0.52;
 
@@ -135,6 +132,270 @@ export function sportsHall(rooms: HallRoom[], features: HallFeature[]): SportsHa
     hole,
     opening: cutter(place, [0, length], [0, width]),
     facesFrom: (anchor) => hallFaces(place, length, width, anchor),
+    coversFrom: (anchor) => wallCovers(place, length, width, anchor),
+  };
+}
+
+/** Its walls are this near to the hall's edge, and nothing else is. */
+const BY_THE_HALL_M = 0.45;
+/** What starts from a corner of the hall does so this near to it. */
+const CORNER_M = 1;
+/** The hallway between the hall and the classrooms on floor 1 is between these. */
+const HALLWAY_M = [1, 4] as const;
+/** Sides of rooms next to each other that are this near to one line are meant to be on it. */
+const ONE_LINE_M = 0.3;
+/** Half of what most walls are thick. */
+const HALF_WALL_M = 0.1;
+/** A wall that is wider than this one way and the other turns a corner. */
+const WALL_AT_MOST_M = 0.6;
+
+/** Metres along the hall and across it, and back to a place on the map. */
+type Axes = { spotOf: (point: LngLat) => Spot; placeOf: (spot: Spot) => LngLat };
+
+/** From `origin`, along the direction from one place to another. */
+function axesOf(origin: LngLat, from: LngLat, to: LngLat): Axes {
+  const [east, north] = toMetres(from, to);
+  const length = Math.hypot(east, north);
+  const [cos, sin] = [east / length, north / length];
+  // How many metres a degree is, both ways.
+  const [perLng, perLat] = toMetres(origin, [origin[0] + 1, origin[1] + 1]);
+  return {
+    spotOf: (point) => {
+      const [x, y] = toMetres(origin, point);
+      return [x * cos + y * sin, y * cos - x * sin];
+    },
+    placeOf: ([along, across]) => [
+      origin[0] + (along * cos - across * sin) / perLng,
+      origin[1] + (along * sin + across * cos) / perLat,
+    ],
+  };
+}
+
+const closed = (corners: Spot[]): Spot[] => [...corners, corners[0]];
+const reach = (values: number[]) => [Math.min(...values), Math.max(...values)];
+
+/** Shorter than this is the end of a wall or a rounded corner, not a side. */
+const LEAST_SIDE_M = 0.5;
+/** A side that is turned further than this from the building is meant to be. */
+const MOST_TURNED = Math.tan((3 * Math.PI) / 180);
+
+/** A side along the hall (0) or across it (1), the way it runs, and where it lies the other way. */
+type Side = { axis: 0 | 1; way: number; line: number; length: number; from: number; to: number };
+
+/**
+ * The same shape with every side in line with the building and every corner
+ * square. One with a side that is really at an angle stays as it is.
+ */
+function squared(ring: Spot[]): Spot[] {
+  const sides: Side[] = [];
+  for (let i = 1; i < ring.length; i++) {
+    const [dx, dy] = [ring[i][0] - ring[i - 1][0], ring[i][1] - ring[i - 1][1]];
+    const [axis, long, aside] = Math.abs(dx) > Math.abs(dy) ? ([0, dx, dy] as const) : ([1, dy, dx] as const);
+    if (Math.abs(long) < LEAST_SIDE_M) continue;
+    if (Math.abs(aside / long) > MOST_TURNED) return ring;
+    const line = (ring[i - 1][1 - axis] + ring[i][1 - axis]) / 2;
+    const [way, length, before] = [Math.sign(long), Math.abs(long), sides[sides.length - 1]];
+    if (before?.axis === axis && before.way === way) {
+      // One side drawn in two.
+      before.line = (before.line * before.length + line * length) / (before.length + length);
+      before.length += length;
+      before.to = i;
+    } else {
+      sides.push({ axis, way, line, length, from: i - 1, to: i });
+    }
+  }
+  if (sides.length < 2) return ring;
+  return closed(
+    sides.flatMap((side, i): Spot[] => {
+      const next = sides[(i + 1) % sides.length];
+      if (next.axis !== side.axis) return [side.axis === 0 ? [next.line, side.line] : [side.line, next.line]];
+      // Round the end of a wall: as far as it reached.
+      const between = ring.filter((_, j) =>
+        next.from >= side.to ? j >= side.to && j <= next.from : j >= side.to || j <= next.from,
+      );
+      const [low, high] = reach(between.map((spot) => spot[side.axis]));
+      const end = side.way > 0 ? high : low;
+      return [side.line, next.line].map((line): Spot => (side.axis === 0 ? [end, line] : [line, end]));
+    }),
+  );
+}
+
+/**
+ * Puts the hall on its own floor, and the walls round it, right under the
+ * opening in the floor above, and squares both and everything else on the
+ * hall's floor to the building. In the map data the two are over a metre apart,
+ * so the court jumped when you went down to it. Its walls are up to a degree
+ * and a half askew, some to one side and some to the other, and beside those the
+ * hall looked crooked when it was the only thing that was straight. On floor 1
+ * the same goes for the row of classrooms across the hallway: their wall bends
+ * by more than half a degree at 1518, and nothing can be parallel to that.
+ */
+export function withHallInPlace<Room extends HallRoom, Feature extends HallFeature>(
+  rooms: Room[],
+  features: Feature[],
+): { rooms: Room[]; features: Feature[] } {
+  const hall = sportsHall(rooms, features);
+  const room = rooms.find(({ title }) => isSportsHall(title));
+  const ring = ringsOf(room?.geometry)[0];
+  const centre = ringCentre(hall?.hole);
+  if (!hall || !centre || ring?.length !== 5) return { rooms, features };
+  // The room on floor 0 is in line with the building.
+  const plan = planOf(ring);
+  const { spotOf, placeOf } = axesOf(
+    centre,
+    plan.place(0, plan.width / 2),
+    plan.place(plan.length, plan.width / 2),
+  );
+
+  // Where the hall's edges are and where they go, along it and across.
+  const edgesOf = (corners: LngLat[]) => {
+    const spots = squared(corners.map(spotOf));
+    return [0, 1].map((axis) => reach(spots.map((spot) => spot[axis])));
+  };
+  const [own, target] = [edgesOf(ring), edgesOf(hall.hole)];
+  /** Which edge a place is nearest to, along the hall or across it. */
+  const edgeAt = (value: number, axis: number) => (value < (own[axis][0] + own[axis][1]) / 2 ? 0 : 1);
+  const isAtEdge = (value: number, axis: number) =>
+    Math.abs(value - own[axis][edgeAt(value, axis)]) < BY_THE_HALL_M;
+  const isByTheHall = (spot: Spot) =>
+    spot.every((value, axis) => value > own[axis][0] - BY_THE_HALL_M && value < own[axis][1] + BY_THE_HALL_M);
+  /**
+   * Onto the edge it is at, or in between by its share of the way. The wall
+   * between the doors to Kuntosali is three walls a few centimetres apart, and
+   * looked slanted when each kept its distance from the edge.
+   */
+  const moved = (value: number, axis: number) => {
+    if (isAtEdge(value, axis)) return target[axis][edgeAt(value, axis)];
+    const [[low, high], [newLow, newHigh]] = [own[axis], target[axis]];
+    return newLow + ((value - low) / (high - low)) * (newHigh - newLow);
+  };
+  /**
+   * At the end that the hall moves away from, only the end wall goes with it.
+   * Other walls start from the ends of those along its sides, and would stand
+   * by themselves.
+   */
+  const isLeftBehind = (along: number) => {
+    const edge = edgeAt(along, 0);
+    const inwards = (target[0][edge] - own[0][edge]) * (edge === 0 ? 1 : -1);
+    return inwards > BY_THE_HALL_M && Math.abs(along - own[0][edge]) < CORNER_M;
+  };
+  const alongSide = (along: number) => (isLeftBehind(along) ? along : moved(along, 0));
+
+  const withRings = <Item extends { geometry?: unknown }>(item: Item, rings: Spot[][]): Item => ({
+    ...item,
+    geometry: { ...(item.geometry as object), coordinates: rings.map((spots) => spots.map(placeOf)) },
+  });
+  const squaredRings = ({ geometry }: { geometry?: unknown }) =>
+    ringsOf(geometry).map((corners) => squared(corners.map(spotOf)));
+
+  const withWallInPlace = (wall: Feature): Feature => {
+    const rings = squaredRings(wall);
+    if (!rings.length) return wall;
+    const reaches = [0, 1].map((axis) => reach(rings[0].map((spot) => spot[axis])));
+    const sizes = reaches.map(([low, high]) => high - low);
+    if (Math.min(...sizes) > WALL_AT_MOST_M) {
+      // Round a corner: only what is by the hall goes, and only across.
+      const across = (spot: Spot): Spot => {
+        if (!isByTheHall(spot)) return spot;
+        const edge = edgeAt(spot[1], 1);
+        return [spot[0], spot[1] + target[1][edge] - own[1][edge]];
+      };
+      return withRings(wall, rings.map((spots) => spots.map(across)));
+    }
+    // By its middle line, or its two sides could go different ways.
+    const axis = sizes[0] > sizes[1] ? 0 : 1;
+    const thin = sizes[1 - axis] / 2;
+    const middle = reaches[1 - axis][0] + thin;
+    const ends = [reaches[axis][0] + thin, reaches[axis][1] - thin];
+    const areByTheHall = ends.map((end) => isByTheHall(axis === 0 ? [end, middle] : [middle, end]));
+    if (!areByTheHall.includes(true)) return withRings(wall, rings);
+    const isEndWall = axis === 1 && !areByTheHall.includes(false);
+    const line = axis === 0 ? moved(middle, 1) : isEndWall ? moved(middle, 0) : alongSide(middle);
+    const [from, to] = ends.map((end, i) => {
+      if (!areByTheHall[i]) return end;
+      return axis === 0 ? alongSide(end) : moved(end, 1);
+    });
+    const [long, wide] = [
+      [from - thin, to + thin],
+      [line - thin, line + thin],
+    ];
+    const [[x0, x1], [y0, y1]] = axis === 0 ? [long, wide] : [wide, long];
+    return withRings(wall, [closed([[x0, y0], [x1, y0], [x1, y1], [x0, y1]])]);
+  };
+
+  const withRoomInPlace = (other: Room): Room => {
+    const rings = squaredRings(other);
+    if (!rings.length) return other;
+    // The floor of a room beside the hall has to reach the wall between them.
+    const isBeside = (spot: Spot) => isByTheHall(spot) && isAtEdge(spot[1], 1);
+    return withRings(
+      other,
+      rings.map((spots) =>
+        spots.map((spot): Spot => {
+          if (other === room) return [moved(spot[0], 0), moved(spot[1], 1)];
+          return isBeside(spot) ? [spot[0], moved(spot[1], 1)] : spot;
+        }),
+      ),
+    );
+  };
+
+  /** How far out from the hall a place is, across it. */
+  const outOf = (across: number) => Math.max(target[1][0] - across, across - target[1][1]);
+  const reachesOf = (spots: Spot[]) => [0, 1].map((axis) => reach(spots.map((spot) => spot[axis])));
+  // Temevarasto is one of them. It starts where the hall ends, and carries on the same wall.
+  // Temekäytävä is as near on the other side, but it is no rectangle.
+  const row = rooms.filter((other) => {
+    const [spots] = other.floor === hall.floor ? squaredRings(other) : [];
+    if (spots?.length !== 5) return false;
+    const [[from, to], sides] = reachesOf(spots);
+    const out = Math.min(...sides.map(outOf));
+    return (
+      out > HALLWAY_M[0] && out < HALLWAY_M[1] && from < target[0][1] + CORNER_M && to > target[0][0] - CORNER_M
+    );
+  });
+  const rowSpots = row.flatMap((other) => squaredRings(other).flat());
+  const rowReaches = reachesOf(rowSpots);
+  /** Onto the line that the rooms of the row have there, if they have one. */
+  const inRow = (across: number) => {
+    const near = rowSpots.map((spot) => spot[1]).filter((other) => Math.abs(other - across) < ONE_LINE_M);
+    return near.length ? near.reduce((sum, other) => sum + other, 0) / near.length : across;
+  };
+  const isInRow = (spots: Spot[]) =>
+    row.length > 0 &&
+    reachesOf(spots).every(
+      ([low, high], axis) =>
+        low > rowReaches[axis][0] - ONE_LINE_M && high < rowReaches[axis][1] + ONE_LINE_M,
+    );
+  const inLine = <Item extends { geometry?: unknown }>(item: Item): Item => {
+    const rings = squaredRings(item);
+    if (!rings.length || !isInRow(rings[0])) return item;
+    const [low, high] = reachesOf(rings[0])[1];
+    // A wall along the row keeps its thickness, and lies flush with the others
+    // outside: Temevarasto's is thicker, and stood out into the hallway.
+    const middle = (low + high) / 2;
+    const isAlong = high - low < WALL_AT_MOST_M;
+    const isLowSide = middle < (rowReaches[1][0] + rowReaches[1][1]) / 2;
+    const shift = isLowSide ? inRow(middle) - HALF_WALL_M - low : inRow(middle) + HALF_WALL_M - high;
+    return withRings(
+      item,
+      rings.map((spots) =>
+        spots.map(([along, across]): Spot => [along, isAlong ? across + shift : inRow(across)]),
+      ),
+    );
+  };
+
+  return {
+    rooms: rooms.map((other) => {
+      if (other.floor === room?.floor) return withRoomInPlace(other);
+      return row.includes(other) ? inLine(other) : other;
+    }),
+    features: features.map((feature) => {
+      if (feature.type !== "wall") return feature;
+      // The wall that floor 1 has round the opening.
+      if (ringsOf(feature.geometry).includes(hall.hole)) return withRings(feature, squaredRings(feature));
+      if (feature.floor === room?.floor) return withWallInPlace(feature);
+      return feature.floor === hall.floor ? inLine(feature) : feature;
+    }),
   };
 }
 
@@ -204,15 +465,44 @@ function hallFaces(place: Place, length: number, width: number, anchor: LngLat):
   return [
     {
       kind: "floor",
-      corners: ends.map(([x, y]) => [x, y, -DEPTH_M]),
+      corners: ends.map(([x, y]) => [x, y, -BASEMENT_M]),
       dark: ends.map(() => HALL_FLOOR_DARKNESS),
       facing: [0, 0, 1],
     },
     ...ends.flatMap((from, i) =>
-      wellWall(from, ends[(i + 1) % 4], middle, DEPTH_M, HALL_FLOOR_DARKNESS),
+      wellWall(from, ends[(i + 1) % 4], middle, BASEMENT_M, HALL_FLOOR_DARKNESS),
     ),
-    ...courtFaces(lines, anchor, -DEPTH_M, HALL_FLOOR_DARKNESS),
+    ...courtFaces(lines, anchor, -BASEMENT_M, HALL_FLOOR_DARKNESS),
   ];
+}
+
+/** Floor 0's walls reach 15 cm in over the hall, and are shorter than this. */
+const COVER_IN_M = 0.17;
+const COVER_UP_M = 1.3;
+
+/**
+ * The foot of the hall's walls once more, in front of the ones that stand on floor 0.
+ * Those are not dark, and showed as a light frame round the court while the two
+ * floors rose together.
+ */
+function wallCovers(place: Place, length: number, width: number, anchor: LngLat): HallFace[] {
+  const cornersAt = (out: number) =>
+    ([[-out, -out], [length + out, -out], [length + out, width + out], [-out, width + out]] as Spot[]).map(
+      (spot) => toMetres(anchor, place(...spot)),
+    );
+  const [inside, back] = [cornersAt(-COVER_IN_M), cornersAt(WALL_BACK_M)];
+  const middle = toMetres(anchor, place(length / 2, width / 2));
+  return inside.flatMap((from, i) => {
+    const to = inside[(i + 1) % 4];
+    const strips = wellWall(from, to, middle, BASEMENT_M, HALL_FLOOR_DARKNESS).filter(
+      ({ corners }) => corners[0][2] < COVER_UP_M - BASEMENT_M,
+    );
+    // As dark as the wall is where it meets it, and lit like it, so that no edge shows.
+    const { corners, dark, facing } = strips[0];
+    const top = corners[2][2];
+    const ledge = [from, to, back[(i + 1) % 4], back[i]].map(([x, y]): Vec3 => [x, y, top]);
+    return [...strips, { kind: "wall", corners: ledge, dark: ledge.map(() => dark[2]), facing }];
+  });
 }
 
 /** Every line on the floor, those of the big court last and so on top. */

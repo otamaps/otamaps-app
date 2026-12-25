@@ -240,6 +240,8 @@ export type MapColours = {
   floors: Partial<Record<number, { hall: string; room: string }>>;
   /** The orange carpet in the corridors in the west of floor 1. As pale as the floors, for the same reason. */
   orangeCarpet: string;
+  /** The bare floor of the bike storage on floor 0. Paler than it is, like the other floors. */
+  concrete: string;
   /** The same carpet in the classrooms there, a little darker, as rooms are on every floor. */
   orangeCarpetRoom: string;
   /**
@@ -271,8 +273,9 @@ export type MapColours = {
   table: string;
   chairRed: string;
   chairOrange: string;
-  /** The chairs on floor 2: the yellow of the lockers in fabric, so a little duller than their paint. */
+  /** The chairs on floor 2: half in the yellow of the lockers, a little duller as it is fabric, and half grey. */
   chairYellow: string;
+  chairGrey: string;
   /** The sofas on floor 2. */
   sofa: string;
   /** The lockers on floor 2, and the faint lines between their doors. */
@@ -291,11 +294,23 @@ export type MapColours = {
   seatPlum: string;
   seatRed: string;
   seatOrange: string;
+  /** Studio's grey carpet, paler than in the photo like every other floor. */
+  studioFloor: string;
+  /** The brick red floor of the Helmet library, paler than in the photos for the same reason. */
+  helmetFloor: string;
+  /** The cloth of the pool table by the main entrance. */
+  poolCloth: string;
   /** The curtains of room 1519, and every other fold of them. */
   curtain: string;
   curtainFold: string;
-  /** The sofas in the hallway beside Otasali. Darker than the curtains, to stand out from the orange carpet. */
-  hallwaySofa: string;
+  /** The curtains of 3145, 3146 and 3225, and every other fold of them. */
+  greenCurtain: string;
+  greenCurtainFold: string;
+  /** The coat shelves on floor 3, outside and inside. Its wall bars are as dark as the inside. */
+  coatShelf: string;
+  coatShelfInside: string;
+  /** The sofas in the hallway beside Otasali and in Temenurkka, a little green as in the photos. */
+  greySofa: string;
   labelOnTheatre: string;
   /** The room of your lesson and the one you opened: its floor, and its outline and name. Your own dot too. */
   lesson: string;
@@ -368,6 +383,7 @@ export const mapColors: { light: MapColours; dark: MapColours } = {
       4: { hall: "#EFF0F2", room: "#E3E5E9" },
     },
     orangeCarpet: "#FBE2CE",
+    concrete: "#E6E2DA",
     orangeCarpetRoom: "#F6D2B6",
     sportsFloor: "#728C9F",
     courtBasketball: "#F3CD82",
@@ -387,6 +403,7 @@ export const mapColors: { light: MapColours; dark: MapColours } = {
     chairRed: "#B9473F",
     chairOrange: "#E07F4F",
     chairYellow: "#E6B73F",
+    chairGrey: "#A3A7AC",
     sofa: "#CFCFCD",
     locker: "#F2C03D",
     lockerEdge: "#E3B236",
@@ -400,9 +417,16 @@ export const mapColors: { light: MapColours; dark: MapColours } = {
     seatPlum: "#8C2B52",
     seatRed: "#CF3A3C",
     seatOrange: "#E8682E",
+    studioFloor: "#AEAFB1",
+    helmetFloor: "#E6C2B5",
+    poolCloth: "#3F9A68",
     curtain: "#B3202E",
     curtainFold: "#8E1825",
-    hallwaySofa: "#7E1822",
+    greenCurtain: "#61AE5B",
+    greenCurtainFold: "#4C9449",
+    coatShelf: "#A3A877",
+    coatShelfInside: "#7E845A",
+    greySofa: "#7B8483",
     labelOnTheatre: "#F4F5F7",
     lesson: "#E1EBFE",
     accent: "#3478F5",
@@ -448,6 +472,7 @@ export const mapColors: { light: MapColours; dark: MapColours } = {
       4: { hall: "#BABCBF", room: "#B1B3B9" },
     },
     orangeCarpet: "#C4B0A2",
+    concrete: "#B1AEA7",
     orangeCarpetRoom: "#BFA590",
     sportsFloor: "#5A6F7E",
     courtBasketball: "#BFA167",
@@ -467,6 +492,7 @@ export const mapColors: { light: MapColours; dark: MapColours } = {
     chairRed: "#913D39",
     chairOrange: "#AF6745",
     chairYellow: "#B39139",
+    chairGrey: "#7F8388",
     sofa: "#A2A3A4",
     locker: "#BC9838",
     lockerEdge: "#B18D32",
@@ -480,9 +506,16 @@ export const mapColors: { light: MapColours; dark: MapColours } = {
     seatPlum: "#702847",
     seatRed: "#A23337",
     seatOrange: "#B4562C",
+    studioFloor: "#828386",
+    helmetFloor: "#B39992",
+    poolCloth: "#357D56",
     curtain: "#8D202C",
     curtainFold: "#711A26",
-    hallwaySofa: "#651A23",
+    greenCurtain: "#4F8A4E",
+    greenCurtainFold: "#407640",
+    coatShelf: "#818663",
+    coatShelfInside: "#656A4D",
+    greySofa: "#626968",
     labelOnTheatre: "#E4E7EB",
     lesson: "#9DB7E8",
     accent: "#1F57BD",

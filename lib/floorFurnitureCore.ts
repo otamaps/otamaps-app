@@ -1,5 +1,5 @@
 /**
- * What stands on floor 4, in 3D. A student who goes to the school drew it on
+ * What stands on floors 3 and 4, in 3D. For floor 3 see `greenHallwayCore`. A student who goes to the school drew floor 4 on
  * the plan in `scripts/floor-editor` on 2026-12-25: the library, the kitchen,
  * the meeting rooms, the WC and the sofas. The doors are not here, as they are
  * being modelled for every floor at once.
@@ -9,6 +9,7 @@
  * a little way into a wall stands against that wall instead.
  */
 
+import { greenHallway } from "./greenHallwayCore";
 import type { LngLat } from "./mapShapeCore";
 import {
   block,
@@ -37,6 +38,13 @@ export type FloorFurnitureKind =
   | "fridge"
   | "partition"
   | "toilet"
+  /** The hallways of floor 3: see `greenHallwayCore`. */
+  | "pillar"
+  | "coatShelf"
+  | "coatShelfInside"
+  | "wallBar"
+  | "blackSofa"
+  | "blackSofaSeat"
   /** The lifts and the staircase beside them: see `liftHallCore`. */
   | "liftWall"
   | "liftDoor"
@@ -235,8 +243,9 @@ function cubicles(
   ];
 }
 
-/** Everything that was drawn on this floor. */
+/** Everything that stands on this floor. */
 export function floorFurniture(floor: number): FloorFurniturePart[] {
+  if (floor === 3) return greenHallway();
   if (floor !== FLOOR) return [];
   return [
     // The library.

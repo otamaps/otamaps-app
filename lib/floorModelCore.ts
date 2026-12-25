@@ -5,7 +5,12 @@
  * itself. This is what floats in and out when you change floor.
  */
 
+import { bikeStands, bikeStoreBars } from "./bikeStoreCore";
 import {
+  bikeStoreColours,
+  cornerColours,
+  entranceColours,
+  libraryColours,
   colourOfRoom,
   courtColours,
   type FloorPalette,
@@ -19,11 +24,12 @@ import {
   theatreColours,
 } from "./floorColourCore";
 import { floorFurniture } from "./floorFurnitureCore";
-import { isRaised } from "./floorMoveCore";
+import { isRaised, WELL_UP_M } from "./floorMoveCore";
 import type { ColouredFace, Vec3 } from "./glbCore";
+import { lightParts, lightShapes } from "./lightMapCore";
 import { isMainStairs, liftHallParts, stairwell } from "./liftHallCore";
 import { mixedColour } from "./mapRoomStyleCore";
-import { clippedPolygon, type LngLat } from "./mapShapeCore";
+import { clippedPolygon, type LngLat, ringCentre } from "./mapShapeCore";
 import {
   isPiazza,
   isPiazzaRailing,
@@ -38,6 +44,9 @@ import { type SpiralStairs, spiralStairs } from "./spiralStairsCore";
 import { courtFaces, courtShapes, type SportsHall, sportsHall } from "./sportsHallCore";
 import { type StairsDown, stairsDown } from "./stairsDownCore";
 import { studioShapes } from "./studioCore";
+import { cornerShapes } from "./temenurkkaCore";
+import { type Entrance, entrance } from "./entranceCore";
+import { libraryShapes } from "./libraryCore";
 import { theatreShapes } from "./theatreCore";
 import { without } from "./wallCutCore";
 import type { WellFace } from "./wellCore";
@@ -109,7 +118,8 @@ function tidied(ring: LngLat[], isHole: boolean): LngLat[] {
 /**
  * Whether an edge runs back along another one. A wall with a bay in it is left
  * like that where something was cut out of it across the bay, and the two
- * sides, one on the other, flickered.
+ * sides, one on the other, flickered. Two of the same length are a strip with
+ * nothing between them, and neither is there.
  */
 function runsBack(ring: LngLat[], i: number): boolean {
   const [from, to] = [ring[i], next(ring, i)];
@@ -119,7 +129,7 @@ function runsBack(ring: LngLat[], i: number): boolean {
     const end = next(ring, j);
     const [u, v] = [end[0] - start[0], end[1] - start[1]];
     const other = Math.hypot(u, v);
-    if (j === i || other <= length || x * u + y * v > -0.999 * length * other) return false;
+    if (j === i || other < length - 0.002 || x * u + y * v > -0.999 * length * other) return false;
     return [from, to].every((point) => {
       const [east, north] = [point[0] - start[0], point[1] - start[1]];
       const along = (east * u + north * v) / other;
@@ -243,6 +253,12 @@ export function polygonsOf(geometry: unknown): LngLat[][][] {
   return type === "MultiPolygon" ? (coordinates as LngLat[][][]) : [];
 }
 
+/** Whether a staircase in the database is the one at this place. */
+export function isAt(geometry: unknown, place: LngLat): boolean {
+  const centre = ringCentre(polygonsOf(geometry)[0]?.[0]);
+  return centre !== null && Math.hypot(...toMetres(centre, place)) < 1;
+}
+
 /** Collects the surfaces of a floor, measured in metres from `anchor`, or of the part inside `area`. */
 function surfaces(anchor: LngLat, area?: LngLat[]) {
   const faces: ColouredFace[] = [];
@@ -347,7 +363,8 @@ function placeOf([lng, lat]: LngLat): LngLat {
  * Floor 2 has only its own parts, and the darkness under it. What shows
  * through the opening is floor 1 with an `area`: only the hall, but in the same
  * place as the rest of floor 1. The hall was part of floor 2 at first, sunk
- * into the ground, and jumped along the screen when you changed floor.
+ * into the ground, and jumped along the screen when you changed floor. `isLight`
+ * leaves out what the lighter map does not have.
  */
 export function floorModel(
   floor: number,
@@ -355,7 +372,7 @@ export function floorModel(
   features: FloorFeature[],
   piazza: PiazzaModel | undefined,
   palette: FloorPalette,
-  area?: LngLat[],
+  { area, isLight = false }: { area?: LngLat[]; isLight?: boolean } = {},
 ): FloorModel | null {
   const below = area ? null : sportsHall(rooms, features);
   const hall = below?.floor === floor ? below : null;
@@ -365,6 +382,8 @@ export function floorModel(
   if (!ground) return null;
   const anchor = placeOf(piazza?.anchor ?? ground[0].rings[0][0]);
   const { faces, paint, stand, slab, edge } = surfaces(anchor, area);
+  /** The staircase that comes down here from the floor above. */
+  const rising = area ? null : stairsDown(floor + 1, rooms, features);
 
   const [whole, ...patches] = ground;
   // Down to the ground, as there is nothing else to stand on past floor 1's walls.
@@ -387,13 +406,15 @@ export function floorModel(
   faces.push(...wellFaces(lines, courtColours(palette)));
 
   const spiral = spiralStairs(floor, rooms, features);
-  const wallsOf = drawnWalls(floor, rooms, hall?.opening);
+  const hallway = entrance(floor, rooms);
+  const wallsOf = drawnWalls(floor, rooms, hall?.opening, isLight);
   for (const { id, type, geometry, floor: at } of features) {
     if (at !== floor) continue;
     // Drawn as part of Piazza or of the lift hall instead, or winding up.
     if (isMainStairs(id)) continue;
     if (piazza && (isWoodenStairs(id) || (piazza.fromAbove && isPiazzaRailing(id)))) continue;
     if (spiral?.featureId === id || stairs?.featureId === id) continue;
+    if (rising && type === "stairs" && isAt(geometry, rising.centre)) continue;
     for (const rings of polygonsOf(geometry)) {
       if (type === "stairs") paint(rings, LAYER_M * 3, palette.stairs);
       if (type === "wall") {
@@ -412,29 +433,36 @@ export function floorModel(
     ...spiralColours(palette),
     ...stairsDownColours(palette),
     ...studioColours(palette),
+    ...cornerColours(palette),
+    ...entranceColours(palette),
+    ...libraryColours(palette),
+    ...bikeStoreColours(palette),
   };
-  for (const { geometry, properties } of [
-    ...theatreShapes(floor, rooms),
+  const shapes = [
+    ...theatreShapes(floor, rooms, undefined, isLight),
     ...frontShapes(floor, rooms),
     ...(spiral?.shapes ?? []),
     ...(stairs?.shapes ?? []),
     ...studioShapes(floor, rooms, stairs?.hole),
-  ]) {
+    ...cornerShapes(floor, rooms),
+    ...(hallway?.shapes ?? []),
+    ...libraryShapes(floor, rooms),
+    ...bikeStoreBars(floor, rooms),
+  ];
+  for (const { geometry, properties } of isLight ? lightShapes(shapes) : shapes) {
     const { kind, base, height } = properties;
     // Here the floor's colours lie a little above each other, and this one goes over them.
-    const up = kind === "floor" ? LAYER_M * 3 : 0;
+    const up = kind === "floor" || kind === "doormat" || kind === "swingMat" ? LAYER_M * 3 : 0;
     stand(geometry.coordinates, base + up, height + up, colours[kind], {
       opacity: kind === "pane" ? GLASS_OPACITY : undefined,
       // A lever and the lines of a letter are thin edges and nothing else.
-      isSmall: kind === "doorHandle" || kind === "doorName",
+      isSmall: kind === "doorHandle" || kind === "libraryDoorHandle" || kind === "doorName",
     });
   }
 
   const furniture = furnitureColours(palette, floor);
-  for (const { kind, ring, base, top, dark } of [
-    ...floorFurniture(floor),
-    ...liftHallParts(floor),
-  ]) {
+  const parts = [...floorFurniture(floor), ...liftHallParts(floor)];
+  for (const { kind, ring, base, top, dark } of isLight ? lightParts(parts) : parts) {
     // Over the room's own colour, which a sheet on the ground would lie under.
     if (kind === "shadow") paint([ring], LAYER_M * 3, furniture.shadow);
     else stand([ring], base, top, mixedColour(furniture[kind], "#000000", dark ?? 0));
@@ -448,7 +476,7 @@ export function floorModel(
     for (const { geometry, properties } of piazza.flat) {
       for (const rings of polygonsOf(geometry)) paint(rings, deckUp, colours[properties.kind]);
     }
-    for (const { geometry, properties } of piazza.raised) {
+    for (const { geometry, properties } of isLight ? lightShapes(piazza.raised) : piazza.raised) {
       const { kind, base, height } = properties;
       // The lines between the lockers are too fine: they break up into dots.
       if (kind === "lockerEdge") continue;
@@ -467,21 +495,26 @@ export function floorModel(
       }
       edge(piazza.hole, -FASCIA_M, 0, mixedColour(colours.column, "#000000", FASCIA_DARKNESS));
     } else {
-      faces.push(...sunkenFaces(piazza, palette));
+      // The pit was measured from its own point, and this model may stand some centimetres off that.
+      const [east, north] = toMetres(anchor, piazza.anchor);
+      for (const face of sunkenFaces(piazza, palette)) {
+        const corners = face.corners.map(([x, y, up]): Vec3 => [x + east, y + north, up]);
+        faces.push({ ...face, corners });
+      }
       // The pit starts at the ground and the deck lies over it. You saw out
       // through the gap between them, as a bright line along the pit.
       edge(piazza.hole, 0, deckUp, colours.wood);
     }
   }
-  if (hall) faces.push(...hallFaces(hall, palette, anchor));
-  if (stairs) faces.push(...stairsFaces(stairs, palette, anchor));
+  if (rising) faces.push(...wellFaces(rising.risingFrom(anchor), stairsDownColours(palette)));
   if (spiral) {
     const { geometry, properties } = spiral.floorShape;
     const own = rooms.find((room) => room.id === spiral.roomId);
     const colour = own ? colourOfRoom(palette, floor, own) : palette.classroom;
     stand(geometry.coordinates, properties.base, properties.height, colour);
   }
-  faces.push(...railFaces({ stairs, spiral }, palette, anchor));
+  faces.push(...railFaces({ stairs, spiral, hallway }, palette, anchor));
+  faces.push(...wellFaces(bikeStands(floor, rooms, anchor, isLight), bikeStoreColours(palette)));
   return { anchor, faces };
 }
 
@@ -500,8 +533,13 @@ function wellFaces<Kind extends string>(
   });
 }
 
-function hallFaces(hall: SportsHall, palette: FloorPalette, anchor: LngLat): ColouredFace[] {
-  return wellFaces(hall.facesFrom(anchor), {
+function hallFaces(
+  hall: SportsHall,
+  palette: FloorPalette,
+  anchor: LngLat,
+  faces = hall.facesFrom(anchor),
+): ColouredFace[] {
+  return wellFaces(faces, {
     floor: palette.sportsFloor,
     // They go on from those that stand round the opening.
     wall: palette.wall,
@@ -513,22 +551,57 @@ function stairsFaces(stairs: StairsDown, palette: FloorPalette, anchor: LngLat):
   return wellFaces(stairs.facesFrom(anchor), stairsDownColours(palette));
 }
 
-type Railed = { stairs: StairsDown | null; spiral: SpiralStairs | null };
+type Railed = {
+  stairs: StairsDown | null;
+  spiral: SpiralStairs | null;
+  hallway: Entrance | null;
+};
 
-function railFaces({ stairs, spiral }: Railed, palette: FloorPalette, anchor: LngLat): ColouredFace[] {
+function railFaces(
+  { stairs, spiral, hallway }: Railed,
+  palette: FloorPalette,
+  anchor: LngLat,
+): ColouredFace[] {
   return [
     ...wellFaces(stairs?.railsFrom(anchor) ?? [], stairsDownColours(palette)),
     ...wellFaces(spiral?.facesFrom(anchor) ?? [], spiralColours(palette)),
+    ...wellFaces(hallway?.facesFrom(anchor) ?? [], entranceColours(palette)),
   ];
 }
 
 /**
- * The railings of both staircases on floor 1, for while the map draws that
- * floor flat. They slope, which an extrusion cannot.
+ * The railings of both staircases on floor 1, the legs of the tall tables and
+ * what the swings hang from, for while the map draws that floor flat. They
+ * slope, which an extrusion cannot.
  */
 export function railModel(railed: Railed, palette: FloorPalette): FloorModel {
-  const anchor = placeOf(railed.stairs?.hole[0] ?? railed.spiral?.beside ?? [0, 0]);
+  const anchor = placeOf(railed.stairs?.hole[0] ?? railed.spiral?.beside ?? railed.hallway?.corner ?? [0, 0]);
   return { anchor, faces: railFaces(railed, palette, anchor) };
+}
+
+/**
+ * What you see of floor 0 from floor 1. It is no part of floor 1's own model, which
+ * lifts away when you go down, while this has to stay with floor 0. It stands a
+ * little higher than floor 0 (`WELL_UP_M`) and is cut off by as much at the top: its
+ * walls reached up between those of floor 1, and the two flickered.
+ */
+export function wellsModel(
+  rooms: FloorRoom[],
+  features: FloorFeature[],
+  palette: FloorPalette,
+): FloorModel | null {
+  const hall = sportsHall(rooms, features);
+  const stairs = stairsDown(1, rooms, features);
+  const beside = hall?.hole[0] ?? stairs?.hole[0];
+  if (!beside) return null;
+  const anchor = placeOf(beside);
+  const faces = [
+    ...(hall ? hallFaces(hall, palette, anchor) : []),
+    ...(hall ? hallFaces(hall, palette, anchor, hall.coversFrom(anchor)) : []),
+    ...(stairs ? stairsFaces(stairs, palette, anchor) : []),
+  ];
+  const cut = ([x, y, up]: Vec3): Vec3 => [x, y, Math.min(up, -WELL_UP_M)];
+  return { anchor, faces: faces.map((face) => ({ ...face, corners: face.corners.map(cut) })) };
 }
 
 /** The sports hall by itself, for the floor above it while the map draws that one flat. */

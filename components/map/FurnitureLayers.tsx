@@ -7,16 +7,20 @@ import { useTheme } from "@/components/ui";
 import { furnitureColours } from "@/lib/floorColourCore";
 import { floorFurniture } from "@/lib/floorFurnitureCore";
 import { liftHallParts } from "@/lib/liftHallCore";
+import { lightParts } from "@/lib/lightMapCore";
+import { useMapSettings } from "@/lib/mapSettings";
 
 /**
  * The lifts, the main staircase and the drawn furniture of the floor that lies
- * on the ground: floor 1, or another one until its model is ready. The map
+ * on the ground, which is one until its model is ready. The map
  * cannot draw below the ground, so a stairwell shows only in the model.
  */
 export function FurnitureLayers({ floor }: { floor: number | null }) {
   const { map: palette } = useTheme();
+  const isLight = useMapSettings()?.isLight;
   const shape = useMemo(() => {
-    const parts = floor === null ? [] : [...floorFurniture(floor), ...liftHallParts(floor)];
+    const all = floor === null ? [] : [...floorFurniture(floor), ...liftHallParts(floor)];
+    const parts = isLight ? lightParts(all) : all;
     return {
       type: "FeatureCollection",
       features: parts
@@ -27,7 +31,7 @@ export function FurnitureLayers({ floor }: { floor: number | null }) {
           properties: { kind, base, height: top },
         })),
     } as GeoJSON.FeatureCollection;
-  }, [floor]);
+  }, [floor, isLight]);
   const colour = useMemo(
     () =>
       [

@@ -4,6 +4,7 @@ const test = require("node:test");
 const { floorFurniture } = require("../.expo/floor-furniture-test-build/floorFurnitureCore.js");
 const { convexPieces, floorModel, WALL_HEIGHT_M } = require("../.expo/floor-furniture-test-build/floorModelCore.js");
 const { isMainStairs, liftHallParts, stairwell } = require("../.expo/floor-furniture-test-build/liftHallCore.js");
+const { drawnWalls } = require("../.expo/floor-furniture-test-build/roomFrontCore.js");
 const { clippedPolygon } = require("../.expo/floor-furniture-test-build/mapShapeCore.js");
 const { STOREY_M, toMetres } = require("../.expo/floor-furniture-test-build/piazzaCore.js");
 const { rooms, features } = require("../lib/mapSnapshot.json");
@@ -26,8 +27,8 @@ const shared = (geometry, ring) =>
     return sum + (part ? area(part[0]) : 0);
   }, 0);
 
-test("furnishes floor 4 only", () => {
-  for (const floor of [0, 1, 2, 3, 5]) assert.deepEqual(floorFurniture(floor), []);
+test("furnishes floors 3 and 4 only", () => {
+  for (const floor of [0, 1, 2, 5]) assert.deepEqual(floorFurniture(floor), []);
   assert.ok(parts.length > 100);
 });
 
@@ -40,6 +41,44 @@ test("stands nothing in a wall", () => {
       assert.ok(inWall < 0.02, `${kind} is ${inWall.toFixed(3)} m² into wall ${id}`);
     }
   }
+});
+
+test("stands the pillars, the coat shelves, the wall bars and the sofas in the green hallways of floor 3", () => {
+  const hallway = floorFurniture(3);
+  // As drawn: the wall that was across 31-käytävä is taken out of the map data.
+  const drawn = drawnWalls(3, rooms);
+  const walls = features
+    .filter(({ floor, type }) => floor === 3 && type === "wall")
+    .flatMap(({ id, geometry }) =>
+      drawn(geometry.coordinates).map(({ rings }) => ({ id, geometry: { coordinates: rings } })),
+    );
+  for (const { kind, ring, top } of hallway) {
+    assert.ok(top <= WALL_HEIGHT_M, `${kind} is ${top} m high`);
+    for (const { id, geometry } of walls) {
+      const inWall = shared(geometry, ring);
+      assert.ok(inWall < 0.02, `${kind} is ${inWall.toFixed(3)} m² into wall ${id}`);
+    }
+    const others = rooms.filter(({ floor, title }) => floor === 3 && !/käytävä/.test(title));
+    for (const { room_number, geometry } of others) {
+      const inRoom = shared(geometry, ring);
+      assert.ok(inRoom < 0.02, `${kind} is ${inRoom.toFixed(3)} m² into ${room_number}`);
+    }
+  }
+  // The shelves and the two short walls reach the window wall of their hallway.
+  const windowWalls = walls.filter(({ id }) => /^(045b0a95|b0044ef6)/.test(id));
+  for (const kind of ["coatShelfInside", "partition"]) {
+    for (const { ring } of hallway.filter((part) => part.kind === kind)) {
+      assert.ok(windowWalls.some(({ geometry }) => shared(geometry, ring) > 0), `${kind} stands clear`);
+    }
+  }
+  // Nothing of the wall that was drawn across 31-käytävä sticks out of the window wall.
+  for (const { geometry } of walls.filter(({ id }) => /^(100aa56a|e5771080)/.test(id))) {
+    const left = area(metres(geometry.coordinates[0]));
+    const hidden = windowWalls.reduce((sum, wall) => sum + shared(wall.geometry, geometry.coordinates[0]), 0);
+    assert.ok(left - hidden < 0.01, `${(left - hidden).toFixed(3)} m² of the drawn wall is left`);
+  }
+  const count = (kind) => hallway.filter((part) => part.kind === kind).length;
+  assert.deepEqual([count("coatShelfInside"), count("pillar"), count("partition"), count("blackSofaSeat")], [3, 2, 2, 2]);
 });
 
 test("puts everything in the room it was drawn in", () => {
