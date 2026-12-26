@@ -211,7 +211,7 @@ function useRise(move: FloorMove): Frame | null {
 function lookIn({ move, progress, ms, old }: Frame, part: Part): ModelLook {
   const look = lookOf(move, part, progress);
   const before = old?.get(part);
-  return before ? blended(before, look, ms) : look;
+  return before ? blended(before, look, ms, part === "hall") : look;
 }
 
 function lookOf(move: FloorMove, part: Part, progress?: number): ModelLook {

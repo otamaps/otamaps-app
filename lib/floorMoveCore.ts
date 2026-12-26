@@ -72,6 +72,8 @@ const GONE_AT = 0.85;
 const FRAME_MS = 34;
 /** Over floor 0's own floor and steps, and the lines on its court, which showed through. */
 export const WELL_UP_M = 0.2;
+/** Out of the way of the whole of floor 1, far enough for its walls to go under too. */
+const HALL_DOWN_M = 10;
 
 export const resting = (floor: number, hasModel: boolean, height = 0): FloorMove => ({
   stage: "still",
@@ -205,14 +207,22 @@ export function modelLook(move: FloorMove, floor: number, progress = riseStart(m
 /**
  * How the hall under floor 2 should look, which moves with floor 1. It is there with floor 2,
  * and until the whole of floor 1 has taken its place, or the other way round.
+ *
+ * It is the same as that part of floor 1, in the same place. Half gone, it kept the map from
+ * drawing floor 1 there but showed the land through itself, in holes and stripes. A phone was
+ * left like that for good. So it comes and goes at once, and does not stay in that place.
  */
 export function hallLook(move: FloorMove, progress = riseStart(move)): ModelLook {
   const { stage, to } = move;
+  const place = placeOf(move, HALL_FLOOR, progress);
+  if (stage !== "move" && to === HALL_FLOOR) {
+    return { up: place - HALL_DOWN_M, opacity: 0, upMs: 0, opacityMs: 0 };
+  }
   const { opacity, upMs, opacityMs } = modelLook(move, ABOVE_THE_HALL, progress);
   const { low, high } = endsOf(move);
   const isBetween = stage !== "still" && low === HALL_FLOOR && high === ABOVE_THE_HALL;
   const isThere = isBetween || (stage === "land" && to === ABOVE_THE_HALL);
-  return { up: placeOf(move, HALL_FLOOR, progress), opacity: isThere ? 1 : opacity, upMs, opacityMs };
+  return { up: place, opacity: isThere ? 1 : opacity, upMs, opacityMs: isBetween ? 0 : opacityMs };
 }
 
 /**
@@ -225,9 +235,14 @@ export function wellLook(move: FloorMove, progress = riseStart(move)): ModelLook
   return { up, opacity, upMs, opacityMs };
 }
 
-/** A look on the way from what another move had got to, `ms` after that was left. */
-export function blended(old: ModelLook, look: ModelLook, ms: number): ModelLook {
+/**
+ * A look on the way from what another move had got to, `ms` after that was left. `isWhole`
+ * is for the hall under floor 2, which is there or not, but never in between (`hallLook`).
+ */
+export function blended(old: ModelLook, look: ModelLook, ms: number, isWhole = false): ModelLook {
   const left = Math.max(1 - ms / BLEND_MS, 0) ** 2;
   const mix = (from: number, to: number) => to + (from - to) * left;
-  return { ...look, up: mix(old.up, look.up), opacity: mix(old.opacity, look.opacity) };
+  const up = mix(old.up, look.up);
+  if (isWhole) return { ...look, up, opacity: ms < BLEND_MS / 2 ? old.opacity : look.opacity, opacityMs: 0 };
+  return { ...look, up, opacity: mix(old.opacity, look.opacity) };
 }

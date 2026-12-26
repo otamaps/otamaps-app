@@ -131,7 +131,8 @@ test("the upper floor takes the lower one along to the ground, in one movement, 
       for (const [move, at] of [[before, start], [after, 1 - start]]) {
         for (const floor of [low, high]) near(modelLook(rise, floor, at).up, modelLook(move, floor).up, 1e-9);
         near(wellLook(rise, at).up, wellLook(move).up, high - low > 1 ? Infinity : 1e-9);
-        near(hallLook(rise, at).up, hallLook(move).up, high - low > 1 ? Infinity : 1e-9);
+        // On floor 1 the hall is out of the way, and not in its place.
+        if (move.to !== 1) near(hallLook(rise, at).up, hallLook(move).up, high - low > 1 ? Infinity : 1e-9);
       }
     }
     for (const height of [2.5, 9, 36, 140]) {
@@ -1836,4 +1837,24 @@ test("Piazza's pit meets the edge of its hole in the model of floor 1", () => {
       assert.ok(drawn.has([x + east, y + north, up].map((metres) => metres.toFixed(3)).join()), `${x}, ${y}, ${up}`);
     }
   }
+});
+
+test("the hall under floor 2 is never half there in the same place as floor 1", () => {
+  for (const hasModel of [true, false]) {
+    const { up, opacity, upMs, opacityMs } = hallLook(resting(1, hasModel));
+    assert.deepEqual([opacity, upMs, opacityMs], [0, 0, 0]);
+    assert.ok(up < -5);
+  }
+  for (const [from, to] of [[2, 1], [1, 2]]) {
+    const [move] = played(from, to);
+    for (const at of [0, 0.3, 0.7, 1]) {
+      assert.deepEqual([hallLook(move, at).opacity, hallLook(move, at).opacityMs], [1, 0]);
+    }
+  }
+  // Off to floor 0 in the middle of the way to floor 1.
+  const old = hallLook(played(2, 1)[0], 0.4);
+  const look = hallLook(played(1, 0)[0], 0.3);
+  const seen = [0, 20, 60, 100, 200].map((ms) => blended(old, look, ms, true));
+  assert.deepEqual(seen.map(({ opacity }) => opacity), [1, 1, 1, 0, 0]);
+  assert.ok(seen.every(({ opacityMs }) => opacityMs === 0));
 });
