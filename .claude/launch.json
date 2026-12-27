@@ -1,0 +1,13 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "floor-editor",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "scripts/floor-editor/server.js"
+      ],
+      "port": 4177
+    }
+  ]
+}

@@ -1,0 +1,1 @@
+Missä mun luokka on? OtaMaps kokoaa huonehaun, sisäkartan ja koulupäivän tiedot samaan sovellukseen. Vähemmän etsimistä.
