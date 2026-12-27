@@ -1,5 +1,5 @@
 /**
- * What stands on floors 3 and 4, in 3D. For floor 3 see `greenHallwayCore`. A student who goes to the school drew floor 4 on
+ * What stands on floors 3 and 4, in 3D, and the buffet on floor 1. For floor 3 see `greenHallwayCore`. A student who goes to the school drew floor 4 on
  * the plan in `scripts/floor-editor` on 2026-12-25: the library, the kitchen,
  * the meeting rooms, the WC and the sofas. The doors are not here, as they are
  * being modelled for every floor at once.
@@ -38,6 +38,21 @@ export type FloorFurnitureKind =
   | "fridge"
   | "partition"
   | "toilet"
+  /** The buffet in Ruokalinjasto. */
+  | "buffet"
+  | "buffetTop"
+  | "plate"
+  | "foodGreen"
+  | "foodRed"
+  | "foodOrange"
+  | "foodYellow"
+  | "foodBrown"
+  | "foodWhite"
+  | "water"
+  | "milk"
+  | "woodenTable"
+  | "bread"
+  | "butter"
   /** The hallways of floor 3: see `greenHallwayCore`. */
   | "pillar"
   | "coatShelf"
@@ -91,6 +106,53 @@ const PARTITION_TOP_M = 0.9;
 const CUBICLE_OPENING_M = 0.7;
 const BOWL_TOP_M = 0.2;
 const CISTERN_TOP_M = 0.4;
+
+/**
+ * The two buffets in Ruokalinjasto, with people along both sides of each
+ * (`lunchLineCore`). Farrukh told that, and the order of the food on
+ * 2026-12-26: salads, a gap, the dry part of the main course, its sauce or a
+ * second main course, and water and milk. The sizes and places are made up.
+ */
+const BUFFETS_ACROSS = [7.4, 10.4];
+/** The end where people come in. What follows is in metres from it. */
+const BUFFET_EAST_M = 52;
+const BUFFET_DEPTH_M = 0.95;
+const BUFFET_COUNTERS: [from: number, to: number][] = [[0, 4.1], [5.1, 11]];
+const BUFFET_TOP_M = 0.4;
+const BUFFET_BOARD_M = 0.04;
+/** Where the trays slide, along both sides. */
+const TRAY_RAIL_M = 0.24;
+const TRAY_RAIL_TOP_M = 0.32;
+/** What stands on the counters: its middle, its length, how far across it reaches and how tall it is. */
+type Dish = [kind: FloorFurnitureKind, from: number, length: number, width: number, height: number];
+const DISHES: Dish[] = [
+  ["foodGreen", 1.25, 0.66, 0.65, 0.05],
+  ["foodRed", 2.05, 0.66, 0.65, 0.05],
+  ["foodGreen", 2.85, 0.66, 0.65, 0.05],
+  ["foodOrange", 3.65, 0.66, 0.65, 0.05],
+  // Pasta, rice and potatoes.
+  ["foodYellow", 5.6, 0.66, 0.65, 0.05],
+  ["foodWhite", 6.4, 0.66, 0.65, 0.05],
+  ["foodYellow", 7.2, 0.66, 0.65, 0.05],
+  // The sauce and the second main course.
+  ["foodBrown", 8, 0.66, 0.65, 0.05],
+  ["foodOrange", 8.8, 0.66, 0.65, 0.05],
+  // Dispensers.
+  ["water", 9.7, 0.45, 0.5, 0.3],
+  ["milk", 10.4, 0.45, 0.5, 0.3],
+];
+const PLATES_FROM_M = 0.45;
+const PLATE_M = 0.34;
+const PLATES_TOP_M = 0.16;
+/**
+ * The wooden table with bread and butter in the hallway, between the pillar by
+ * the red lockers and Piazza's corner. Its place and size are measured from
+ * the circle Farrukh drew on a screenshot on 2026-12-26.
+ */
+const BREAD_TABLE = { at: [43.1, -0.17] as Spot, length: 1.4, width: 1.8 };
+const BREAD_BOARD_M = 0.03;
+const BREAD_TOP_M = 0.1;
+const BUTTER_TOP_M = 0.06;
 
 const quarter = Math.PI / 2;
 
@@ -243,8 +305,56 @@ function cubicles(
   ];
 }
 
+function buffet(across: number): FloorFurniturePart[] {
+  const top = BUFFET_TOP_M + BUFFET_BOARD_M;
+  const at = (from: number, out = 0): Spot => [BUFFET_EAST_M - from, across + out];
+  const rail = (BUFFET_DEPTH_M + TRAY_RAIL_M) / 2;
+  return [
+    ...BUFFET_COUNTERS.flatMap(([from, to]) => {
+      const middle = (from + to) / 2;
+      const length = to - from;
+      return [
+        box("buffet", at(middle), [length - 0.1, BUFFET_DEPTH_M - 0.1], 0, BUFFET_TOP_M),
+        box("buffetTop", at(middle), [length, BUFFET_DEPTH_M], BUFFET_TOP_M, top),
+        ...[-rail, rail].map((out) =>
+          box("buffetTop", at(middle, out), [length, TRAY_RAIL_M], TRAY_RAIL_TOP_M - BUFFET_BOARD_M, TRAY_RAIL_TOP_M),
+        ),
+      ];
+    }),
+    ...[-0.23, 0.23].map((out) =>
+      box("plate", at(PLATES_FROM_M, out), [PLATE_M, PLATE_M], top, top + PLATES_TOP_M),
+    ),
+    ...DISHES.map(([kind, from, length, width, height]) =>
+      box(kind, at(from), [length, width], top, top + height),
+    ),
+  ];
+}
+
+/** Bread on a white board at either end, and two tubs of butter between them. */
+function breadTable(): FloorFurniturePart[] {
+  const { at: [along, across], length, width } = BREAD_TABLE;
+  const under = TABLE_TOP_M - TABLE_THICKNESS_M;
+  const board = TABLE_TOP_M + BREAD_BOARD_M;
+  return [
+    ...[-1, 1].map((side) =>
+      box("woodenTable", [along, across + side * (width / 2 - 0.12)], [length * 0.85, LEG_M], 0, under),
+    ),
+    box("woodenTable", BREAD_TABLE.at, [length, width], under, TABLE_TOP_M),
+    ...[-0.57, 0.57].flatMap((out) => [
+      box("plate", [along, across + out], [1.1, 0.48], TABLE_TOP_M, board),
+      ...[-0.34, 0, 0.34].map((east) =>
+        box("bread", [along + east, across + out], [0.22, 0.38], board, board + BREAD_TOP_M),
+      ),
+    ]),
+    ...[-0.25, 0.25].map((east) =>
+      box("butter", [along + east, across], [0.26, 0.2], TABLE_TOP_M, TABLE_TOP_M + BUTTER_TOP_M),
+    ),
+  ];
+}
+
 /** Everything that stands on this floor. */
 export function floorFurniture(floor: number): FloorFurniturePart[] {
+  if (floor === 1) return [...BUFFETS_ACROSS.flatMap(buffet), ...breadTable()];
   if (floor === 3) return greenHallway();
   if (floor !== FLOOR) return [];
   return [

@@ -83,8 +83,8 @@ const BANKS: Bank[] = [
   { from: [IN_M, 12.66], along: EAST, faces: SOUTH, sections: 3, size: LOW },
   // Across the northern end, and along the windows to the door.
   { from: [6.95, 14.6], along: EAST, faces: SOUTH, sections: 5, size: TALL },
-  { from: [12.12, 12.3], along: NORTH, faces: WEST, sections: 2, size: TALL },
-  { from: [12.05, 8.2], along: NORTH, faces: WEST, sections: 1, size: TALL },
+  { from: [12.14, 12.3], along: NORTH, faces: WEST, sections: 2, size: TALL },
+  { from: [12.13, 8.2], along: NORTH, faces: WEST, sections: 1, size: TALL },
 ];
 
 const PLATFORM: { east: Range; north: Range } = { east: [IN_M, 4.2], north: [5.2, 12.3] };
@@ -102,7 +102,7 @@ const TABLE_THICKNESS_M = 0.05;
 const TABLE_LEG_M = 0.1;
 
 /** The middle of the wall towards the school's hallway, from the meeting room to the corner in the east. */
-const HALLWAY_WALL: [Point, Point] = [[4.88, -2.78], [12.02, -2.63]];
+const HALLWAY_WALL: [Point, Point] = [[4.9, -2.68], [12.04, -2.68]];
 const HALLWAY_WALL_M = 0.3;
 /** Along that wall. As the wall is one shape in the map data, these are taken out of it. */
 const DOOR: Range = [0.5, 1.45];
@@ -120,7 +120,7 @@ const LOCKERS: Range = [4.85, 6.95];
 const LOCKERS_OUT_M = 0.15;
 
 /** The window behind the table, between the two shelves there: the middle of the outer wall. */
-const WINDOW: [Point, Point] = [[12.13, 9.22], [12.22, 12.24]];
+const WINDOW: [Point, Point] = [[12.3, 9.22], [12.3, 12.24]];
 const WINDOW_SILL_TOP_M = 0.08;
 const WINDOW_SILL_M = 0.24;
 const WINDOW_POST_M = 0.13;

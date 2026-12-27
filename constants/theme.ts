@@ -300,6 +300,17 @@ export type MapColours = {
   helmetFloor: string;
   /** The cloth of the pool table by the main entrance. */
   poolCloth: string;
+  /**
+   * The small people in line at Ruokalinjasto. Muted, as the queue's own
+   * colour under them is what tells how long it is.
+   */
+  people: {
+    skins: [string, string, string];
+    hairs: [string, string, string];
+    shirts: [string, string, string, string, string];
+    trousers: string;
+    backpack: string;
+  };
   /** The curtains of room 1519, and every other fold of them. */
   curtain: string;
   curtainFold: string;
@@ -420,6 +431,13 @@ export const mapColors: { light: MapColours; dark: MapColours } = {
     studioFloor: "#AEAFB1",
     helmetFloor: "#E6C2B5",
     poolCloth: "#3F9A68",
+    people: {
+      skins: ["#F0C9A8", "#C98F67", "#7D5238"],
+      hairs: ["#3A2C25", "#8A5A34", "#D9B36C"],
+      shirts: ["#5B8DB8", "#C96A5B", "#E2B45C", "#6FA287", "#F1F2F4"],
+      trousers: "#4A5468",
+      backpack: "#39404E",
+    },
     curtain: "#B3202E",
     curtainFold: "#8E1825",
     greenCurtain: "#61AE5B",
@@ -509,6 +527,13 @@ export const mapColors: { light: MapColours; dark: MapColours } = {
     studioFloor: "#828386",
     helmetFloor: "#B39992",
     poolCloth: "#357D56",
+    people: {
+      skins: ["#C4A48B", "#A17455", "#664531"],
+      hairs: ["#30251F", "#6F4A2D", "#AE9059"],
+      shirts: ["#4B7497", "#A3584D", "#B8934D", "#5B856F", "#C4C6C9"],
+      trousers: "#3C4454",
+      backpack: "#2E343F",
+    },
     curtain: "#8D202C",
     curtainFold: "#711A26",
     greenCurtain: "#4F8A4E",

@@ -7,7 +7,10 @@ const { isMainStairs, liftHallParts, stairwell } = require("../.expo/floor-furni
 const { drawnWalls } = require("../.expo/floor-furniture-test-build/roomFrontCore.js");
 const { clippedPolygon } = require("../.expo/floor-furniture-test-build/mapShapeCore.js");
 const { STOREY_M, toMetres } = require("../.expo/floor-furniture-test-build/piazzaCore.js");
-const { rooms, features } = require("../lib/mapSnapshot.json");
+const { withStraightRooms } = require("../.expo/floor-furniture-test-build/straightRoomsCore.js");
+
+// As the map draws it.
+const { rooms, features } = withStraightRooms(require("../lib/mapSnapshot.json"));
 
 const parts = floorFurniture(4);
 const ORIGIN = [24.818738, 60.18379];
@@ -27,8 +30,28 @@ const shared = (geometry, ring) =>
     return sum + (part ? area(part[0]) : 0);
   }, 0);
 
-test("furnishes floors 3 and 4 only", () => {
-  for (const floor of [0, 1, 2, 5]) assert.deepEqual(floorFurniture(floor), []);
+test("stands two buffets with food inside Ruokalinjasto and the bread table outside it, clear of the walls", () => {
+  const buffet = floorFurniture(1);
+  // Each is two counters, with a gap after the salads.
+  assert.equal(buffet.filter(({ kind }) => kind === "buffet").length, 4);
+  const { geometry: room } = rooms.find(({ title }) => title === "Ruokalinjasto");
+  const walls = features.filter(({ floor, type }) => floor === 1 && type === "wall");
+  const top = metres(buffet.findLast(({ kind }) => kind === "woodenTable").ring).slice(1);
+  const [tableX, tableY] = [0, 1].map((axis) => top.reduce((sum, point) => sum + point[axis], 0) / 4);
+  for (const { kind, ring, base, top } of buffet) {
+    const size = area(metres(ring));
+    // The map leaves out what is smaller.
+    assert.ok(size > 0.02 && top > base, kind);
+    if (shared(room, ring) === 0) {
+      const [x, y] = metres(ring)[0];
+      assert.ok(Math.hypot(x - tableX, y - tableY) < 1.3, `${kind} is outside and not on the bread table`);
+    } else assert.ok(size - shared(room, ring) < 0.001, `${kind} is partly outside`);
+    for (const { geometry } of walls) assert.ok(shared(geometry, ring) < 0.001, `${kind} is in a wall`);
+  }
+});
+
+test("furnishes floors 1, 3 and 4 only", () => {
+  for (const floor of [0, 2, 5]) assert.deepEqual(floorFurniture(floor), []);
   assert.ok(parts.length > 100);
 });
 

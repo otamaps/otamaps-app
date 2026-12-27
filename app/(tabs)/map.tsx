@@ -18,6 +18,7 @@ import { BackgroundLocationRow, InviteFriendsCard, NotSharingRow } from "@/compo
 import { MapGlassPill } from "@/components/map/MapGlassPill";
 import { ShapeSource } from "@/components/map/MapSource";
 import { FurnitureLayers } from "@/components/map/FurnitureLayers";
+import { LunchLineLayers } from "@/components/map/LunchLineLayers";
 import {
   PiazzaFlatLayers,
   PiazzaRaisedLayers,
@@ -98,6 +99,7 @@ import { entrance } from "@/lib/entranceCore";
 import { libraryShapes } from "@/lib/libraryCore";
 import { drawnWalls, frontShapes } from "@/lib/roomFrontCore";
 import { spiralStairs } from "@/lib/spiralStairsCore";
+import { withStraightRooms } from "@/lib/straightRoomsCore";
 import { withAddedWalls } from "@/lib/bikeStoreCore";
 import { lightShapes } from "@/lib/lightMapCore";
 import { useMapAnimated, useMapSettings } from "@/lib/mapSettings";
@@ -643,7 +645,10 @@ export default function HomeScreen() {
     fetchFeatures,
   } = useFeatureStore();
   const { rooms, features } = useMemo(
-    () => withHallInPlace(storedRooms, withAddedWalls(storedRooms, storedFeatures)),
+    () =>
+      withStraightRooms(
+        withHallInPlace(storedRooms, withAddedWalls(storedRooms, storedFeatures)),
+      ),
     [storedRooms, storedFeatures],
   );
   const [selectedRoomId, setSelectedRoomId] = useState<string | null>(null);
@@ -1234,6 +1239,17 @@ export default function HomeScreen() {
     } as any;
   }, [queueStatus, roomsWithGeometry, shown]);
 
+  /** Where the people in line stand, while there is a queue to show on this floor. */
+  const lunchLine = useMemo(() => {
+    const ringOf = (room: RoomWithGeometry | undefined) =>
+      room?.geometry.type === "Polygon"
+        ? (room.geometry.coordinates[0] as [number, number][])
+        : undefined;
+    if (!queueStatus?.reporting_open || queueStatus.floor !== shown) return null;
+    const room = roomsWithGeometry.find((candidate) => candidate.id === queueStatus.room_id);
+    return { outline: ringOf(room), level: queueStatus.status_level };
+  }, [queueStatus, roomsWithGeometry, shown]);
+
   // Filter features by the floor that is drawn flat. "floor-plan" records describe the
   // editor's traced image overlay, not anything in the building: one of them
   // spans the whole campus, and drawing it laid a blue slab over floor 1.
@@ -1796,6 +1812,7 @@ export default function HomeScreen() {
                 }}
               />
             </ShapeSource>
+            <LunchLineLayers outline={lunchLine?.outline} level={lunchLine?.level ?? null} />
 
             {/* What a tap on a room hits: unseen, and moved up the screen with
                 the floor. Your next lesson's room and the one you opened are
