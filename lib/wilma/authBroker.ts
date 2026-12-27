@@ -54,7 +54,7 @@ type ApiErrorBody = {
   error?: { code?: string; message?: string };
 };
 
-async function postJson<T>(
+export async function postJson<T>(
   path: string,
   body: Record<string, string | boolean>,
   accessToken?: string,

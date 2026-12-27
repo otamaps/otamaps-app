@@ -5,6 +5,7 @@ import {
   loginMutation,
   LoginResult,
 } from "@/lib/wilma/graphqlClient";
+import { renewStoredWilmaPassword } from "@/lib/wilma/storedPassword";
 import {
   AppText,
   Button,
@@ -53,6 +54,7 @@ export default function LoginView({
     setError("");
     try {
       const result = await loginMutation(username.trim(), password);
+      void renewStoredWilmaPassword(username, password);
       onLogin(result);
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : "Kirjautuminen epäonnistui";

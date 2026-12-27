@@ -28,6 +28,12 @@ import {
   updateConsentChoices,
 } from "@/lib/userPreferences";
 import { fetchSchedule } from "@/lib/wilma/graphqlClient";
+import {
+  getMessageNotificationState,
+  type MessageNotificationState,
+  turnOffMessageNotifications,
+  turnOnMessageNotifications,
+} from "@/lib/wilma/messageNotifications";
 import { PlatformSymbol } from "@/components/PlatformSymbol";
 import { radii } from "@/constants/theme";
 import AsyncStorage from "@react-native-async-storage/async-storage";
@@ -52,6 +58,8 @@ type Banner = { message: string; actionLabel?: string; onAction?: () => void };
 export default function Settings() {
   const [loading, setLoading] = useState(true);
   const [notificationPermission, setNotificationPermission] = useState(false);
+  const [messageNotifications, setMessageNotifications] =
+    useState<MessageNotificationState>("unsupported");
   const [isDebugMode, setIsDebugMode] = useState(false);
   const [liveActivity, setLiveActivity] = useState(false);
   // iOS 16.2+ only, and the user can revoke Live Activities for the app in
@@ -116,6 +124,13 @@ export default function Settings() {
       }
     };
     void load();
+    // Not part of the load above: its row appears when the Wilma server has
+    // answered, and the other settings do not wait for that.
+    getMessageNotificationState()
+      .then((state) => {
+        if (!cancelled) setMessageNotifications(state);
+      })
+      .catch((error) => console.warn("Wilma notification state failed", error));
     return () => {
       cancelled = true;
     };
@@ -259,6 +274,36 @@ export default function Settings() {
     setNotificationPermission(result.status === "granted");
   };
 
+  const turnOnMessages = async () => {
+    const previous = messageNotifications;
+    setMessageNotifications("on");
+    try {
+      await turnOnMessageNotifications();
+      setNotificationPermission(true);
+    } catch (error) {
+      setMessageNotifications(previous);
+      showError(errorMessage(error));
+    }
+  };
+
+  // The server keeps the password for this, which nothing else in the app
+  // does, so it is said and agreed to before anything is sent.
+  const changeMessageNotifications = (enabled: boolean) => {
+    if (!enabled) {
+      setMessageNotifications("off");
+      void turnOffMessageNotifications();
+      return;
+    }
+    Alert.alert(
+      "Tallennetaanko Wilma-salasanasi?",
+      "OtaMapsin palvelin tarkistaa viestisi puolestasi noin 10 minuutin välein klo 7–22. Sitä varten se tallentaa Wilma-tunnuksesi ja salasanasi salattuina. Ne poistetaan, kun otat ilmoitukset pois käytöstä tai kirjaudut ulos.",
+      [
+        { text: "Peruuta", style: "cancel" },
+        { text: "Tallenna ja ota käyttöön", onPress: () => void turnOnMessages() },
+      ],
+    );
+  };
+
   const changeLiveActivity = async (enabled: boolean) => {
     if (enabled && !(await ensureCardNotifications())) {
       setLiveActivity(false);
@@ -342,10 +387,22 @@ export default function Settings() {
             <Surface title="Sovellus">
               <SettingSwitch
                 title="Ilmoitukset"
-                description="Wilma-viestit, muutokset ja kaveripyynnöt."
+                description="Lupa näyttää ilmoituksia tässä puhelimessa."
                 value={notificationPermission}
                 onValueChange={(value) => void changeNotifications(value)}
               />
+              {messageNotifications !== "unsupported" ? (
+                <SettingSwitch
+                  title="Uudet Wilma-viestit"
+                  description={
+                    messageNotifications === "refused"
+                      ? "Wilma ei hyväksynyt salasanaasi. Kirjaudu Wilmaan uudelleen, niin ilmoitukset jatkuvat."
+                      : "Saat ilmoituksen uudesta viestistä. Palvelin tallentaa Wilma-salasanasi salattuna."
+                  }
+                  value={messageNotifications === "on"}
+                  onValueChange={changeMessageNotifications}
+                />
+              ) : null}
               {liveActivitySupported ? (
                 <SettingSwitch
                   title="Tunti lukitusnäytöllä"

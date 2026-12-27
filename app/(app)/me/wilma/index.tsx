@@ -12,6 +12,7 @@ import { formatClassLabel } from "@/lib/classLabel";
 import { supabase } from "@/lib/supabase";
 import { getUserPreferences } from "@/lib/userPreferences";
 import { connectWilmaAccount } from "@/lib/wilma/authBroker";
+import { renewStoredWilmaPassword } from "@/lib/wilma/storedPassword";
 import { Stack } from "expo-router";
 import { useEffect, useState } from "react";
 import {
@@ -64,6 +65,7 @@ export default function WilmaSettings() {
     setConnecting(true);
     try {
       await connectWilmaAccount(username, password, checkName);
+      void renewStoredWilmaPassword(username, password);
       await loadStatus();
       setUsername("");
       setPassword("");

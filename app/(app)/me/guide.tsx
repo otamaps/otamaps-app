@@ -40,7 +40,7 @@ const TOPICS = [
     ios: "bell" as const,
     android: "notifications" as const,
     title: "Ilmoitukset",
-    text: "Saat ilmoituksia, kun kaverisi on lähellä tai kun he lähettävät sinulle viestin.",
+    text: "Saat halutessasi ilmoituksen uusista Wilma-viesteistä. Ota ne käyttöön asetuksista.",
   },
 ];
 

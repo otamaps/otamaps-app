@@ -75,3 +75,15 @@ Future auth work should preserve the order of checks. Supabase Auth is accepted 
 ## Related Pages
 
 Use [Wilma architecture](../wilma) for the local reading hub. Use [Supabase and Google auth](../../concepts/authentication/supabase-and-google-auth) for the broader session authority model. Use [Wilma endpoints and SecureStore keys](../../reference/wilma/endpoints-and-securestore-keys) for exact endpoint names and stored-key lookup, [client caches](../../reference/storage/client-caches) for local persistence boundaries, [runtime and build config](../../reference/configuration/runtime-and-build-config) for public API and Wilma flag configuration, and [Wilma API release verification](../../guides/deployment/wilma-api-release) when the broker's OtaMaps API account-exchange behavior must be proven live. Use [server deployment](../../guides/deployment/server-deployment) when production hostnames, Cloudflare Tunnel, or the wider Supabase/server boundary changes.
+
+## Stored Wilma passwords
+
+Some features work while the app is closed: first, notifications about new Wilma messages. Wilma does not report new messages, so the Wilma API looks into the inbox every 10 minutes from 7 to 22 and sends a push through Expo. For that it stores the student's Wilma password. This is the only case in which a password stays on the server after a login, so `app/(app)/me/settings.tsx` asks first and says so.
+
+The password belongs to no single feature. The server keeps one per student in `wilma_credentials`, and what the student has allowed it for in `wilma_credential_uses` (`supabase/migrations/20261228120000_wilma_notifications.sql`). All features share one Wilma session through `WilmaAccess` in the `otamaps/wilma-api` repository, whose README says how to add one. A yes to one feature is not a yes to the next: each asks by itself and says what the password is stored for.
+
+It is encrypted with a key that is not in the database. It is deleted when the last feature is turned off, and when Wilma refuses it twice. Message notifications end when the student signs out on their last phone, and a phone that signs out with no connection tells the server at its next launch. After every Wilma login the app calls `lib/wilma/storedPassword.ts`, so a changed password reaches all features at once.
+
+Checking from the phone instead was considered: no password leaves the phone, but iOS decides when it runs and can be hours late. Presenting the server to Wilma as Wilma's own app, for a session that lasts longer, was left out: that needs a yes from Visma or the school.
+
+`lib/wilma/messageNotifications.ts` is the app's side of the notifications. The setting is hidden when the server does not have the feature, so the app can be released first.

@@ -559,7 +559,7 @@ export default function PermissionsScreen() {
         <Ionicons name="notifications-outline" size={54} color="#3478F5" />
         <Text style={[styles.title, { color: theme.text }]}>Ilmoitukset</Text>
         <Text style={[styles.description, { color: theme.secondaryText }]}>
-          Saat ilmoituksia esimerkiksi Wilma-viesteistä, muutoksista ja kaveripyynnöistä. Voit jatkaa myös ilman ilmoituksia.
+          Tarvitaan, jos haluat ilmoituksen uusista Wilma-viesteistä. Ne otetaan käyttöön asetuksista. Voit jatkaa myös ilman ilmoituksia.
         </Text>
         <ChoiceRow
           title="Salli ilmoitukset"
