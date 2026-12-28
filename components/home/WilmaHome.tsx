@@ -50,7 +50,7 @@ import {
   weekdayLabel,
 } from "@/lib/wilma/scheduleDates";
 import { isLessonActivityRunning, isLiveActivityAvailable } from "@/modules/lesson-live-activity";
-import { Stack, router, useFocusEffect } from "expo-router";
+import { Stack, router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -489,6 +489,15 @@ export function WilmaHome({ onLogout }: { onLogout: () => void }) {
     },
     [setMode, goTo],
   );
+
+  // A lesson opened from Google Calendar names its day. Taken once the first
+  // load is done, which would otherwise choose the day itself.
+  const { paiva } = useLocalSearchParams<{ paiva?: string }>();
+  useEffect(() => {
+    if (!paiva || !loaded) return;
+    router.setParams({ paiva: "" });
+    openDay(paiva);
+  }, [paiva, loaded, openDay]);
 
   const [startingCard, setStartingCard] = useState(false);
   // One subscription for the screen's life, read through a ref, rather than

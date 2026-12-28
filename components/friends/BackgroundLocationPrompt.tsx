@@ -271,7 +271,7 @@ function OnBanner({ onClose }: { onClose: () => void }) {
  * word, and that next one could be `RequiredUpdateGate`. Android stacks them,
  * and there a `Modal` brings the back button and the screen reader along.
  */
-function Cover({ onBack, children }: { onBack?: () => void; children: ReactNode }) {
+export function Cover({ onBack, children }: { onBack?: () => void; children: ReactNode }) {
   if (Platform.OS === "android") {
     return (
       <Modal

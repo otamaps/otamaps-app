@@ -4,6 +4,7 @@ import "@/lib/bleBackgroundTask";
 import "@/lib/sentry";
 import "@/lib/mapbox";
 
+import { CalendarPrompt } from "@/components/calendar/CalendarPrompt";
 import { BackgroundLocationPrompt } from "@/components/friends/BackgroundLocationPrompt";
 import RequiredUpdateGate from "@/components/updates/RequiredUpdateGate";
 import { UserProvider } from "@/context/UserContext";
@@ -88,6 +89,7 @@ function RootLayoutNav() {
               <Stack.Screen name="+not-found" />
             </Stack>
             <BackgroundLocationPrompt />
+            <CalendarPrompt />
           </GestureHandlerRootView>
         </UserProvider>
       </SumUpProvider>

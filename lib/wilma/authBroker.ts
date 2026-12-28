@@ -8,7 +8,7 @@ import { reportHandledError } from "../sentry";
 import { supabase } from "../supabase";
 import { clearAll, saveCredentials, saveSession } from "./graphqlClient";
 
-const API_BASE_URL = (
+export const API_BASE_URL = (
   process.env.EXPO_PUBLIC_OTAMAPS_API_URL || "https://api.otamaps.fi"
 ).replace(/\/$/, "");
 const PENDING_LINK_KEY = "wilma_legacy_link_attempt";

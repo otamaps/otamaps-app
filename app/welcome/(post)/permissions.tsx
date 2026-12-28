@@ -1,3 +1,4 @@
+import { CalendarChoices } from "@/components/calendar/CalendarChoices";
 import { Pressable } from "@/components/ui";
 import { generateCode } from "@/components/functions/codeGen";
 import {
@@ -5,6 +6,7 @@ import {
   setBLEBackgroundEnabled,
   stopBLEBackgroundService,
 } from "@/lib/bleBackgroundManager";
+import { type Calendars, calendarsToOffer } from "@/lib/calendarConnection";
 import { requestBleTrackingPermissions } from "@/lib/blePermissions";
 import { setBackgroundLocationAnswered } from "@/lib/friendSharing";
 import {
@@ -59,6 +61,9 @@ const COLORS = [
 
 const STEPS = ["Profiili", "Tietosuoja", "Sisäpaikannus", "Taustakäyttö", "Ilmoitukset"];
 const BACKGROUND_STEP = 3;
+const NOTIFICATIONS_STEP = 4;
+/** Only for those the server can make a calendar for, and who have none yet. */
+const CALENDAR_STEP = 5;
 
 type PermissionState = "idle" | "loading" | "granted" | "denied";
 
@@ -149,7 +154,11 @@ export default function PermissionsScreen() {
   const [indoorPermission, setIndoorPermission] =
     useState<PermissionState>("idle");
 
+  // `null` until the server has said that there is one to offer.
+  const [calendars, setCalendars] = useState<Calendars | null>(null);
+
   const trackingPurposeEnabled = friendLocation || anonymousAnalytics;
+  const steps = calendars ? [...STEPS, "Kalenteri"] : STEPS;
 
   useEffect(() => {
     let cancelled = false;
@@ -193,6 +202,12 @@ export default function PermissionsScreen() {
       }
     };
     void load();
+    // Not waited for: without an answer the round simply ends a step earlier.
+    calendarsToOffer()
+      .then((offer) => {
+        if (!cancelled) setCalendars(offer);
+      })
+      .catch((error) => console.warn("Calendar offer failed", error));
     return () => {
       cancelled = true;
     };
@@ -334,7 +349,10 @@ export default function PermissionsScreen() {
         await Notifications.requestPermissionsAsync();
       }
 
-      leaveOnboarding();
+      // Everything above is saved by now, so leaving for Google's page or for
+      // the phone's calendar, and not coming back, loses nothing.
+      if (calendars) setStep(CALENDAR_STEP);
+      else leaveOnboarding();
     } catch (error) {
       console.error(`[onboarding] ${saveStage} save failed`, error);
       Alert.alert(
@@ -554,6 +572,19 @@ export default function PermissionsScreen() {
       );
     }
 
+    if (step === CALENDAR_STEP && calendars) {
+      return (
+        <>
+          <Ionicons name="calendar-outline" size={54} color="#3478F5" />
+          <Text style={[styles.title, { color: theme.text }]}>Lukujärjestys kalenteriisi</Text>
+          <Text style={[styles.description, { color: theme.secondaryText }]}>
+            Oppitunnit ja kokeet koko lukuvuodelta. Muutokset päivittyvät itsestään. Voit tehdä tämän myös myöhemmin asetuksista.
+          </Text>
+          <CalendarChoices calendars={calendars} onChange={setCalendars} />
+        </>
+      );
+    }
+
     return (
       <>
         <Ionicons name="notifications-outline" size={54} color="#3478F5" />
@@ -599,7 +630,7 @@ export default function PermissionsScreen() {
         </View>
       )}
       <View style={styles.progress}>
-        {STEPS.map((label, index) => (
+        {steps.map((label, index) => (
           <View key={label} style={styles.progressItem}>
             <View
               style={[
@@ -612,7 +643,7 @@ export default function PermissionsScreen() {
         ))}
       </View>
       <Text style={[styles.stepLabel, { color: theme.secondaryText }]}>
-        {step + 1}/{STEPS.length} · {STEPS[step]}
+        {step + 1}/{steps.length} · {steps[step]}
       </Text>
       <ScrollView
         contentContainerStyle={styles.content}
@@ -632,13 +663,13 @@ export default function PermissionsScreen() {
         <Pressable
           style={styles.backButton}
           onPress={() => setStep((value) => Math.max(0, value - 1))}
-          disabled={step === 0 || saving}
+          disabled={step === 0 || step === CALENDAR_STEP || saving}
         >
           <Text
             style={[
               styles.backText,
               { color: theme.secondaryText },
-              step === 0 && styles.disabledText,
+              (step === 0 || step === CALENDAR_STEP) && styles.disabledText,
             ]}
           >
             Takaisin
@@ -647,9 +678,11 @@ export default function PermissionsScreen() {
         <Pressable
           style={[styles.nextButton, (saving || awaitsAnswer) && styles.disabledButton]}
           onPress={() =>
-            step === STEPS.length - 1
-              ? void finishOnboarding()
-              : setStep((value) => value + 1)
+            step === CALENDAR_STEP
+              ? leaveOnboarding()
+              : step === NOTIFICATIONS_STEP
+                ? void finishOnboarding()
+                : setStep((value) => value + 1)
           }
           disabled={saving || awaitsAnswer}
           accessibilityRole="button"
@@ -659,7 +692,7 @@ export default function PermissionsScreen() {
             <ActivityIndicator color="#FFFFFF" />
           ) : (
             <Text style={styles.nextText}>
-              {step === STEPS.length - 1 ? "Aloita" : "Jatka"}
+              {step === steps.length - 1 ? "Aloita" : "Jatka"}
             </Text>
           )}
         </Pressable>

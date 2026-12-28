@@ -24,6 +24,7 @@
         "NSSupportsLiveActivitiesFrequentUpdates": false
       },
       "appleTeamId": "QJKF447Z9D",
+      "associatedDomains": ["applinks:otamaps.fi"],
       "entitlements": {
         "com.apple.security.application-groups": ["group.fi.otamaps.ios"]
       }
@@ -37,6 +38,14 @@
       },
       "package": "fi.otamaps.app",
       "versionCode": 18,
+      "intentFilters": [
+        {
+          "action": "VIEW",
+          "autoVerify": true,
+          "data": [{ "scheme": "https", "host": "otamaps.fi", "pathPrefix": "/avaa/" }],
+          "category": ["BROWSABLE", "DEFAULT"]
+        }
+      ],
       "permissions": [
         "ACCESS_FINE_LOCATION",
         "ACCESS_COARSE_LOCATION",

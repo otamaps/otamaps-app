@@ -11,6 +11,7 @@ import {
   offerExactAlarms,
   setLessonLiveActivityEnabled,
 } from "@/lib/lessonLiveActivity";
+import { getCalendars } from "@/lib/calendarConnection";
 import { openExternalUrl } from "@/lib/openExternalUrl";
 import { isLiveActivityAvailable } from "@/modules/lesson-live-activity";
 import { startForegroundTracking, stopAllTracking } from "@/lib/bleTrackingRuntime";
@@ -60,6 +61,7 @@ export default function Settings() {
   const [notificationPermission, setNotificationPermission] = useState(false);
   const [messageNotifications, setMessageNotifications] =
     useState<MessageNotificationState>("unsupported");
+  const [calendarSupported, setCalendarSupported] = useState(false);
   const [isDebugMode, setIsDebugMode] = useState(false);
   const [liveActivity, setLiveActivity] = useState(false);
   // iOS 16.2+ only, and the user can revoke Live Activities for the app in
@@ -131,6 +133,11 @@ export default function Settings() {
         if (!cancelled) setMessageNotifications(state);
       })
       .catch((error) => console.warn("Wilma notification state failed", error));
+    getCalendars()
+      .then(({ google, apple }) => {
+        if (!cancelled) setCalendarSupported(google !== null || apple !== null);
+      })
+      .catch((error) => console.warn("Calendar state failed", error));
     return () => {
       cancelled = true;
     };
@@ -296,7 +303,7 @@ export default function Settings() {
     }
     Alert.alert(
       "Tallennetaanko Wilma-salasanasi?",
-      "OtaMapsin palvelin tarkistaa viestisi puolestasi noin 10 minuutin välein klo 7–22. Sitä varten se tallentaa Wilma-tunnuksesi ja salasanasi salattuina. Ne poistetaan, kun otat ilmoitukset pois käytöstä tai kirjaudut ulos.",
+      "OtaMapsin palvelin tarkistaa viestisi puolestasi noin 10 minuutin välein klo 7–22. Sitä varten se tallentaa Wilma-tunnuksesi ja salasanasi salattuina. Ne poistetaan, kun otat ilmoitukset pois käytöstä tai kirjaudut ulos, ellei kalenteri käytä niitä.",
       [
         { text: "Peruuta", style: "cancel" },
         { text: "Tallenna ja ota käyttöön", onPress: () => void turnOnMessages() },
@@ -414,6 +421,16 @@ export default function Settings() {
                   value={liveActivity}
                   onValueChange={(value) => void changeLiveActivity(value)}
                 />
+              ) : null}
+              {calendarSupported ? (
+                <Row onPress={() => router.push("/me/calendar")}>
+                  <View style={styles.rowText}>
+                    <AppText variant="rowTitle">Kalenteri</AppText>
+                    <AppText variant="meta" color="textMuted" style={styles.rowDescription}>
+                      Näytä Wilma-lukujärjestys puhelimesi kalenterissa.
+                    </AppText>
+                  </View>
+                </Row>
               ) : null}
               <Row onPress={() => router.push("/me/map")}>
                 <View style={styles.rowText}>

@@ -16,6 +16,7 @@ export default function Layout() {
         <Stack.Screen name="about" options={{ title: "Tietoja" }} />
         <Stack.Screen name="settings" options={{ title: "Asetukset" }} />
         <Stack.Screen name="map" options={{ title: "Kartta" }} />
+        <Stack.Screen name="calendar" options={{ title: "Kalenteri" }} />
         <Stack.Screen
           name="admin/queue"
           options={{ title: "Jonotilanteen hallinta" }}
