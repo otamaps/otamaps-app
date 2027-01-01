@@ -1,6 +1,12 @@
-import { AppText, Pressable, Row, StateView, useNativeHeader, useTheme } from "@/components/ui";
+import {
+  AppText,
+  Pressable,
+  Row,
+  StateView,
+  useNativeHeader,
+  useTheme,
+} from "@/components/ui";
 import { colors } from "@/constants/theme";
-import AsyncStorage from "@react-native-async-storage/async-storage";
 import {
   fetchMessageRecipients,
   fetchWilmaQueryCapabilities,
@@ -8,6 +14,7 @@ import {
 } from "@/lib/wilma/graphqlClient";
 import { wilmaPageErrorText } from "@/lib/wilma/wilmaErrors";
 import { MaterialIcons } from "@expo/vector-icons";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Stack, useRouter } from "expo-router";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FlatList, RefreshControl, StyleSheet, View } from "react-native";
@@ -63,7 +70,11 @@ function MessageAction({
         accessibilityLabel={accessibilityLabel}
         style={({ pressed }) => [styles.swipeAction, pressed && styles.pressed]}
       >
-        <MaterialIcons name="mail-outline" size={22} color={colors.textOnDark} />
+        <MaterialIcons
+          name="mail-outline"
+          size={22}
+          color={colors.textOnDark}
+        />
         <AppText variant="micro" style={styles.swipeLabel}>
           Viesti
         </AppText>
@@ -133,9 +144,7 @@ const TeacherRow = memo(function TeacherRow({
         // that is not there. Every row still swipes.
         onPress={hasSchedule ? () => onSchedule(item) : undefined}
         accessibilityLabel={
-          hasSchedule
-            ? `Näytä opettajan ${item.name} lukujärjestys`
-            : undefined
+          hasSchedule ? `Näytä opettajan ${item.name} lukujärjestys` : undefined
         }
       >
         <View style={styles.rowText}>
@@ -211,7 +220,9 @@ export default function TeachersScreen() {
         setScheduleSupported(false);
       }
     } catch (caught: unknown) {
-      setError(wilmaPageErrorText(caught, "Vastaanottajien lataus epäonnistui."));
+      setError(
+        wilmaPageErrorText(caught, "Vastaanottajien lataus epäonnistui."),
+      );
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -243,11 +254,11 @@ export default function TeachersScreen() {
   const openMessage = useCallback(
     (item: WilmaMessageRecipient) =>
       router.push({
-      pathname: "/wilma/compose" as never,
-      params: {
-        recipientId: String(item.id),
-        schoolId: String(item.schoolId),
-        name: item.name,
+        pathname: "/wilma/compose" as never,
+        params: {
+          recipientId: String(item.id),
+          schoolId: String(item.schoolId),
+          name: item.name,
           code: item.code,
         },
       }),
@@ -258,13 +269,17 @@ export default function TeachersScreen() {
     (item: WilmaMessageRecipient) =>
       router.push({
         pathname: "/wilma/teacher-schedule" as never,
-        params: { teacherId: String(item.id), name: item.name, code: item.code },
+        params: {
+          teacherId: String(item.id),
+          name: item.name,
+          code: item.code,
+        },
       }),
     [router],
   );
 
   const header = useNativeHeader({
-    title: "Opettajat ja henkilökunta",
+    title: "Opettajat",
     background: "card",
     searchPlaceholder: "Hae nimellä tai lyhenteellä",
     onSearch: setQuery,
@@ -305,11 +320,22 @@ export default function TeachersScreen() {
             <View
               style={[
                 styles.hint,
-                { backgroundColor: theme.card, borderBottomColor: theme.border },
+                {
+                  backgroundColor: theme.card,
+                  borderBottomColor: theme.border,
+                },
               ]}
             >
-              <MaterialIcons name="swipe-left" size={18} color={theme.textMuted} />
-              <AppText variant="caption" color="textMuted" style={styles.hintText}>
+              <MaterialIcons
+                name="swipe-left"
+                size={18}
+                color={theme.textMuted}
+              />
+              <AppText
+                variant="caption"
+                color="textMuted"
+                style={styles.hintText}
+              >
                 Napauta avataksesi lukujärjestyksen. Pyyhkäise vasemmalle
                 lähettääksesi viestin.
               </AppText>
@@ -377,7 +403,13 @@ const styles = StyleSheet.create({
   actionSlot: { width: ACTION_WIDTH },
   // Reaches past the right edge so an overshooting drag still lands on
   // colour. Cheaper than widening the action as the row moves.
-  actionBleed: { position: "absolute", top: 0, bottom: 0, left: 0, right: -600 },
+  actionBleed: {
+    position: "absolute",
+    top: 0,
+    bottom: 0,
+    left: 0,
+    right: -600,
+  },
   swipeAction: {
     flex: 1,
     alignItems: "center",

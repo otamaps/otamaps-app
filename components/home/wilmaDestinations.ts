@@ -1,6 +1,6 @@
 import type { RowIcon } from "@/components/ui";
-import type React from "react";
 import { tint } from "@/constants/theme";
+import type React from "react";
 
 type IconProps = React.ComponentProps<typeof RowIcon>;
 
@@ -75,7 +75,7 @@ export const WILMA_DESTINATIONS: {
   {
     section: "Koulu",
     path: "/wilma/teachers",
-    title: "Opettajat ja henkilökunta",
+    title: "Opettajat",
     ios: "person.2",
     android: "group",
     color: tint.people,
@@ -83,7 +83,7 @@ export const WILMA_DESTINATIONS: {
   {
     section: "Koulu",
     path: "/wilma/rooms",
-    title: "Tilojen lukujärjestykset",
+    title: "Huoneet",
     ios: "door.left.hand.open",
     android: "meeting_room",
     color: tint.rooms,

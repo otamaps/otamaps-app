@@ -2,9 +2,15 @@ import { PlatformSymbol } from "@/components/PlatformSymbol";
 import { fonts } from "@/constants/typography";
 import { Stack, useRouter } from "expo-router";
 import type { AndroidSymbol, SFSymbol } from "expo-symbols";
+import {
+  createContext,
+  useContext,
+  useMemo,
+  type ComponentProps,
+  type ReactNode,
+} from "react";
 import { Platform, StyleSheet, View } from "react-native";
 import type { ScrollEdgeEffect } from "react-native-screens";
-import { createContext, useContext, useMemo, type ComponentProps, type ReactNode } from "react";
 import { AppText } from "./AppText";
 import { Pressable } from "./Pressable";
 import { BACKGROUND_KEY, useTheme, type Background } from "./theme";
@@ -21,12 +27,15 @@ import { BACKGROUND_KEY, useTheme, type Background } from "./theme";
 const HeaderLeadContext = createContext<(() => ReactNode) | null>(null);
 export const HeaderLeadProvider = HeaderLeadContext.Provider;
 
-const IOS_26 = Platform.OS === "ios" && Number.parseInt(String(Platform.Version), 10) >= 26;
+const IOS_26 =
+  Platform.OS === "ios" && Number.parseInt(String(Platform.Version), 10) >= 26;
 
 /** The height of iOS's navigation bar without a large title: 54 pt from iOS 26 on, 44 pt before. */
 export const BAR_HEIGHT = IOS_26 ? 54 : 44;
 
-type HeaderOptions = NonNullable<ComponentProps<typeof Stack.Screen>["options"]>;
+type HeaderOptions = NonNullable<
+  ComponentProps<typeof Stack.Screen>["options"]
+>;
 
 type Args = {
   title: string;
@@ -175,7 +184,9 @@ export function useNativeHeader({
       // page, and a white card at the top of the page ran into it. It has no
       // large title to lose, so there the bar is simply given the page's colour.
       ...(Platform.OS === "android"
-        ? { headerStyle: { backgroundColor: theme[BACKGROUND_KEY[background]] } }
+        ? {
+            headerStyle: { backgroundColor: theme[BACKGROUND_KEY[background]] },
+          }
         : {}),
 
       // Set explicitly rather than derived, so the title cannot pick up the
@@ -183,7 +194,10 @@ export function useNativeHeader({
       headerTintColor: theme.accent,
       // Android's bar sets its title in Roboto unless told otherwise, over a
       // page in Figtree. The face is named, as a weight alone would be faked.
-      headerTitleStyle: { color: theme.text, ...(Platform.OS === "android" ? fonts.semiBold : {}) },
+      headerTitleStyle: {
+        color: theme.text,
+        ...(Platform.OS === "android" ? fonts.semiBold : {}),
+      },
 
       // Unset by default rather than `hard`: `hard` draws its backdrop at the
       // top edge whether or not anything is under it, so at rest it read as a
@@ -198,8 +212,10 @@ export function useNativeHeader({
       ...(edgeEffect ? { scrollEdgeEffects: { top: edgeEffect } } : {}),
 
       // The system default of 34pt leaves a long Finnish title no margin at
-      // all — "Tilojen lukujärjestykset" runs the full width.
-      ...(large ? { headerLargeTitleStyle: { fontSize: 30, color: theme.text } } : {}),
+      // all — "Huoneet" runs the full width.
+      ...(large
+        ? { headerLargeTitleStyle: { fontSize: 30, color: theme.text } }
+        : {}),
 
       // Without a large title the router gives the bar an opaque background,
       // and the content is cut off along a hard line under it. Transparent, as
@@ -219,7 +235,10 @@ export function useNativeHeader({
               {
                 type: "button" as const,
                 label: "",
-                icon: { type: "sfSymbol" as const, name: "chevron.left" as const },
+                icon: {
+                  type: "sfSymbol" as const,
+                  name: "chevron.left" as const,
+                },
                 onPress: () => router.back(),
                 tintColor: theme.text,
                 hidesSharedBackground: true,
@@ -312,7 +331,22 @@ export function useNativeHeader({
           }
         : {}),
     }),
-    [title, background, back, lead, large, titleInBar, swipeBack, searchPlaceholder, onSearch, action, actionColour, edgeEffect, theme, router],
+    [
+      title,
+      background,
+      back,
+      lead,
+      large,
+      titleInBar,
+      swipeBack,
+      searchPlaceholder,
+      onSearch,
+      action,
+      actionColour,
+      edgeEffect,
+      theme,
+      router,
+    ],
   );
 }
 

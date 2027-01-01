@@ -1,4 +1,10 @@
-import { AppText, Row, StateView, useNativeHeader, useTheme } from "@/components/ui";
+import {
+  AppText,
+  Row,
+  StateView,
+  useNativeHeader,
+  useTheme,
+} from "@/components/ui";
 import { fetchWilmaRooms, WilmaRoomProfile } from "@/lib/wilma/graphqlClient";
 import { wilmaPageErrorText } from "@/lib/wilma/wilmaErrors";
 import { Stack, useRouter } from "expo-router";
@@ -38,7 +44,7 @@ export default function WilmaRoomsScreen() {
   }, [query, rooms]);
 
   const header = useNativeHeader({
-    title: "Tilojen lukujärjestykset",
+    title: "Huoneet",
     background: "card",
     searchPlaceholder: "Hae tilan numerolla tai nimellä",
     onSearch: setQuery,
