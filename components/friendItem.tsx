@@ -1,7 +1,6 @@
 import { fonts } from "@/constants/typography";
 import { nativeListColors } from "@/components/sheets/sheetTheme";
-import { DisclosureArrow, Pressable, useTheme } from "@/components/ui";
-import { getReadableLabelColor } from "@/lib/color";
+import { Avatar, DisclosureArrow, Pressable, useTheme } from "@/components/ui";
 import { friendPlaceLabel } from "@/lib/friendPresenceCore";
 import type { PlacedFriend } from "@/lib/friendsHandler";
 import React from "react";
@@ -28,7 +27,6 @@ const FriendItem: React.FC<FriendItemProps> = ({ friend, now, onPress }) => {
   const list = nativeListColors(theme.isDark);
   const { kind } = friend.place;
   const placeLabel = friendPlaceLabel(friend.place, now);
-  const avatar = friend.color || "#2b7fff";
 
   return (
     <Pressable
@@ -41,11 +39,7 @@ const FriendItem: React.FC<FriendItemProps> = ({ friend, now, onPress }) => {
       ]}
       onPress={onPress}
     >
-      <View style={[styles.avatar, { backgroundColor: avatar }]}>
-        <Text style={[styles.initial, { color: getReadableLabelColor(avatar) }]}>
-          {friend.name.charAt(0).toUpperCase()}
-        </Text>
-      </View>
+      <Avatar id={friend.id} name={friend.name} color={friend.color} size={40} />
       <View style={styles.text}>
         <Text style={[styles.name, { color: list.label }]} numberOfLines={1}>
           {friend.name}
@@ -90,14 +84,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 14,
   },
-  avatar: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    justifyContent: "center",
-    alignItems: "center",
-  },
-  initial: { ...fonts.semiBold, fontSize: 17 },
   text: { flex: 1 },
   name: { ...fonts.regular, fontSize: 17 },
   subtitleLine: { flexDirection: "row", alignItems: "center", gap: 5, marginTop: 3 },

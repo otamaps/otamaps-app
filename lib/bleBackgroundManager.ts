@@ -3,6 +3,7 @@ import notifee, {
   AndroidImportance,
 } from "@notifee/react-native";
 import { AppState, Platform } from "react-native";
+import { askForBeaconWake } from "./beaconWake";
 import {
   hasBleTrackingPermissions,
   requestBleTrackingPermissions,
@@ -123,6 +124,8 @@ export async function setBLEBackgroundEnabled(
     return permissionResult;
   }
   await setBackgroundTrackingConsent(true);
+  // A no only leaves the phone without the extra wake-ups.
+  await askForBeaconWake();
   const result = await startBLEBackgroundService();
   if (!result.success && result.reason !== "bluetooth_off") {
     await setBackgroundTrackingConsent(false);

@@ -1,6 +1,8 @@
 import { PlatformSymbol } from "@/components/PlatformSymbol";
 import {
   AppText,
+  Avatar,
+  Pressable,
   Row,
   RowIcon,
   StateView,
@@ -12,7 +14,6 @@ import { FABLAB_VISIBLE } from "@/constants/features";
 import { DEFAULT_USER_COLOR, radii, tint } from "@/constants/theme";
 import {fonts } from "@/constants/typography";
 import { formatClassLabel } from "@/lib/classLabel";
-import { getReadableLabelColor } from "@/lib/color";
 import { clearUserCache, getUser } from "@/lib/getUserHandle";
 import { signOutGoogleAndSupabase } from "@/lib/googleAuth";
 import { getUserPreferences } from "@/lib/userPreferences";
@@ -23,6 +24,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Alert, ScrollView, StyleSheet, View } from "react-native";
 
 type UserProfile = {
+  id: string;
   name: string;
   class?: string;
   color: string;
@@ -52,7 +54,16 @@ function Badge({ label }: { label: string }) {
 /** Your own profile and everything behind it, opened from the Kaverit tab. */
 export default function MeScreen() {
   const theme = useTheme();
-  const header = useNativeHeader({ title: "Minä", titleInBar: true });
+  const header = useNativeHeader({
+    title: "Minä",
+    titleInBar: true,
+    action: {
+      icon: "pencil",
+      androidIcon: "edit",
+      accessibilityLabel: "Muokkaa profiilia",
+      onPress: () => router.push("/me/edit"),
+    },
+  });
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isDebugMode, setIsDebugMode] = useState(false);
@@ -93,6 +104,7 @@ export default function MeScreen() {
       setShowBackgroundNudge(!preferences.background_tracking_enabled);
 
       const fromAuth: UserProfile = {
+        id: user.id,
         name:
           user.user_metadata?.full_name ||
           user.email?.split("@")[0] ||
@@ -196,6 +208,11 @@ export default function MeScreen() {
       });
   };
 
+  const name = profile?.name?.trim() || "Käyttäjä";
+  const firstNames = name.split(/\s+/).slice(0, -1).join(" ");
+  const surname = name.split(/\s+/).at(-1);
+  const classLabel = formatClassLabel(profile?.class);
+
   return (
     <>
       <Stack.Screen options={header} />
@@ -204,61 +221,45 @@ export default function MeScreen() {
           <StateView loading />
         ) : (
           <>
-            <Surface>
-              <Row onPress={() => router.push("/me/edit")}>
-                <View
-                  style={[
-                    styles.avatar,
-                    { backgroundColor: profile?.color || DEFAULT_USER_COLOR },
-                  ]}
-                >
-                  <AppText
-                    variant="heading3"
-                    style={{
-                      color: getReadableLabelColor(
-                        profile?.color || DEFAULT_USER_COLOR,
-                      ),
-                    }}
-                  >
-                    {profile?.name?.charAt(0).toUpperCase() ?? "?"}
-                  </AppText>
-                </View>
-                <View style={styles.identity}>
-                  <AppText
-                    variant="title"
-                    style={styles.name}
-                    numberOfLines={1}
-                  >
-                    {profile?.name || "Käyttäjä"}
-                  </AppText>
-                  {profile?.class ? (
-                    <AppText
-                      variant="meta"
-                      color="textMuted"
-                      numberOfLines={1}
-                      style={{ fontSize: 14 }}
-                    >
-                      {formatClassLabel(profile.class)}
+            <View style={styles.identityHead}>
+              <View style={styles.avatar}>
+                <Avatar id={profile?.id} name={name} color={profile?.color} size={104} />
+              </View>
+              {/* The surname wraps as a whole, so a name too long for one line
+                  breaks before it and never inside it. The class goes with it. */}
+              <View
+                style={styles.nameLine}
+                accessible
+                accessibilityRole="header"
+                accessibilityLabel={[name, classLabel].filter(Boolean).join(", ")}
+              >
+                {firstNames ? <AppText variant="heading3">{firstNames}</AppText> : null}
+                <AppText variant="heading3" style={styles.surname}>
+                  {surname}
+                  {classLabel ? (
+                    <AppText variant="heading3" color="textMuted" style={styles.classLabel}>
+                      {`\u2002\u2009${classLabel}`}
                     </AppText>
                   ) : null}
-                </View>
-              </Row>
-
-              <Row onPress={copyFriendCode} chevron={false}>
-                <AppText variant="body" style={styles.rowLabel}>
-                  Ystäväkoodi
                 </AppText>
-                <AppText variant="body" color="textMuted">
-                  {profile?.code ?? "—"}
-                </AppText>
-                <PlatformSymbol
-                  ios="doc.on.doc"
-                  android="content_copy"
-                  size={16}
-                  tintColor={theme.textFaint}
-                />
-              </Row>
-            </Surface>
+              </View>
+              {profile?.code ? (
+                <Pressable
+                  onPress={() => void copyFriendCode()}
+                  rippleRadius={radii.pill}
+                  hitSlop={4}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Kopioi ystäväkoodi ${profile.code}`}
+                  style={({ pressed }) => [styles.pill, { backgroundColor: theme.card }, pressed && styles.pressed]}
+                >
+                  <AppText variant="body" color="textMuted">
+                    Ystäväkoodi
+                  </AppText>
+                  <AppText variant="rowTitle">{profile.code}</AppText>
+                  <PlatformSymbol ios="doc.on.doc" android="content_copy" size={15} tintColor={theme.textMuted} />
+                </Pressable>
+              ) : null}
+            </View>
 
             {showBackgroundNudge ? (
               <Surface>
@@ -283,6 +284,12 @@ export default function MeScreen() {
 
             {isAdmin ? (
               <Surface title="Hallinta">
+                <Row onPress={() => router.push("/me/admin/stats" as never)}>
+                  <RowIcon ios="chart.bar" android="bar_chart" color={theme.accent} />
+                  <AppText variant="body" style={styles.rowLabel}>
+                    Käyttäjämäärät
+                  </AppText>
+                </Row>
                 <Row onPress={() => router.push("/me/admin/queue")}>
                   <RowIcon
                     ios="checkmark.shield"
@@ -383,17 +390,28 @@ export default function MeScreen() {
 
 const styles = StyleSheet.create({
   content: { flexGrow: 1, paddingBottom: 32 },
-  avatar: {
-    width: 56,
-    height: 56,
-    borderRadius: radii.pill,
-    alignItems: "center",
+  identityHead: { alignItems: "center", paddingHorizontal: 24, paddingTop: 8 },
+  avatar: { marginBottom: 14 },
+  nameLine: {
+    flexDirection: "row",
+    flexWrap: "wrap",
     justifyContent: "center",
+    alignItems: "baseline",
+    columnGap: 6,
   },
+  surname: { textAlign: "center" },
+  classLabel: { ...fonts.regular, fontSize: 17 },
+  pill: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    minHeight: 40,
+    marginTop: 16,
+    paddingHorizontal: 16,
+    borderRadius: radii.pill,
+  },
+  pressed: { opacity: 0.6 },
   identity: { flex: 1 },
-  // The scale tops out at semibold in this size; name the bold face rather
-  // than let a numeric weight be synthesised from the regular one.
-  name: { ...fonts.semiBold, fontSize: 21 },
   rowLabel: { flex: 1, fontSize: 15, ...fonts.medium },
   badge: {
     paddingHorizontal: 8,

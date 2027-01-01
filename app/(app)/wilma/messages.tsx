@@ -20,8 +20,8 @@ import { messageStatus } from "@/lib/wilma/messageStatusCore";
 import { wilmaPageErrorText } from "@/lib/wilma/wilmaErrors";
 import { formatLocalISO } from "@/lib/wilma/scheduleDates";
 import { scopeBarIn, SearchScopeBar } from "@/modules/search-scope-bar";
-import { Stack, useRouter } from "expo-router";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Stack, useFocusEffect, useRouter } from "expo-router";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FlatList, RefreshControl, StyleSheet, View } from "react-native";
 
 // ── Helpers ────────────────────────────────────────────────────────────────────
@@ -211,6 +211,29 @@ export default function MessagesScreen() {
     void load();
   }, [load]);
 
+  // Sending a message comes back to this same page, so the sent folder is read
+  // again on the way in, or the new message would be missing from it. Quietly:
+  // the list on screen stays put, and a failure leaves it as it was.
+  const visited = useRef(false);
+  useFocusEffect(
+    useCallback(() => {
+      if (!visited.current) {
+        visited.current = true;
+        return;
+      }
+      if (folder !== "OUTBOX") return;
+      let gone = false;
+      fetchMessages(folder)
+        .then((sent) => {
+          if (!gone) setMessages(sent);
+        })
+        .catch(() => undefined);
+      return () => {
+        gone = true;
+      };
+    }, [folder]),
+  );
+
   const onRefresh = useCallback(() => {
     setRefreshing(true);
     void load(true);
@@ -241,7 +264,7 @@ export default function MessagesScreen() {
       icon: "square.and.pencil",
       androidIcon: "edit",
       accessibilityLabel: "Uusi viesti",
-      onPress: () => router.push("/wilma/teachers" as never),
+      onPress: () => router.push("/wilma/recipients" as never),
     },
   });
 

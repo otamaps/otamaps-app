@@ -54,6 +54,9 @@ export type Palette = {
   nowLine: string;
   /** A small pill on a solid accent or palkki fill. */
   onSolidTint: string;
+  /** A lesson block that is over, and the text on it. */
+  pastLesson: string;
+  pastLessonText: string;
   /** A lesson block on the timetable grid: opaque, the accent blended over the page. */
   event: string;
   /** A lesson's title on `event`. */
@@ -94,6 +97,8 @@ const LIGHT: Palette = {
   offDay: colors.offDay,
   nowLine: colors.nowLine,
   onSolidTint: colors.onSolidTint,
+  pastLesson: colors.pastLesson,
+  pastLessonText: colors.pastLessonText,
   event: colors.event,
   eventText: colors.eventText,
   eventMuted: colors.eventMuted,
@@ -114,9 +119,7 @@ const DARK: Palette = {
   card: colors.cardDark,
   text: colors.textOnDark,
   textSecondary: colors.textSecondaryDark,
-  // Muted is the one role that does not invert: #888 reads the same against
-  // both backgrounds, and every screen already used it unchanged in dark.
-  textMuted: colors.textMuted,
+  textMuted: colors.textMutedDark,
   textFaint: colors.textFaintDark,
   border: colors.borderDark,
   accent: colors.accentDark,
@@ -128,6 +131,8 @@ const DARK: Palette = {
   offDay: colors.offDayDark,
   nowLine: colors.nowLineDark,
   onSolidTint: colors.onSolidTint,
+  pastLesson: colors.pastLessonDark,
+  pastLessonText: colors.pastLessonTextDark,
   event: colors.eventDark,
   eventText: colors.eventTextDark,
   eventMuted: colors.eventMutedDark,

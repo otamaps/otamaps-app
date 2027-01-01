@@ -373,7 +373,7 @@ function DaySection({
         </View>
       ) : (
         <View style={[styles.emptyDay, { borderColor: theme.border }]}>
-          <AppText variant="bodySmall" color="textFaint">
+          <AppText variant="bodySmall" color="textMuted">
             Ei oppitunteja
           </AppText>
         </View>

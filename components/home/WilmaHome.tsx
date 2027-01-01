@@ -53,7 +53,6 @@ import { isLessonActivityRunning, isLiveActivityAvailable } from "@/modules/less
 import { Stack, router, useFocusEffect } from "expo-router";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  ActivityIndicator,
   Alert,
   AppState,
   ScrollView,
@@ -64,9 +63,10 @@ import {
   type ViewToken,
 } from "react-native";
 import { FlatList as GHFlatList } from "react-native-gesture-handler";
+import { LessonSheet, type LessonRow, type OpenedLesson } from "./LessonSheet";
 import { TimeGrid } from "./TimeGrid";
 import { ShareAheadCard } from "./ShareAheadCard";
-import { TodayCard } from "./TodayCard";
+import { BreakNote, TodayCard } from "./TodayCard";
 
 const WEEKDAY_SHORT = ["Su", "Ma", "Ti", "Ke", "To", "Pe", "La"];
 
@@ -490,6 +490,19 @@ export function WilmaHome({ onLogout }: { onLogout: () => void }) {
     [setMode, goTo],
   );
 
+  // The lesson whose sheet is open. Kept as tapped, so a week that reloads
+  // under the sheet cannot empty it.
+  const [opened, setOpened] = useState<OpenedLesson | null>(null);
+  const openLesson = useCallback((iso: string, row: LessonRow) => {
+    tickSelection();
+    setOpened({ iso, row });
+  }, []);
+  const closeLesson = useCallback(() => setOpened(null), []);
+  const loadedExams = useMemo(
+    () => Object.values(weeks).flatMap((week) => week.days.flatMap((d) => d.exams)),
+    [weeks],
+  );
+
   const [startingCard, setStartingCard] = useState(false);
   // One subscription for the screen's life, read through a ref, rather than
   // a new one each time a week arrives.
@@ -654,7 +667,14 @@ export function WilmaHome({ onLogout }: { onLogout: () => void }) {
   const listHeader = selectedDate ? (
     <View style={styles.listHeader}>
       <OfflineNotice />
-      {showCard ? <TodayCard card={card} hasFriends={hasFriends} /> : null}
+      {showCard && card.kind === "break" ? <BreakNote card={card} /> : null}
+      {showCard && card.kind !== "break" ? (
+        <TodayCard
+          card={card}
+          hasFriends={hasFriends}
+          lockScreen={mode === "day" && offerCard ? { start: () => void startCard(), busy: startingCard } : null}
+        />
+      ) : null}
       {askAhead ? <ShareAheadCard onAnswered={() => setAskAhead(false)} /> : null}
       <View style={styles.dateRow}>
         <AppText variant="meta" color="textMuted" numberOfLines={1} style={styles.dateLine}>
@@ -681,6 +701,7 @@ export function WilmaHome({ onLogout }: { onLogout: () => void }) {
         onSettle={setSelected}
         onShowDay={showDay}
         onOpenDay={openDay}
+        onOpenLesson={openLesson}
         friendsOn={friendsOn}
       />
       {Platform.OS === "ios" && !IOS_BAR_BADGE && unread > 0 ? (
@@ -723,14 +744,21 @@ export function WilmaHome({ onLogout }: { onLogout: () => void }) {
       <Stack.Screen options={header} />
       <ScrollView
         contentInsetAdjustmentBehavior="automatic"
-        contentContainerStyle={styles.content}
+        contentContainerStyle={blocking ? styles.state : styles.content}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={theme.accent} />}
       >
         {blocking ?? listHeader}
-        {!blocking && mode === "day" && offerCard ? (
-          <StartCardButton onPress={() => void startCard()} busy={startingCard} />
-        ) : null}
       </ScrollView>
+      {/* After the scroll view, which has to come first for the large title.
+          It draws nothing here: the sheet goes to the tab's provider. */}
+      <LessonSheet
+        opened={opened}
+        todayISO={todayISO}
+        clock={clock}
+        friends={opened ? friendsOn(opened.iso) : []}
+        exams={loadedExams}
+        onClosed={closeLesson}
+      />
     </>
   );
 }
@@ -880,7 +908,7 @@ const StripCell = memo(function StripCell({
       style={[styles.stripDay, isWeekend && { backgroundColor: theme.offDay }]}
     >
       {isMonday ? <View style={[styles.weekGap, { backgroundColor: theme.border }]} /> : null}
-      <AppText variant="caption" color={isToday ? "accent" : isWeekend ? "textFaint" : "textMuted"}>
+      <AppText variant="caption" color={isToday ? "accent" : "textMuted"}>
         {WEEKDAY_SHORT[date.getDay()]}
       </AppText>
       {/* `collapsable` here and on the dot below: Android leaves out a view
@@ -931,37 +959,12 @@ function Chip({ label, count, path }: { label: string; count: number; path: stri
   );
 }
 
-function StartCardButton({ onPress, busy }: { onPress: () => void; busy: boolean }) {
-  const theme = useTheme();
-  return (
-    <Pressable
-      onPress={onPress}
-      disabled={busy}
-      accessibilityRole="button"
-      accessibilityState={{ disabled: busy, busy }}
-      accessibilityLabel="Näytä tunti lukitusnäytöllä"
-      style={({ pressed }) => [
-        styles.startCard,
-        { backgroundColor: theme.accentTint },
-        (pressed || busy) && styles.pressed,
-      ]}
-    >
-      {busy ? (
-        <ActivityIndicator color={theme.accent} />
-      ) : (
-        <>
-          <PlatformSymbol ios="lock.iphone" android="lock" size={17} tintColor={theme.accent} />
-          <AppText variant="rowTitle" color="accent">
-            Näytä tunti lukitusnäytöllä
-          </AppText>
-        </>
-      )}
-    </Pressable>
-  );
-}
-
 const styles = StyleSheet.create({
-  content: { flexGrow: 1, paddingBottom: 32 },
+  // Only a message is stretched, to centre it. iOS adds the bars' insets on
+  // top of a full-height page, so a stretched timetable always scrolled by
+  // the height of both bars, even on a day with nothing in it.
+  state: { flexGrow: 1 },
+  content: { paddingBottom: 16 },
   listHeader: { paddingBottom: 12 },
   dateRow: { flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 16, marginBottom: 10 },
   dateLine: { flex: 1 },
@@ -998,16 +1001,6 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   chipCountText: { color: colors.textOnDark, ...fonts.semiBold },
-  startCard: {
-    marginHorizontal: 16,
-    marginTop: 16,
-    minHeight: 48,
-    borderRadius: radii.lg,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 8,
-  },
   pressed: { opacity: 0.7 },
   androidActions: { flexDirection: "row", alignItems: "center", gap: 20 },
   androidBadge: {

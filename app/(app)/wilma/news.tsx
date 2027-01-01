@@ -97,7 +97,7 @@ export default function WilmaNewsScreen() {
                 </AppText>
               )}
               {!!item.teacherName && (
-                <AppText variant="caption" color="textFaint" style={styles.author}>
+                <AppText variant="caption" color="textMuted" style={styles.author}>
                   {item.teacherName}
                 </AppText>
               )}

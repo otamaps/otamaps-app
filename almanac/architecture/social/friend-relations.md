@@ -31,7 +31,7 @@ Friend relations are the Supabase-backed relationship rows that make OtaMaps soc
 
 The relation architecture is split between route code and shared helpers. The add-friend route owns friend-code lookup, duplicate relation checks, request insertion, and inline request handling [@add-friend]. The requests route repeats the incoming-request list and accept/reject operations as a dedicated screen [@requests-route]. `lib/friendsHandler.ts` owns shared reads for current requests, cached friend list composition, friend removal, and the helper that can create a blocked relation [@friends-handler].
 
-The map screen is the main consumer. It refreshes friend data and incoming requests when the map tab focuses, shows a request badge near the add-friend button, renders friend rows in the map bottom sheet, and exposes remove, block, and report actions inside the friend modal [@map-screen]. Those flows depend on the current user id from [session and identity](../auth/session-and-identity).
+The map screen is the main consumer. It refreshes friend data and incoming requests when the map tab focuses, lists in its bottom sheet only the friends who have a place on the map, ends that list with a "Kaikki kaverit" row that carries the number of waiting requests and opens the Kaverit tab, and exposes remove, block, and report actions inside the friend modal [@map-screen]. Those flows depend on the current user id from [session and identity](../auth/session-and-identity).
 
 ## Status Transitions
 

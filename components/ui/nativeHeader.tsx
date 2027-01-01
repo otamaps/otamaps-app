@@ -98,6 +98,12 @@ type Args = {
     onPress: () => void;
     accessibilityLabel: string;
     disabled?: boolean;
+    /**
+     * The one thing the screen is for, such as sending what was written. Only
+     * that takes the accent: any other icon is the colour of the back chevron
+     * across from it, or it pulls the eye from the page.
+     */
+    primary?: boolean;
   };
   /**
    * The bar's material at the top edge once content is underneath it.
@@ -147,6 +153,7 @@ export function useNativeHeader({
   const back = backArg && !lead;
   const titleInBar = titleInBarArg && IOS_26;
   const large = largeArg && !titleInBar;
+  const actionColour = action?.disabled ? theme.textFaint : action?.primary ? theme.accent : theme.text;
 
   return useMemo(
     () => ({
@@ -281,7 +288,7 @@ export function useNativeHeader({
                   ios={action.icon}
                   android={action.androidIcon}
                   size={24}
-                  tintColor={action.disabled ? theme.textFaint : theme.accent}
+                  tintColor={actionColour}
                 />
               </Pressable>
             ),
@@ -296,7 +303,7 @@ export function useNativeHeader({
                 label: "",
                 icon: { type: "sfSymbol" as const, name: action.icon },
                 onPress: action.onPress,
-                tintColor: action.disabled ? theme.textFaint : theme.accent,
+                tintColor: actionColour,
                 disabled: action.disabled,
                 accessibilityLabel: action.accessibilityLabel,
                 hidesSharedBackground: true,
@@ -305,7 +312,7 @@ export function useNativeHeader({
           }
         : {}),
     }),
-    [title, background, back, lead, large, titleInBar, swipeBack, searchPlaceholder, onSearch, action, edgeEffect, theme, router],
+    [title, background, back, lead, large, titleInBar, swipeBack, searchPlaceholder, onSearch, action, actionColour, edgeEffect, theme, router],
   );
 }
 

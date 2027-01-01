@@ -1,4 +1,5 @@
 import { SettingSwitch, StateView, Surface, useNativeHeader } from "@/components/ui";
+import { setDebugFriendsOn, useDebugFriendsOn } from "@/lib/debugFriends";
 import { changeMapSettings, useMapSettings } from "@/lib/mapSettings";
 import { Stack } from "expo-router";
 import { ScrollView, StyleSheet } from "react-native";
@@ -8,6 +9,7 @@ import { useReducedMotion } from "react-native-reanimated";
 export default function MapSettingsScreen() {
   const settings = useMapSettings();
   const isReduced = useReducedMotion();
+  const hasDebugFriends = useDebugFriendsOn();
   const header = useNativeHeader({ title: "Kartta", background: "page" });
 
   return (
@@ -36,6 +38,14 @@ export default function MapSettingsScreen() {
               value={settings.isLight}
               onValueChange={(isLight) => changeMapSettings({ isLight })}
             />
+            {__DEV__ ? (
+              <SettingSwitch
+                title="Testikaverit"
+                description="Vain kehitysversiossa. Näyttää kartalla keksittyjä kavereita."
+                value={hasDebugFriends}
+                onValueChange={setDebugFriendsOn}
+              />
+            ) : null}
           </Surface>
         ) : (
           <StateView loading />

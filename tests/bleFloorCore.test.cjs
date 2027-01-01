@@ -60,6 +60,12 @@ test("a place like rooms on two floors is left to the count", () => {
   assert.deepEqual(guessFloor(now, floorOf, [downstairs, upstairs]), { floor: "3", room: null });
 });
 
+test("recordings from one floor alone are left to the count", () => {
+  const now = heard({ "2a": -55, "2b": -60, "2c": -64, "3a": -80 });
+  assert.equal(matchRoom(now, [upstairs]), null);
+  assert.deepEqual(guessFloor(now, floorOf, [upstairs]), { floor: "2", room: null });
+});
+
 test("too few beacons, or none in common, match nothing", () => {
   assert.equal(matchRoom(heard({ "2a": -60, "3a": -70 }), [downstairs, upstairs]), null);
   assert.equal(matchRoom(heard({ "1a": -60, "1b": -70, "1c": -75 }), [downstairs, upstairs]), null);

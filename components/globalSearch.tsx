@@ -27,9 +27,8 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { GlassSurface } from "@/components/map/GlassSurface";
 import { nativeListColors } from "@/components/sheets/sheetTheme";
 import { PlatformSymbol } from "@/components/PlatformSymbol";
-import { Pressable, useTheme } from "@/components/ui";
+import { Avatar, Pressable, useTheme } from "@/components/ui";
 import { fonts } from "@/constants/typography";
-import { getReadableLabelColor } from "@/lib/color";
 import { friendPlaceLabel } from "@/lib/friendPresenceCore";
 import type { PlacedFriend } from "@/lib/friendsHandler";
 
@@ -227,7 +226,6 @@ const GlobalSearch = forwardRef(function GlobalSearch(
     if (item.kind === "friend") {
       const { friend } = item;
       const place = friendPlaceLabel(friend.place, props.now);
-      const colour = friend.color || theme.accent;
       return (
         <Pressable
           accessibilityRole="button"
@@ -238,11 +236,7 @@ const GlobalSearch = forwardRef(function GlobalSearch(
           ]}
           onPress={() => handleResultPress(item)}
         >
-          <View style={[styles.face, { backgroundColor: colour }]}>
-            <Text style={[styles.initial, { color: getReadableLabelColor(colour) }]}>
-              {friend.name.charAt(0).toUpperCase()}
-            </Text>
-          </View>
+          <Avatar id={friend.id} name={friend.name} color={friend.color} size={32} />
           <View style={styles.resultText}>
             <Text style={[styles.resultTitle, { color: list.label }]} numberOfLines={1}>
               {friend.name}
@@ -485,8 +479,6 @@ const styles = StyleSheet.create({
     paddingVertical: 11,
   },
   resultText: { flex: 1 },
-  face: { width: 32, height: 32, borderRadius: 16, alignItems: "center", justifyContent: "center" },
-  initial: { ...fonts.semiBold, fontSize: 15 },
   // Type set through `fonts`, so it follows `IOS_TYPEFACE` with the rest of the app.
   resultTitle: { ...fonts.regular, fontSize: 17 },
   resultSubtitle: { ...fonts.regular, fontSize: 14, marginTop: 2 },

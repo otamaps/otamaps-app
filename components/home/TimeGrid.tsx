@@ -42,6 +42,8 @@ const HEADING_HEIGHT = 50;
 const BLOCK_PAD = 4;
 /** Line heights of the variants a block's text uses (constants/typography). */
 const LINE = { caption: 16, micro: 14, rowTitle: 20 };
+/** The line height of `bodySmall`, which an empty day's text uses. */
+const EMPTY_DAY_LINE = 20;
 /** The narrowest block that shows its room beside the title. */
 const MIN_ROOM_BLOCK_WIDTH = 56;
 /** Friends' faces on a block, in the day view and in the three-day view. */
@@ -54,8 +56,9 @@ const HOUR_COUNT = GRID_HOURS.end - GRID_HOURS.start;
  * with its large title, the date line and switch, the column headings and
  * the tab bar. What is left is shared out between the hours, so a whole
  * school day fits on screen without scrolling, as a calendar's does.
+ * Measured with the taller status bar of a phone with a Dynamic Island.
  */
-const RESERVED_HEIGHT = 358;
+const RESERVED_HEIGHT = 374;
 /** The day view has the date strip above it in place of column headings. */
 const DAY_RESERVED_HEIGHT = 400;
 const MIN_HOUR = 40;
@@ -83,6 +86,8 @@ type Props = {
   onShowDay: (iso: string) => void;
   /** A day's heading or lesson was tapped. Without it, neither is a button. */
   onOpenDay?: (iso: string) => void;
+  /** A lesson was tapped, in any view. Without it a tap opens the lesson's day. */
+  onOpenLesson?: (iso: string, row: Extract<AgendaRow, { kind: "lesson" }>) => void;
   /**
    * Friends with lessons shared for a day. Given, the grid shows who shares
    * each lesson and draws the free periods, with who else is free in them.
@@ -118,6 +123,7 @@ export function TimeGrid({
   onSettle,
   onShowDay,
   onOpenDay,
+  onOpenLesson,
   friendsOn,
   hourHeight: fixedHourHeight,
   sidePadding = SIDE_PADDING,
@@ -251,6 +257,7 @@ export function TimeGrid({
               headingHeight={headingHeight}
               weekStart={iso === mondayOf(iso)}
               onOpenDay={onOpenDay}
+              onOpenLesson={onOpenLesson}
               friends={friendsOn?.(iso) ?? NO_FRIENDS}
               showFree={!!friendsOn}
             />
@@ -272,6 +279,7 @@ const DayColumn = memo(function DayColumn({
   headingHeight,
   weekStart,
   onOpenDay,
+  onOpenLesson,
   friends,
   showFree,
 }: {
@@ -286,6 +294,7 @@ const DayColumn = memo(function DayColumn({
   headingHeight: number;
   weekStart: boolean;
   onOpenDay?: (iso: string) => void;
+  onOpenLesson?: Props["onOpenLesson"];
   friends: FriendDay[];
   showFree: boolean;
 }) {
@@ -352,7 +361,7 @@ const DayColumn = memo(function DayColumn({
         style={[styles.heading, { height: headingHeight }]}
       >
         <View>
-          <AppText variant="caption" color={isToday ? "accent" : weekend ? "textFaint" : "textMuted"}>
+          <AppText variant="caption" color={isToday ? "accent" : "textMuted"}>
             {WEEKDAY_SHORT[date.getDay()]}
           </AppText>
           {/* Beside the weekday and out of the layout, so a day with no
@@ -434,20 +443,24 @@ const DayColumn = memo(function DayColumn({
                   width: width - 6,
                   borderColor: isNow ? theme.accent : theme.textFaint,
                 },
-                state === "past" && styles.past,
               ]}
             >
               {/* A week's column is too narrow for the word; there the empty
                   dashed block says it. */}
               {!narrow && inside >= titleLine ? (
-                <AppText variant={wide ? "rowTitle" : "caption"} numberOfLines={1} style={fonts.semiBold}>
+                <AppText
+                  variant={wide ? "rowTitle" : "caption"}
+                  color={state === "past" ? "textMuted" : "text"}
+                  numberOfLines={1}
+                  style={fonts.semiBold}
+                >
                   Vapaata
                 </AppText>
               ) : null}
               {!narrow && inside >= titleLine + timeLine ? (
                 <AppText
                   variant={wide ? "caption" : "micro"}
-                  color="textSecondary"
+                  color={state === "past" ? "textMuted" : "textSecondary"}
                   numberOfLines={1}
                   style={[fonts.regular, styles.tabular]}
                 >
@@ -462,7 +475,7 @@ const DayColumn = memo(function DayColumn({
                 />
               ) : null}
               {!narrow && together.length ? (
-                <View pointerEvents="none" style={wide ? styles.facesWide : styles.facesMedium}>
+                <View pointerEvents="none" style={[wide ? styles.facesWide : styles.facesMedium, state === "past" && styles.pastFaces]}>
                   <FriendFaces
                     friends={together}
                     size={wide ? FACE.wide : FACE.medium}
@@ -478,7 +491,12 @@ const DayColumn = memo(function DayColumn({
         {rows === null ? (
           <ActivityIndicator style={styles.loading} color={theme.textMuted} />
         ) : wide && rows.length === 0 ? (
-          <AppText variant="bodySmall" color="textMuted" style={styles.emptyDay}>
+          <AppText
+            variant="bodySmall"
+            color="textMuted"
+            // Between two hour lines, which would otherwise run through it.
+            style={[styles.emptyDay, { top: 1.5 * hourHeight - EMPTY_DAY_LINE / 2 }]}
+          >
             {weekend ? "Viikonloppu" : "Ei tunteja tänä päivänä."}
           </AppText>
         ) : (
@@ -503,13 +521,14 @@ const DayColumn = memo(function DayColumn({
             }
             const state = status(row);
             const isNow = state === "now";
+            const past = state === "past";
             // A lesson takes its palkki's colour; one with no palkki (not a
             // selected course, or a friend's lesson) keeps the accent's.
             const tone = row.palkki ? theme.palkki[(row.palkki - 1) % theme.palkki.length] : null;
-            const fill = isNow ? (tone?.solid ?? theme.accent) : (tone?.fill ?? theme.event);
-            const edge = tone?.edge ?? theme.accent;
-            const titleColour = isNow ? colors.textOnDark : (tone?.text ?? theme.eventText);
-            const secondary = isNow ? colors.textOnDark : (tone?.muted ?? theme.eventMuted);
+            const fill = past ? theme.pastLesson : isNow ? (tone?.solid ?? theme.accent) : (tone?.fill ?? theme.event);
+            const edge = past ? theme.textFaint : (tone?.edge ?? theme.accent);
+            const titleColour = past ? theme.pastLessonText : isNow ? colors.textOnDark : (tone?.text ?? theme.eventText);
+            const secondary = past ? theme.pastLessonText : isNow ? colors.textOnDark : (tone?.muted ?? theme.eventMuted);
             // The course code, not the title: titles repeat across subjects
             // ("Kertaus" is a maths course and a biology one), while a code
             // names one course. It is also short enough to fit whole in a
@@ -556,16 +575,23 @@ const DayColumn = memo(function DayColumn({
             return (
               <Pressable
                 key={`${row.start}-${row.code}-${index}`}
-                // In the day view a lesson is already the day on screen, so it
-                // is read as text rather than offered as a button that does nothing.
-                onPress={wide || !onOpenDay ? undefined : () => onOpenDay(iso)}
-                accessibilityRole={wide || !onOpenDay ? "text" : "button"}
+                // With no sheet to open, as on a friend's timetable, a lesson
+                // is read as text rather than offered as a button that does
+                // nothing: in the day view its day is already on screen.
+                onPress={
+                  onOpenLesson
+                    ? () => onOpenLesson(iso, row)
+                    : wide || !onOpenDay
+                      ? undefined
+                      : () => onOpenDay(iso)
+                }
+                accessibilityRole={onOpenLesson || (!wide && onOpenDay) ? "button" : "text"}
                 accessibilityLabel={`${row.title}, ${finnishClock(row.start)}–${finnishClock(row.end)}${row.room ? `, ${row.room}` : ""}${row.exam ? ", koe" : ""}${row.lunch ? `, lounas ${lunchLabel}` : ""}${together.length ? `, samalla tunnilla ${firstNames(together)}` : ""}`}
-                style={[
+                style={({ pressed }) => [
                   styles.block,
                   frame,
                   { backgroundColor: fill },
-                  state === "past" && styles.past,
+                  onOpenLesson && pressed && styles.pressed,
                 ]}
               >
                 {/* A view, not a border: a left border on a rounded block
@@ -575,7 +601,7 @@ const DayColumn = memo(function DayColumn({
                   <View pointerEvents="none" style={[styles.examOutline, { borderColor: edge }]} />
                 ) : null}
                 {showFaces ? (
-                  <View pointerEvents="none" style={wide ? styles.facesWide : styles.facesMedium}>
+                  <View pointerEvents="none" style={[wide ? styles.facesWide : styles.facesMedium, past && styles.pastFaces]}>
                     <FriendFaces
                       friends={together}
                       size={wide ? FACE.wide : FACE.medium}
@@ -718,8 +744,10 @@ const styles = StyleSheet.create({
   facesMedium: { position: "absolute", right: 3, bottom: 3 },
   // Four faces wide, so a long teacher's name never runs under them.
   clearOfFaces: { marginRight: 100 },
-  emptyDay: { textAlign: "center", marginTop: 40 },
-  past: { opacity: 0.45 },
+  emptyDay: { position: "absolute", left: 0, right: 0, textAlign: "center" },
+  // Only the faces: the text of a lesson that is over has to stay readable.
+  pastFaces: { opacity: 0.45 },
+  pressed: { opacity: 0.7 },
   lunchAlone: { position: "absolute" },
   nowLine: { position: "absolute", left: 0, right: 0, height: 2, zIndex: 2 },
   nowDot: { position: "absolute", left: -4, top: -3, width: 8, height: 8, borderRadius: radii.pill },

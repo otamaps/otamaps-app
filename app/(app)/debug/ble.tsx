@@ -4,6 +4,7 @@ import {
   setBLEBackgroundEnabled,
 } from "@/lib/bleBackgroundManager";
 import { getBlePermissionSnapshot } from "@/lib/blePermissions";
+import { getBeaconWakeStatus, type BeaconWakeStatus } from "@/modules/beacon-wake";
 import { MaterialIcons } from "@expo/vector-icons";
 import * as Linking from "expo-linking";
 import { Stack, router } from "expo-router";
@@ -37,11 +38,15 @@ export default function BLEScreen() {
     Record<string, string | number | boolean>
   >({});
 
+  const [wake, setWake] = useState<BeaconWakeStatus | null>(null);
+
   const refresh = useCallback(async () => {
-    const [enabled, permissionState] = await Promise.all([
+    const [enabled, permissionState, wakeStatus] = await Promise.all([
       isBLEBackgroundEnabled(),
       getBlePermissionSnapshot(),
+      getBeaconWakeStatus(),
     ]);
+    setWake(wakeStatus);
     setBackgroundEnabled(enabled);
     setPermissions(permissionState);
   }, []);
@@ -84,6 +89,10 @@ export default function BLEScreen() {
     ["Last upload reason", diagnostics.lastUploadReason ?? "—"],
     ["Pending retry", diagnostics.pendingUpload ? "yes" : "no"],
     ["Last error", diagnostics.lastError ?? "—"],
+    ["iBeacon wake", wake ? (wake.allowed ? "allowed" : "not allowed") : "not in this build"],
+    ["iBeacons watched", String(wake?.watching ?? 0)],
+    ["iBeacon wakes", String(wake?.wakeCount ?? 0)],
+    ["Last iBeacon wake", formatTime(wake?.lastWakeAt ?? null)],
   ];
 
   return (

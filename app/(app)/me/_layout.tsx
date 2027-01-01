@@ -15,7 +15,13 @@ export default function Layout() {
       >
         <Stack.Screen name="about" options={{ title: "Tietoja" }} />
         <Stack.Screen name="settings" options={{ title: "Asetukset" }} />
+        <Stack.Screen name="lunch" options={{ title: "Kouluruoka" }} />
+        <Stack.Screen name="lunch-notifications" options={{ title: "Ruoat ilmoituksena" }} />
         <Stack.Screen name="map" options={{ title: "Kartta" }} />
+        <Stack.Screen
+          name="admin/stats"
+          options={{ title: "Käyttäjämäärät" }}
+        />
         <Stack.Screen
           name="admin/queue"
           options={{ title: "Jonotilanteen hallinta" }}

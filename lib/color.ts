@@ -52,3 +52,20 @@ export function getReadableLabelColor(
   }
   return darken(backgroundHex, 0.7);
 }
+
+/** `hex` moved towards another colour, from 0 (as it was) to 1 (the other one). */
+export function mixColors(hex: string, other: string, amount: number): string {
+  const a = hexToRgb(hex);
+  const b = hexToRgb(other);
+  const mix = (from: number, to: number) => toHex(from + (to - from) * amount);
+  return `#${mix(a.r, b.r)}${mix(a.g, b.g)}${mix(a.b, b.b)}`;
+}
+
+/** `hex`, darkened only as far as it needs to stand out from `backdrop`. */
+export function darkenUntilClear(hex: string, backdrop: string, minContrast = 3): string {
+  for (let amount = 0; amount < 1; amount += 0.05) {
+    const shade = mixColors(hex, "#000000", amount);
+    if (contrastRatio(shade, backdrop) >= minContrast) return shade;
+  }
+  return "#000000";
+}

@@ -7,16 +7,21 @@ import { formatLocalISO } from "@/lib/wilma/scheduleDates";
  * or date.
  */
 
-const TYPES: Record<number, { color: string; label: string }> = {
-  10: { color: "#ff6b6b", label: "Poissaolo" },
-  16: { color: "#a0522d", label: "Terveys" },
-  31: { color: "#4caf50", label: "Koulutoiminta" },
-  32: { color: "#ff9800", label: "Muu lupa" },
+/**
+ * `hue` is an index into `theme.palkki`, whose text is checked to read on its
+ * fill in light and dark. The same hues written on a tint of themselves were
+ * down at 1.9:1.
+ */
+const TYPES: Record<number, { hue: number; label: string }> = {
+  10: { hue: 5, label: "Poissaolo" }, // pink
+  16: { hue: 7, label: "Terveys" }, // brown
+  31: { hue: 2, label: "Koulutoiminta" }, // green
+  32: { hue: 1, label: "Muu lupa" }, // orange
 };
 
-/** A mark's label and colour; unknown types fall back to Wilma's own status. */
-export function attendanceType(entry: AttendanceEntry): { color: string; label: string } {
-  return TYPES[entry.typeCode] ?? { color: "#aaaaaa", label: entry.status };
+/** A mark's label and hue; unknown types get Wilma's own status and no hue. */
+export function attendanceType(entry: AttendanceEntry): { hue: number | null; label: string } {
+  return TYPES[entry.typeCode] ?? { hue: null, label: entry.status };
 }
 
 /**

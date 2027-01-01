@@ -64,6 +64,7 @@ export default function ReplyMessageScreen() {
       accessibilityLabel: "Lähetä vastaus",
       onPress: send,
       disabled: !canSend,
+      primary: true,
     },
   });
 

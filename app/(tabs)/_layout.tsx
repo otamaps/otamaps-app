@@ -1,6 +1,8 @@
+import { askAboutLunchNudges } from "@/components/canteen/LunchNudgePrompt";
 import { AuthProvider } from "@/context/AuthContext";
 import { FABLAB_VISIBLE } from "@/constants/features";
 import { fonts } from "@/constants/typography";
+import { useLunchNudges } from "@/lib/lunchNudge";
 import { useNotificationTaps } from "@/lib/wilma/useNotificationTaps";
 import { NativeTabs } from "expo-router/unstable-native-tabs";
 import React from "react";
@@ -9,6 +11,7 @@ import { Platform, useColorScheme } from "react-native";
 export default function TabLayout() {
   const isDark = useColorScheme() === "dark";
   useNotificationTaps();
+  useLunchNudges(askAboutLunchNudges);
 
   return (
     <AuthProvider>

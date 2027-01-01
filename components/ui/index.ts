@@ -1,5 +1,6 @@
 export { AppHeader } from "./AppHeader";
 export { AppText } from "./AppText";
+export { Avatar } from "./Avatar";
 export { Button } from "./Button";
 export { DisclosureArrow } from "./DisclosureArrow";
 export { GlassSegmentedControl } from "./GlassSegmentedControl";

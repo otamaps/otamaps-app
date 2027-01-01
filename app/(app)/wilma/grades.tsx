@@ -225,7 +225,7 @@ export default function WilmaGradesScreen() {
                           </AppText>
                           <AppText
                             variant="caption"
-                            color="textFaint"
+                            color="textMuted"
                             style={styles.meta}
                           >
                             {[course.completedOn, course.teacher]
@@ -275,7 +275,7 @@ export default function WilmaGradesScreen() {
                       {!!item.points && (
                         <AppText
                           variant="caption"
-                          color="textFaint"
+                          color="textMuted"
                           style={styles.meta}
                         >
                           Pisteet: {item.points}

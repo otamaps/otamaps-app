@@ -107,8 +107,10 @@ export function matchRoom(
     if (!best || error < best.error) bestOnFloor.set(print.floor, { print, error });
   }
   const [first, second] = [...bestOnFloor.values()].sort((a, b) => a.error - b.error);
-  if (!first) return null;
-  return !second || second.error >= first.error * CLEAR_MATCH_RATIO ? first.print : null;
+  // With rooms from one floor alone there is nothing to tell it from: a few
+  // recordings on floor 3 would put everyone who hears those beacons there.
+  if (!first || !second) return null;
+  return second.error >= first.error * CLEAR_MATCH_RATIO ? first.print : null;
 }
 
 export function guessFloor(

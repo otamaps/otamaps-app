@@ -4,6 +4,7 @@ import "@/lib/bleBackgroundTask";
 import "@/lib/sentry";
 import "@/lib/mapbox";
 
+import { LunchNudgePrompt } from "@/components/canteen/LunchNudgePrompt";
 import { BackgroundLocationPrompt } from "@/components/friends/BackgroundLocationPrompt";
 import RequiredUpdateGate from "@/components/updates/RequiredUpdateGate";
 import { UserProvider } from "@/context/UserContext";
@@ -19,6 +20,7 @@ import {
   stopForegroundTracking,
 } from "@/lib/bleTrackingRuntime";
 import { clearLessonLiveActivity } from "@/lib/lessonLiveActivity";
+import { cancelLunchNudges } from "@/lib/lunchNudge";
 import { supabase } from "@/lib/supabase";
 import { useBackPreview } from "@/lib/useBackPreview";
 import { getTrackingConsentChoices } from "@/lib/userPreferences";
@@ -88,6 +90,7 @@ function RootLayoutNav() {
               <Stack.Screen name="+not-found" />
             </Stack>
             <BackgroundLocationPrompt />
+            <LunchNudgePrompt />
           </GestureHandlerRootView>
         </UserProvider>
       </SumUpProvider>
@@ -170,6 +173,7 @@ export default Sentry.wrap(function RootLayout() {
         void stopBLETrackingForSignOut();
         void clearWidgetData();
         void turnOffMessageNotifications();
+        void cancelLunchNudges().catch(() => undefined);
         void clearLessonLiveActivity().catch(() => undefined);
       }
     });

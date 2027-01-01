@@ -32,6 +32,7 @@ import React, { useEffect, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
+  Platform,
   ScrollView,
   StyleSheet,
   Switch,
@@ -559,7 +560,7 @@ export default function PermissionsScreen() {
         <Ionicons name="notifications-outline" size={54} color="#3478F5" />
         <Text style={[styles.title, { color: theme.text }]}>Ilmoitukset</Text>
         <Text style={[styles.description, { color: theme.secondaryText }]}>
-          Tarvitaan, jos haluat ilmoituksen uusista Wilma-viesteistä. Ne otetaan käyttöön asetuksista. Voit jatkaa myös ilman ilmoituksia.
+          Kerromme tulevista kouluruoista, ja asetuksista saat ilmoitukset myös uusista Wilma-viesteistä. Voit jatkaa myös ilman ilmoituksia.{Platform.OS === "ios" ? " Silloin kouluruoat voivat näkyä vain äänettömästi ilmoituskeskuksessa." : ""}
         </Text>
         <ChoiceRow
           title="Salli ilmoitukset"

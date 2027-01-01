@@ -84,6 +84,16 @@ Android permission checks are API-specific. `hasBleTrackingPermissions(true)` re
 
 iOS background BLE uses Core Bluetooth state restoration rather than a Notifee foreground service. The shared runtime creates an iOS `BleManager` with `restoreStateIdentifier: "otamaps-ble-central-v1"` and resumes iOS background tracking from the restore callback only when the user has consented and a Supabase session exists [@runtime]. `bleBackgroundTask` calls `initializeIOSStateRestoration()` at module load time on iOS so that restoration-capable manager can exist early enough for a background relaunch [@background-task].
 
+### Being woken by the beacons
+
+Core Bluetooth reports each beacon once per background scan, so a phone that goes on hearing the same ones is not woken again. The local module `modules/beacon-wake` therefore has iOS watch for the iBeacon signal as well: the school's UUID (the same as the service UUID, major 1), and up to 19 single beacons, whose minor is their `ble_id`. `lib/beaconWakeCore.ts` picks the heard one and those nearest to it, and they are picked anew whenever the selected beacon changes. Going in or out of any of them starts the shared scan again, which sends a fresh place. The module never scans itself.
+
+- It needs the "Always" location permission with exact location. It is asked for after the student has turned background location on. A no leaves the Bluetooth path as it was.
+- iOS goes on watching after the app is closed, so stopping background tracking has to stop it by name (`stopBeaconWake`).
+- It is off in the store app until the beacons on the walls send the signal: see `isEnabled` in `lib/beaconWake.ts`.
+
+React Native used to start only when a window opened, and iOS opens none when it starts a closed app in the background. `plugins/withIosSceneLifecycle.js` now starts it without one, in release builds and only while background tracking is on, and hands the contents to the window when the user opens the app.
+
 ## Scan Filter, Mode And Renewal
 
 iOS always scans with the OtaMaps service UUID. Android has two scans, and the runtime swaps them when the app goes in or out of sight [@runtime]:
@@ -105,7 +115,7 @@ Beacon parsing and selection are deterministic and isolated from React. `parseBe
 
 `BeaconSelectionEngine` first picks the floor, then the beacon on it [@core]:
 
-- **Floor.** Each floor is scored by its three best-heard beacons together, and one that is missing counts as unheard. When rooms have been recorded (`RoomPrint`), the phone's signals are compared with them first, and the count decides only when no floor's best room is clearly the likest [@floor]. Another floor has to lead for eight seconds.
+- **Floor.** Each floor is scored by its three best-heard beacons together, and one that is missing counts as unheard. When rooms have been recorded (`RoomPrint`), the phone's signals are compared with them first, and the count decides only when no floor's best room is clearly the likest, or when the rooms to compare with are all on one floor, so a place is recorded together with the rooms above and below it [@floor]. Another floor has to lead for eight seconds.
 - **Beacon.** The strongest on the chosen floor. Another takes over once it has been 3 dB stronger and then stayed ahead for ten seconds. When none on the floor is near enough, one from another floor gives the position, and the floor stays the chosen one.
 - **At first.** For three seconds after the first signal both follow the strongest at once, and nothing is uploaded.
 - **iOS in the background** decides at once, with the older rule of 6 dB or three readings, as iOS wakes the app only for seconds.

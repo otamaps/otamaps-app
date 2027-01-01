@@ -11,6 +11,7 @@ import {
   offerExactAlarms,
   setLessonLiveActivityEnabled,
 } from "@/lib/lessonLiveActivity";
+import { requestAccountDeletion } from "@/lib/accountDeletionRequest";
 import { openExternalUrl } from "@/lib/openExternalUrl";
 import { isLiveActivityAvailable } from "@/modules/lesson-live-activity";
 import { startForegroundTracking, stopAllTracking } from "@/lib/bleTrackingRuntime";
@@ -71,6 +72,7 @@ export default function Settings() {
   const [anonymousAnalytics, setAnonymousAnalytics] = useState(false);
   const [backgroundTracking, setBackgroundTracking] = useState(false);
   const [banner, setBanner] = useState<Banner | null>(null);
+  const [requestingDeletion, setRequestingDeletion] = useState(false);
 
   const showError = (
     message: string,
@@ -265,6 +267,28 @@ export default function Settings() {
     })();
   };
 
+  const askForDeletion = async () => {
+    setRequestingDeletion(true);
+    try {
+      await requestAccountDeletion();
+      Alert.alert("Pyyntö lähetetty", "Poistamme tilisi 30 päivän kuluessa.");
+    } catch (error) {
+      Alert.alert("Pyynnön lähetys ei onnistunut", errorMessage(error));
+    } finally {
+      setRequestingDeletion(false);
+    }
+  };
+
+  const confirmDeletionRequest = () =>
+    Alert.alert(
+      "Pyydetäänkö tilin poistoa?",
+      "Poistamme OtaMaps-tilisi, kaverisi ja jakamasi tiedot 30 päivän kuluessa. Wilma-tunnuksesi toimii edelleen.",
+      [
+        { text: "Peruuta", style: "cancel" },
+        { text: "Lähetä pyyntö", style: "destructive", onPress: () => void askForDeletion() },
+      ]
+    );
+
   const changeNotifications = async (enabled: boolean) => {
     if (!enabled) {
       await Linking.openSettings();
@@ -415,6 +439,14 @@ export default function Settings() {
                   onValueChange={(value) => void changeLiveActivity(value)}
                 />
               ) : null}
+              <Row onPress={() => router.push("/me/lunch")}>
+                <View style={styles.rowText}>
+                  <AppText variant="rowTitle">Kouluruoka</AppText>
+                  <AppText variant="meta" color="textMuted" style={styles.rowDescription}>
+                    Viikon ruokalista ja sen ilmoitukset.
+                  </AppText>
+                </View>
+              </Row>
               <Row onPress={() => router.push("/me/map")}>
                 <View style={styles.rowText}>
                   <AppText variant="rowTitle">Kartta</AppText>
@@ -455,13 +487,11 @@ export default function Settings() {
 
             <Surface>
               <Row
-                onPress={() =>
-                  void openExternalUrl("https://otamaps.fi/remove-me")
-                }
+                onPress={requestingDeletion ? undefined : confirmDeletionRequest}
                 chevron={false}
               >
                 <AppText variant="body" color="danger">
-                  Poista tili
+                  {requestingDeletion ? "Lähetetään pyyntöä…" : "Poista tili"}
                 </AppText>
               </Row>
             </Surface>

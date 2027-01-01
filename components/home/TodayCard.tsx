@@ -1,3 +1,4 @@
+import { PlatformSymbol } from "@/components/PlatformSymbol";
 import { FriendFaces } from "@/components/friends/FriendFaces";
 import { AppText, Pressable, useTheme } from "@/components/ui";
 import { colors, radii } from "@/constants/theme";
@@ -10,7 +11,7 @@ import { type AgendaLesson, finnishClock, roomBadge } from "@/lib/wilma/dayAgend
 import { parseLocalISO, shortDateLabel, weekdayLabel } from "@/lib/wilma/scheduleDates";
 import { router } from "expo-router";
 import { useEffect, useState } from "react";
-import { Alert, StyleSheet, View } from "react-native";
+import { Alert, Platform, StyleSheet, View } from "react-native";
 
 /** The canteen queue's name on the map, whose card has the menu and the queue. */
 const CANTEEN_ROOM = "Ruokalinjasto";
@@ -19,6 +20,10 @@ function lessonName(lesson: AgendaLesson): string {
   return [lesson.code || lesson.title, roomBadge(lesson.room)].filter(Boolean).join(" · ");
 }
 
+type BreakCard = Extract<Card, { kind: "break" }>;
+/** All but a break, which is a note beside the title: see `BreakNote`. */
+type ShownCard = Exclude<Card, BreakCard>;
+
 /** What the friends on the card are there for: "Aino ja Eino samalla tunnilla". */
 function togetherText(card: Card): string {
   const names = firstNames(card.friends);
@@ -26,7 +31,7 @@ function togetherText(card: Card): string {
   return `${names} ${card.kind === "lunch" ? "samassa vuorossa" : "samalla tunnilla"}`;
 }
 
-function heading(card: Card, queue: string | null): { title: string; trailing: string } {
+function heading(card: ShownCard, queue: string | null): { title: string; trailing: string } {
   switch (card.kind) {
     case "lunch":
       return { title: `Ruoka ${finnishClock(card.start)}–${finnishClock(card.end)}`, trailing: queue ?? "" };
@@ -42,13 +47,6 @@ function heading(card: Card, queue: string | null): { title: string; trailing: s
         title: [`Alkaa ${finnishClock(card.lesson.start)}`, roomBadge(card.lesson.room)].filter(Boolean).join(" · "),
         trailing: date ? `${weekdayLabel(date).slice(0, 2)} ${shortDateLabel(date)}` : "",
       };
-    }
-    case "break": {
-      const date = parseLocalISO(card.iso);
-      const day = date
-        ? `${weekdayLabel(date).slice(0, 2).toLocaleLowerCase("fi-FI")} ${shortDateLabel(date)}`
-        : "";
-      return { title: `Koulu jatkuu ${day}`.trim(), trailing: `klo ${finnishClock(card.start)}` };
     }
   }
 }
@@ -72,7 +70,16 @@ function detail(card: Card, menu: string | null): string | null {
  * With no friends yet, the friends' line says what would be there instead,
  * where someone is wondering exactly that — until they say "Ei kiitos".
  */
-export function TodayCard({ card, hasFriends }: { card: Card; hasFriends: boolean | null }) {
+export function TodayCard({
+  card,
+  hasFriends,
+  lockScreen,
+}: {
+  card: ShownCard;
+  hasFriends: boolean | null;
+  /** Puts today on the Lock Screen; `null` when it is there already or cannot be. */
+  lockScreen: { start: () => void; busy: boolean } | null;
+}) {
   const theme = useTheme();
   const { menu, queue } = useLunchNow(card.kind === "lunch");
   const [inviting, setInviting] = useState(false);
@@ -99,7 +106,7 @@ export function TodayCard({ card, hasFriends }: { card: Card; hasFriends: boolea
   const more = detail(card, menu);
   const together = card.friends.length ? togetherText(card) : null;
   const room =
-    card.kind === "lunch" ? CANTEEN_ROOM : card.kind === "free" || card.kind === "break" ? "" : card.lesson.room;
+    card.kind === "lunch" ? CANTEEN_ROOM : card.kind === "free" ? "" : card.lesson.room;
   const showMap = () => router.navigate({ pathname: "/map", params: { roomQuery: room } });
 
   const invite = async () => {
@@ -170,6 +177,56 @@ export function TodayCard({ card, hasFriends }: { card: Card; hasFriends: boolea
       ) : card.kind === "free" ? (
         <CardButton label="Näytä kartalla" onPress={showMap} />
       ) : null}
+
+      {/* A quiet line rather than a button: it was a wide blue one under the
+          timetable, the loudest thing on a page it made longer, for something
+          that is wanted once a day at most. */}
+      {lockScreen ? (
+        <Pressable
+          onPress={lockScreen.start}
+          disabled={lockScreen.busy}
+          accessibilityRole="button"
+          accessibilityState={{ disabled: lockScreen.busy, busy: lockScreen.busy }}
+          hitSlop={10}
+          rippleRadius={radii.sm}
+          style={({ pressed }) => [styles.lockScreen, (pressed || lockScreen.busy) && styles.pressed]}
+        >
+          <PlatformSymbol ios="lock.iphone" android="lock" size={15} tintColor={theme.textMuted} />
+          <AppText variant="meta" color="textMuted">
+            Näytä lukitusnäytöllä
+          </AppText>
+        </Pressable>
+      ) : null}
+    </View>
+  );
+}
+
+/**
+ * When school goes on after a holiday, at the end of the page's title row. Not
+ * a card: it says the same thing for weeks, and as one it took the top of a
+ * page that has nothing else on it.
+ *
+ * The large title is the system's, so this is drawn up into the row it takes
+ * above the scroll view's content, and scrolls away with it. Two short lines,
+ * as the three-day title "28.12.–30.12." leaves room for no more. Android's title is in the
+ * bar itself, so there it is one line under the bar.
+ */
+export function BreakNote({ card }: { card: BreakCard }) {
+  const date = parseLocalISO(card.iso);
+  const day = date ? `${weekdayLabel(date).slice(0, 2).toLocaleLowerCase("fi-FI")} ${shortDateLabel(date)}` : "";
+  const when = [day, `klo ${finnishClock(card.start)}`].filter(Boolean).join(" ");
+  return (
+    <View
+      accessible
+      accessibilityLabel={`Koulu jatkuu ${when}`}
+      style={Platform.OS === "ios" ? styles.besideTitle : styles.underBar}
+    >
+      <AppText variant="caption" color="textMuted" numberOfLines={1} maxFontSizeMultiplier={1.2}>
+        Koulu jatkuu
+      </AppText>
+      <AppText variant="meta" numberOfLines={1} maxFontSizeMultiplier={1.2} style={styles.when}>
+        {when}
+      </AppText>
     </View>
   );
 }
@@ -205,7 +262,20 @@ export function CardButton({
   );
 }
 
+/** The row iOS gives a large title, under the bar's buttons. */
+const LARGE_TITLE_ROW = 52;
+
 const styles = StyleSheet.create({
+  besideTitle: {
+    position: "absolute",
+    top: -LARGE_TITLE_ROW,
+    right: 16,
+    height: LARGE_TITLE_ROW,
+    alignItems: "flex-end",
+    justifyContent: "center",
+  },
+  underBar: { flexDirection: "row", alignItems: "baseline", gap: 6, paddingHorizontal: 16, marginBottom: 10 },
+  when: { ...fonts.semiBold, fontVariant: ["tabular-nums"] },
   card: { marginHorizontal: 16, marginBottom: 14, padding: 14, borderRadius: radii.xl, borderCurve: "continuous" },
   headingRow: { flexDirection: "row", alignItems: "baseline", gap: 10 },
   title: { flex: 1, ...fonts.semiBold },
@@ -213,6 +283,7 @@ const styles = StyleSheet.create({
   detail: { marginTop: 3 },
   together: { flexDirection: "row", alignItems: "center", gap: 8, marginTop: 8 },
   togetherText: { flex: 1 },
+  lockScreen: { flexDirection: "row", alignItems: "center", alignSelf: "flex-start", gap: 6, marginTop: 10 },
   buttons: { flexDirection: "row", gap: 10 },
   third: { flex: 1 },
   twoThirds: { flex: 2 },

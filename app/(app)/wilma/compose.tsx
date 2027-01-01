@@ -50,7 +50,10 @@ export default function ComposeMessageScreen() {
               body: body.trim(),
             });
             Alert.alert("Viesti lähetetty", "Wilma vahvisti viestin lähetyksen.", [
-              { text: "OK", onPress: () => router.replace("/wilma/messages" as never) },
+              // Back to the messages page this was opened from. Replacing only
+              // this page left the list of people under it, so going back from
+              // the messages led there.
+              { text: "OK", onPress: () => router.dismissTo("/wilma/messages") },
             ]);
           } catch (caught: unknown) {
             const failure = wilmaSendFailure(caught);
@@ -73,6 +76,7 @@ export default function ComposeMessageScreen() {
       accessibilityLabel: "Lähetä viesti",
       onPress: send,
       disabled: !canSend,
+      primary: true,
     },
   });
 

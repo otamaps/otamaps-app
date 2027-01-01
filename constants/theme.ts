@@ -58,6 +58,15 @@ export const colors = {
    * current lesson: white at low strength, the fill showing through.
    */
   onSolidTint: "rgba(255,255,255,0.22)",
+  /**
+   * A lesson that is over, and the text on it at 4.5:1. Grey rather than the
+   * lesson's own colours faded: fading took the text down with the fill, to
+   * about 2:1.
+   */
+  pastLesson: "#E6E6EB",
+  pastLessonDark: "#2A2B2F",
+  pastLessonText: "#626267",
+  pastLessonTextDark: "#94949A",
   nowLine: "#FF3B30",
   nowLineDark: "#FF453A",
 
@@ -89,8 +98,13 @@ export const colors = {
    * against `bgDark`; this is the one `sheet.textSecondaryDark` already uses.
    */
   textSecondaryDark: "#AEB4BE",
-  /** Labels, metadata, timestamps. */
-  textMuted: "#888",
+  /**
+   * Labels, metadata, timestamps. The lightest grey that still reads at 4.5:1
+   * on `bg`; the #888 that was here came to 3.2:1.
+   */
+  textMuted: "#6C6C71",
+  /** The same role on a dark surface, at 4.5:1 on `cardDark` and up. */
+  textMutedDark: "#94949A",
   /** Text that is present but not meant to compete. */
   textFaint: "#AAA",
   /**

@@ -1,5 +1,6 @@
 import {
   AppText,
+  Avatar,
   Button,
   Row,
   StateView,
@@ -8,9 +9,7 @@ import {
   useTheme,
 } from "@/components/ui";
 import HueSlider, { hueToHex } from "@/components/ui/HueSlider";
-import { radii } from "@/constants/theme";
 import { typography } from "@/constants/typography";
-import { getReadableLabelColor } from "@/lib/color";
 import { generateCode } from "@/components/functions/codeGen";
 import { useUser } from "@/context/UserContext";
 import { formatClassLabel } from "@/lib/classLabel";
@@ -31,6 +30,7 @@ const DEFAULT_COLOR = hueToHex(0);
 
 const Edit = () => {
   const theme = useTheme();
+  const [userId, setUserId] = useState<string | null>(null);
   const [name, setName] = useState("");
   const [userClass, setUserClass] = useState("");
   const [selectedColor, setSelectedColor] = useState(DEFAULT_COLOR);
@@ -85,6 +85,7 @@ const Edit = () => {
     try {
       const user = await getUser();
       if (!user) throw new Error("No user found");
+      setUserId(user.id);
       const [preferences, profile] = await Promise.all([
         getUserPreferences({ forceRefresh: true }),
         fetchOwnProfile(user.id),
@@ -266,14 +267,7 @@ const Edit = () => {
 
             <Surface title="Esikatselu">
               <Row>
-                <View style={[styles.avatar, { backgroundColor: selectedColor }]}>
-                  <AppText
-                    variant="heading3"
-                    style={{ color: getReadableLabelColor(selectedColor) }}
-                  >
-                    {name ? name.charAt(0).toUpperCase() : "?"}
-                  </AppText>
-                </View>
+                <Avatar id={userId} name={name} color={selectedColor} size={56} />
                 <View style={styles.identity}>
                   <AppText variant="title">{name || "Nimi"}</AppText>
                   <AppText variant="meta" color="textMuted">
@@ -307,13 +301,6 @@ const styles = StyleSheet.create({
   field: { flex: 1.4, ...typography.body, paddingVertical: 0 },
   footnote: { marginHorizontal: 20, marginTop: 6 },
   sliderWrap: { flex: 1 },
-  avatar: {
-    width: 56,
-    height: 56,
-    borderRadius: radii.pill,
-    alignItems: "center",
-    justifyContent: "center",
-  },
   identity: { flex: 1 },
   saveWrap: { marginHorizontal: 16, marginTop: 24 },
 });

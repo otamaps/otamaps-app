@@ -10,7 +10,8 @@ import { getCredentials } from "./graphqlClient";
 
 /**
  * `refused`: Wilma no longer accepts the password, so the server has deleted
- * it. `unsupported`: the server does not have notifications, or did not answer.
+ * it. `unsupported`: the server does not have notifications, or did not answer,
+ * or this phone cannot get them.
  */
 export type MessageNotificationState = "unsupported" | "off" | "on" | "refused";
 
@@ -40,6 +41,9 @@ async function getPushToken(): Promise<string> {
 
 /** A request with no phone in it is refused by a server that has this, and not found by one that does not. */
 async function isSupported(): Promise<boolean> {
+  // Android push needs Firebase, which the app does not have yet, so no push
+  // token can be had there and the switch could only answer with an error.
+  if (Platform.OS === "android") return false;
   try {
     await postJson(`${PATH}/status`, {});
     return true;

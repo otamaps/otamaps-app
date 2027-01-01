@@ -173,7 +173,7 @@ function filterSections(sections: Section[], query: string): Section[] {
 /**
  * Homework, the lesson diary and exams across every course. Headed as the
  * teachers and rooms pages are — a large title that collapses on scroll — with
- * the glass selector the friends page uses, grouped by day as Merkinnät is.
+ * the glass selector the friends page uses, grouped by day as Tuntimerkinnät is.
  */
 export default function WilmaCourseworkScreen() {
   const theme = useTheme();

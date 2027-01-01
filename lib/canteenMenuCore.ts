@@ -117,3 +117,37 @@ export function selectOtaniemiSchoolMenu(
   });
   return sections.length ? { date, sections } : null;
 }
+
+/** Lunch is over for everyone by this hour, and the next day's food is the news. */
+const LUNCH_OVER_HOUR = 14;
+
+/** The food to show now: today's until lunch is over, then the next school day's. */
+export function menuToShow(days: CanteenDayMenu[], now: Date): CanteenDayMenu | null {
+  const from = new Date(now.getFullYear(), now.getMonth(), now.getDate() + (now.getHours() >= LUNCH_OVER_HOUR ? 1 : 0));
+  const pad = (value: number) => String(value).padStart(2, "0");
+  const first = `${from.getFullYear()}-${pad(from.getMonth() + 1)}-${pad(from.getDate())}`;
+  return (
+    days
+      .filter((day) => day.date >= first)
+      .sort((a, b) => a.date.localeCompare(b.date))[0] ?? null
+  );
+}
+
+/** Whether food that was still to come is gone altogether from what was fetched. */
+export function lostMenus(saved: CanteenDayMenu[], fetched: CanteenDayMenu[], today: string): boolean {
+  const ahead = (days: CanteenDayMenu[]) => days.some((day) => day.date > today);
+  return ahead(saved) && !ahead(fetched);
+}
+
+/**
+ * The caterer's mark for vegan: its own page filters by it. It is on each food
+ * and not on the meal, so a vegan main dish can come with a side that is not.
+ * A name such as "kasvis" says nothing of milk or egg.
+ */
+export const isVegan = (meal: CanteenMenuMeal) => meal.diets.includes("Veg");
+
+/** Its marks for a heart symbol, a small climate footprint and Kela's support. */
+const NOT_DIETS = new Set(["*", "ILM", "KELA"]);
+
+/** The marks that say who can eat it, which its own page shows in the same way. */
+export const dietMarks = (meal: CanteenMenuMeal) => meal.diets.filter((mark) => !NOT_DIETS.has(mark)).join(", ");

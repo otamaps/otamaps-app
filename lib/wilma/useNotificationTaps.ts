@@ -1,6 +1,7 @@
 import * as Notifications from "expo-notifications";
 import { useRouter } from "expo-router";
 import { useEffect } from "react";
+import { noteLunchNudgeTapped } from "../lunchNudge";
 import { syncMessageNotifications } from "./messageNotifications";
 import { notificationTarget } from "./notificationTarget";
 
@@ -29,6 +30,7 @@ export function useNotificationTaps() {
     if (!target) return;
     // Or the same tap would open the page again when the tabs are mounted anew.
     Notifications.clearLastNotificationResponse();
+    if (target.pathname === "/me/lunch") void noteLunchNudgeTapped().catch(() => undefined);
     if (target.pathname === "/home") router.navigate(target.pathname);
     else router.push(target);
   }, [response, router]);

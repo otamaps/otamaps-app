@@ -3,10 +3,9 @@ import { TimeGrid } from "@/components/home/TimeGrid";
 import { GlassSurface, HAS_LIQUID_GLASS } from "@/components/map/GlassSurface";
 import { PlatformSymbol } from "@/components/PlatformSymbol";
 import { nativeListColors, sheetPalette } from "@/components/sheets/sheetTheme";
-import { AppText, DisclosureArrow, Pressable, useTheme } from "@/components/ui";
+import { AppText, Avatar, DisclosureArrow, Pressable, useTheme } from "@/components/ui";
 import { colors } from "@/constants/theme";
 import { formatClassLabel } from "@/lib/classLabel";
-import { getReadableLabelColor } from "@/lib/color";
 import { friendPlaceDetails } from "@/lib/friendPresenceCore";
 import type { PlacedFriend } from "@/lib/friendsHandler";
 import { colourFriendWeek, fetchFriendWeek, type FriendWeek } from "@/lib/friendTimetable";
@@ -221,7 +220,6 @@ export default function FriendProfileSheetContent({
         : ({ ios: "location.fill", android: "near_me" } as const);
   // Nowhere to go to for someone whose place is not known.
   const canShowOnMap = !!onShowOnMap && friend.place.kind !== "unknown" && friend.place.floor !== null;
-  const avatarColor = friend.color || "#3478F5";
 
   // The three ways out of a friendship, as the destructive section that
   // closes an iOS contact card: one inset group of red rows.
@@ -250,16 +248,7 @@ export default function FriendProfileSheetContent({
   return (
     <>
       <View style={styles.header}>
-        <View style={[styles.avatar, { backgroundColor: avatarColor }]}>
-          <Text
-            style={[
-              styles.avatarText,
-              { color: getReadableLabelColor(avatarColor) },
-            ]}
-          >
-            {friend.name.charAt(0).toUpperCase()}
-          </Text>
-        </View>
+        <Avatar id={friend.id} name={friend.name} color={friend.color} size={56} />
         <View style={styles.headerText}>
           <Text style={[styles.name, { color: list.label }]} numberOfLines={2}>
             {friend.name}
@@ -502,14 +491,6 @@ const styles = StyleSheet.create({
     gap: 14,
     marginBottom: 20,
   },
-  avatar: {
-    width: 56,
-    height: 56,
-    borderRadius: 28,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  avatarText: { ...fonts.semiBold, fontSize: 24 },
   headerText: { flex: 1 },
   // UIKit's title2.
   name: { ...fonts.bold, fontSize: 22 },

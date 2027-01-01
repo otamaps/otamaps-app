@@ -29,7 +29,9 @@ const PANEL_INSET = 8;
 export function WilmaMenuButton({ onPress }: { onPress: () => void }) {
   const theme = useTheme();
   // Names the page on screen, as a picker shows its current choice, so the
-  // button says where you are as well as where else you can go.
+  // button says where you are as well as where else you can go. It once said
+  // "Wilma" on every page, as the large title under it has the name too, and
+  // read as a title that had failed to change.
   const label = pageTitle(usePathname());
   return (
     <Pressable

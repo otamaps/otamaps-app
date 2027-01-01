@@ -1,5 +1,6 @@
 import { WilmaMenu, WilmaMenuButton } from "@/components/home/WilmaMenu";
 import { HeaderLeadProvider } from "@/components/ui/nativeHeader";
+import { BottomSheetModalProvider } from "@gorhom/bottom-sheet";
 import { Stack } from "expo-router";
 import { useCallback, useState } from "react";
 import { Platform } from "react-native";
@@ -21,6 +22,9 @@ import { Platform } from "react-native";
  *
  * Android keeps its own pattern: the ⋮ button opens a page of the
  * destinations, and each is pushed with a back arrow.
+ *
+ * The provider for the lesson's sheet is out here for the same reason as the
+ * friends tab's: in the screen it would put a view beside the scroll view.
  */
 export const unstable_settings = { initialRouteName: "index" };
 
@@ -28,11 +32,19 @@ export default function HomeLayout() {
   const [menuOpen, setMenuOpen] = useState(false);
   const lead = useCallback(() => <WilmaMenuButton onPress={() => setMenuOpen(true)} />, []);
 
-  if (Platform.OS !== "ios") return <Stack />;
+  if (Platform.OS !== "ios") {
+    return (
+      <BottomSheetModalProvider>
+        <Stack />
+      </BottomSheetModalProvider>
+    );
+  }
 
   return (
     <HeaderLeadProvider value={lead}>
-      <Stack screenOptions={{ animation: "none" }} />
+      <BottomSheetModalProvider>
+        <Stack screenOptions={{ animation: "none" }} />
+      </BottomSheetModalProvider>
       <WilmaMenu open={menuOpen} onClose={() => setMenuOpen(false)} />
     </HeaderLeadProvider>
   );

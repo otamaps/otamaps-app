@@ -3,7 +3,7 @@
  * relative, dependency-free files.
  *
  * The one rule for where a friend is, read by the map's pins, the friends
- * list, the floor badges, the room card and the friend card. Each used to
+ * list, the room card and the friend card. Each used to
  * decide for itself and none looked at the age of the position, so a friend
  * last heard three weeks ago stood on the map as if they were there now.
  */

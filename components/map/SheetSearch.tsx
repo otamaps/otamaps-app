@@ -2,9 +2,8 @@ import { GlassSurface, HAS_LIQUID_GLASS } from "@/components/map/GlassSurface";
 import { PlaceDisc } from "@/components/map/MapSheetCards";
 import { PlatformSymbol } from "@/components/PlatformSymbol";
 import { nativeListColors, sheetPalette } from "@/components/sheets/sheetTheme";
-import { useTheme, type Palette } from "@/components/ui";
+import { Avatar, type Palette, useTheme } from "@/components/ui";
 import { fonts } from "@/constants/typography";
-import { getReadableLabelColor } from "@/lib/color";
 import { friendPlaceLabel } from "@/lib/friendPresenceCore";
 import type { PlacedFriend } from "@/lib/friendsHandler";
 import {
@@ -122,7 +121,7 @@ type Props = {
   onActiveChange: (active: boolean) => void;
   onRoomSelect: (roomId: string) => void;
   onFriendSelect: (friendId: string) => void;
-  me: { name: string; color: string } | null;
+  me: { id: string; name: string; color: string } | null;
   onMePress: () => void;
   scrollHandlers: ScrollEventsHandlersHookType;
   /** The sheet's own content, shown while nothing is being searched. */
@@ -444,7 +443,6 @@ export function SheetSearch({
           </Pressable>
         );
       case "friend": {
-        const colour = row.friend.color || theme.accent;
         const location = friendPlaceLabel(row.friend.place, new Date());
         return (
           <Pressable
@@ -459,11 +457,7 @@ export function SheetSearch({
             {!row.first ? (
               <View style={[styles.separator, { backgroundColor: list.separator }]} />
             ) : null}
-            <View style={[styles.avatar, { backgroundColor: colour }]}>
-              <Text style={[styles.initial, { color: getReadableLabelColor(colour) }]}>
-                {(row.friend.name.trim()[0] ?? "?").toLocaleUpperCase("fi-FI")}
-              </Text>
-            </View>
+            <Avatar id={row.friend.id} name={row.friend.name} color={row.friend.color} size={32} />
             <View style={styles.flex}>
               <Text style={[styles.rowTitle, { color: list.label }]} numberOfLines={1}>
                 {row.friend.name}
@@ -548,14 +542,10 @@ export function SheetSearch({
             onPress={onMePress}
             style={({ pressed }) => [
               styles.sideButton,
-              styles.meAvatar,
-              { backgroundColor: me.color },
               pressed && styles.pressed,
             ]}
           >
-            <Text style={[styles.initial, { color: getReadableLabelColor(me.color) }]}>
-              {(me.name.trim()[0] ?? "?").toLocaleUpperCase("fi-FI")}
-            </Text>
+            <Avatar id={me.id} name={me.name} color={me.color} size={FIELD_HEIGHT} />
           </Pressable>
         ) : null}
       </View>
@@ -615,7 +605,6 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  meAvatar: { borderRadius: FIELD_HEIGHT / 2 },
   pressed: { opacity: 0.6 },
   results: { paddingHorizontal: 16, paddingBottom: 120 },
   title: { ...fonts.bold, fontSize: 22, marginTop: 14, marginBottom: 8 },
@@ -645,6 +634,4 @@ const styles = StyleSheet.create({
   grid: { flexDirection: "row", flexWrap: "wrap", rowGap: 14 },
   shortcut: { width: "25%", alignItems: "center", gap: 6 },
   shortcutLabel: { ...fonts.regular, fontSize: 12, textAlign: "center", paddingHorizontal: 2 },
-  avatar: { width: 32, height: 32, borderRadius: 16, alignItems: "center", justifyContent: "center" },
-  initial: { ...fonts.semiBold, fontSize: 15 },
 });

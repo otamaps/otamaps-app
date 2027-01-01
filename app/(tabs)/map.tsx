@@ -1,7 +1,7 @@
 import CanteenStatusModal from "@/components/canteen/CanteenStatusModal";
 import { OfflineNotice } from "@/components/OfflineNotice";
 import FriendProfileSheetContent from "@/components/friends/FriendProfileSheetContent";
-import { FriendsSectionHeader, MeRow } from "@/components/friends/MeRow";
+import { AllFriendsRow, FriendsSectionHeader, MeRow } from "@/components/friends/MeRow";
 import {
   LocalUserLocation,
   useBLELocationReader,
@@ -14,7 +14,7 @@ import {
   GlassSurface,
   HAS_LIQUID_GLASS,
 } from "@/components/map/GlassSurface";
-import { BackgroundLocationRow, InviteFriendsCard, NotSharingRow } from "@/components/map/FriendPrompts";
+import { InviteFriendsCard } from "@/components/map/FriendPrompts";
 import { MapGlassPill } from "@/components/map/MapGlassPill";
 import { ShapeSource } from "@/components/map/MapSource";
 import { FurnitureLayers } from "@/components/map/FurnitureLayers";
@@ -43,9 +43,10 @@ import RoomModalSheet, {
 } from "@/components/sheets/roomModalSheet";
 import { nativeListColors, sheetPalette } from "@/components/sheets/sheetTheme";
 import { DisclosureArrow, Pressable, StateView, useTheme } from "@/components/ui";
-import { colors, DEFAULT_USER_COLOR } from "@/constants/theme";
+import { DEFAULT_USER_COLOR } from "@/constants/theme";
 import { BLELocationService } from "@/lib/bleLocationService";
 import { getReadableLabelColor } from "@/lib/color";
+import { isDebugFriend, useWithDebugFriends } from "@/lib/debugFriends";
 import { comparePlaced, friendPlace } from "@/lib/friendPresenceCore";
 import {
   Friend,
@@ -109,7 +110,6 @@ import { studioShapes } from "@/lib/studioCore";
 import { cornerShapes } from "@/lib/temenurkkaCore";
 import { theatreShapes } from "@/lib/theatreCore";
 import { fetchOwnProfile } from "@/lib/userProfile";
-import { getUserPreferences } from "@/lib/userPreferences";
 import { without } from "@/lib/wallCutCore";
 import { updateWidgetQueue } from "@/lib/widgetData";
 import {
@@ -354,7 +354,6 @@ export default function HomeScreen() {
   const mapPalette = theme.map;
   const sheetColors = sheetPalette(isDark);
   const listColors = nativeListColors(isDark);
-  const accentColor = isDark ? colors.accentDark : colors.accent;
   const mapTilerKey = process.env.EXPO_PUBLIC_MAPTILER_KEY?.trim();
 
   // MapTiler's hosted styles ship POI labels (shops, schools, etc.) turned on.
@@ -436,11 +435,12 @@ export default function HomeScreen() {
   //     location: [24.81844, 60.18384] as [number, number],
   //   },
   // ]);
-  const [friends, setFriends] = useState<Friend[]>([]);
+  const [loadedFriends, setFriends] = useState<Friend[]>([]);
   const [requests, setRequests] = useState<any[]>([]);
   // The clock the friends' ages are counted from. Moved on with every
   // refresh, so a position goes stale on screen even with no connection.
   const [now, setNow] = useState(() => new Date());
+  const friends = useWithDebugFriends(loadedFriends, now);
   const [selectedFloor, setSelectedFloor] = useState<number>(1);
   const zoomRef = useRef(MAP_START_ZOOM);
   const followCamera = useCallback(({ properties }: MapState) => {
@@ -544,29 +544,25 @@ export default function HomeScreen() {
   // Read straight from the database, as the Me tab does: UserContext is only
   // filled in once the profile has been edited, so it is empty on most launches.
   const [me, setMe] = useState<{
+    id: string;
     name: string;
     color: string;
     code: string | null;
   } | null>(null);
-  // Whether friends can see you; `null` until known, when nothing is said.
-  const [sharing, setSharing] = useState<boolean | null>(null);
   useFocusEffect(
     useCallback(() => {
       let active = true;
       void (async () => {
         const user = await getUser();
         if (!user) return;
-        const [data, preferences] = await Promise.all([
-          fetchOwnProfile(user.id).catch(() => null),
-          getUserPreferences().catch(() => null),
-        ]);
+        const data = await fetchOwnProfile(user.id).catch(() => null);
         if (!active) return;
         setMe({
+          id: user.id,
           name: data?.name || user.user_metadata?.full_name || "?",
           color: data?.color || user.user_metadata?.color || DEFAULT_USER_COLOR,
           code: data?.code ?? null,
         });
-        setSharing(preferences?.friend_location_enabled ?? null);
       })();
       return () => {
         active = false;
@@ -659,7 +655,7 @@ export default function HomeScreen() {
   const fetchRoomsRef = useRef(fetchRooms);
   const [friendId, setFriendId] = useState("");
   // Every friend with where they are, worked out once here for the pins, the
-  // list, the floor badges and the cards, so no two of them can disagree.
+  // list, and the cards, so no two of them can disagree.
   const placedFriends = useMemo(
     () =>
       friends
@@ -869,10 +865,6 @@ export default function HomeScreen() {
     });
   }, [placedFriends, rooms]);
 
-  // Whether to look for friends above or below the floor on show.
-  const friendsAbove = friendPins.some(({ floor }) => floor > selectedFloor);
-  const friendsBelow = friendPins.some(({ floor }) => floor < selectedFloor);
-
   const handleFriendOpen = useCallback((friendId: string) => {
     setFriendId(friendId);
     friendModalRef.current?.present();
@@ -881,6 +873,8 @@ export default function HomeScreen() {
 
   // Opens a friend's card and takes the map to them, from the friends list
   // or from a search result alike.
+  const friendsOnMap = useMemo(() => friendPins.map(({ friend }) => friend), [friendPins]);
+
   const focusFriend = useCallback(
     (friend: Friend) => {
       handleFriendOpen(friend.id);
@@ -2300,8 +2294,6 @@ export default function HomeScreen() {
                 onChange={handleFloorChange}
                 min={0}
                 max={4}
-                friendsAbove={friendsAbove}
-                friendsBelow={friendsBelow}
               />
             </Animated.View>
           )}
@@ -2353,14 +2345,19 @@ export default function HomeScreen() {
               friend={selectedFriend}
               onClose={() => friendModalRef.current?.close()}
               onRemove={async (id) => {
+                if (isDebugFriend(id)) return;
                 await handleRemoveFriend(id);
                 await refreshFriends();
               }}
               onBlock={async (id) => {
+                if (isDebugFriend(id)) return;
                 await handleBlockFriend(id);
                 await refreshFriends();
               }}
-              onReport={reportFriend}
+              onReport={async (id, reason) => {
+                if (isDebugFriend(id)) return;
+                await reportFriend(id, reason);
+              }}
             />
           </FriendModalSheet>
 
@@ -2454,49 +2451,12 @@ export default function HomeScreen() {
                   ListHeaderComponent={
                     <>
                       <OfflineNotice />
-                      {/* Adding a friend sits on the friends' own heading,
-                          as iOS sets an add action beside a section, with
-                          the waiting requests as a badge on it. */}
-                      <View style={styles.friendsSectionRow}>
-                        <FriendsSectionHeader />
-                        <Pressable
-                          onPress={() => router.push("/friends/add")}
-                          accessibilityRole="button"
-                          accessibilityLabel={
-                            requests.length > 0
-                              ? `Lisää kaveri, ${requests.length} kaveripyyntöä`
-                              : "Lisää kaveri"
-                          }
-                          hitSlop={8}
-                          rippleRadius={20}
-                          style={({ pressed }) => [
-                            styles.addFriendIconButton,
-                            pressed && { opacity: 0.4 },
-                          ]}
-                        >
-                          <PlatformSymbol
-                            ios="person.badge.plus"
-                            android="person_add"
-                            size={22}
-                            tintColor={accentColor}
-                          />
-                          {requests.length > 0 && (
-                            <View style={styles.friendRequestBadge}>
-                              <Text style={styles.friendRequestBadgeText}>
-                                {requests.length}
-                              </Text>
-                            </View>
-                          )}
-                        </Pressable>
-                      </View>
-                      {/* Only once there is somebody to be seen by. */}
-                      {sharing === false && friends.length > 0 ? (
-                        <NotSharingRow onShared={() => setSharing(true)} />
-                      ) : null}
-                      {sharing && friends.length > 0 ? <BackgroundLocationRow /> : null}
+                      <FriendsSectionHeader />
                     </>
                   }
-                  data={placedFriends}
+                  // Only those who have a place on the map: the Kaverit tab has
+                  // everybody, and the two were the same list.
+                  data={friendsOnMap}
                   keyExtractor={(item) => item.id}
                   renderItem={({ item }) => (
                     <FriendItem
@@ -2516,40 +2476,62 @@ export default function HomeScreen() {
                     />
                   )}
                   ListFooterComponent={
-                    me ? (
-                      <>
-                        {placedFriends.length > 0 ? (
+                    <>
+                      {me ? (
+                        <>
+                          {friendsOnMap.length > 0 ? (
+                            <View
+                              style={[
+                                styles.friendSeparator,
+                                { backgroundColor: listColors.separator },
+                              ]}
+                            />
+                          ) : null}
+                          <MeRow
+                            id={me.id}
+                            name={me.name}
+                            color={me.color}
+                            location={
+                              localUserLocation
+                                ? [
+                                    localUserLocation.currentRoom ?? "Tuntematon tila",
+                                    localUserLocation.floor != null
+                                      ? `${localUserLocation.floor}. krs`
+                                      : null,
+                                  ]
+                                    .filter(Boolean)
+                                    .join(" · ")
+                                : null
+                            }
+                            onPress={userCoordinates ? recenterOnUser : undefined}
+                          />
+                        </>
+                      ) : null}
+                      {friends.length > 0 || requests.length > 0 ? (
+                        <>
                           <View
                             style={[
                               styles.friendSeparator,
                               { backgroundColor: listColors.separator },
                             ]}
                           />
-                        ) : null}
-                        <MeRow
-                          name={me.name}
-                          color={me.color}
-                          location={
-                            localUserLocation
-                              ? [
-                                  localUserLocation.currentRoom ?? "Tuntematon tila",
-                                  localUserLocation.floor != null
-                                    ? `${localUserLocation.floor}. krs`
-                                    : null,
-                                ]
-                                  .filter(Boolean)
-                                  .join(" · ")
-                              : null
-                          }
-                          onPress={userCoordinates ? recenterOnUser : undefined}
-                        />
-                      </>
-                    ) : null
+                          <AllFriendsRow
+                            count={friends.length}
+                            requests={requests.length}
+                            onPress={() => router.navigate("/friends")}
+                          />
+                        </>
+                      ) : null}
+                    </>
                   }
                   scrollEnabled={currentSnapIndex === 2}
                   contentContainerStyle={{ paddingBottom: 80 }}
                   ListEmptyComponent={
-                    friendsLoading ? (
+                    friends.length > 0 ? (
+                      <Text style={[styles.nobodyOnMap, { color: listColors.secondaryLabel }]}>
+                        Kukaan kavereistasi ei näy kartalla juuri nyt.
+                      </Text>
+                    ) : friendsLoading ? (
                       <FriendListSkeleton />
                     ) : friendsError ? (
                       <StateView
@@ -2578,35 +2560,7 @@ const styles = StyleSheet.create({
   },
   // The friends list, laid out as a native iOS list: system font, system
   // fills and separators, sizes from UIKit's own search field and rows.
-  // The Kaverit heading with the add button at its end, on one baseline.
-  friendsSectionRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingRight: 8,
-  },
-  // A 40pt target with the glyph centred in it.
-  addFriendIconButton: {
-    width: 40,
-    height: 40,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  // iOS's own badge: systemRed, a capsule that grows with the count.
-  // Placed against the 22pt glyph centred in the 40pt button.
-  friendRequestBadge: {
-    position: "absolute",
-    top: 1,
-    right: 0,
-    minWidth: 18,
-    height: 18,
-    borderRadius: 9,
-    paddingHorizontal: 5,
-    backgroundColor: "#FF3B30",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  friendRequestBadgeText: { ...fonts.semiBold, color: "#fff", fontSize: 12 },
+  nobodyOnMap: { ...fonts.regular, fontSize: 15, paddingHorizontal: 16, paddingBottom: 14 },
   friendSeparator: {
     height: StyleSheet.hairlineWidth,
     marginLeft: FRIEND_ROW_SEPARATOR_INSET,

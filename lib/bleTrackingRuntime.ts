@@ -9,6 +9,7 @@ import {
   State as BleState,
   Subscription,
 } from "react-native-ble-plx";
+import { onWokenByBeacon, stopBeaconWake, watchBeaconsAround } from "./beaconWake";
 import { BLELocationService } from "./bleLocationService";
 import {
   getBlePermissionSnapshot,
@@ -284,6 +285,7 @@ export async function setBackgroundTrackingConsent(
     BLE_BACKGROUND_CONSENT_KEY,
     enabled ? "true" : "false"
   );
+  if (!enabled) stopBeaconWake();
   emitSnapshot(true);
 }
 
@@ -322,8 +324,31 @@ async function resumeIOSRestoredTracking(): Promise<void> {
 
 export async function initializeIOSStateRestoration(): Promise<void> {
   if (Platform.OS !== "ios") return;
+  onWokenByBeacon(() => {
+    handleBeaconWake().catch((error) => {
+      reportHandledError(error, { area: "ble.background", operation: "beacon_wake" });
+    });
+  });
   await hydrate();
   if (snapshot.diagnostics.consent) ensureManager();
+}
+
+/**
+ * iOS says that the phone has come near a beacon, or gone from one. In the
+ * background it names each beacon once per scan, so a new scan is what tells
+ * how strong they are now.
+ */
+async function handleBeaconWake(): Promise<void> {
+  await hydrate();
+  if (!snapshot.diagnostics.consent) {
+    stopBeaconWake();
+    return;
+  }
+  // Can also be a sign-in that could not be renewed without a connection, so
+  // the next wake is left to try again. Signing out stops them itself.
+  if (!(await hasSession())) return;
+  if (currentMode === "ios-background" && scanActive) restartScan();
+  else await startTrackingRuntime("ios-background");
 }
 
 /**
@@ -622,7 +647,12 @@ function handleDevice(device: Device): void {
   );
   const result = selectPlace(active, reading.seenAt);
   emitSnapshot(result.changed);
-  if (result.changed) scheduleAutomaticUpload(result, active, reading.seenAt);
+  if (result.changed) {
+    scheduleAutomaticUpload(result, active, reading.seenAt);
+    if (currentMode === "ios-background") {
+      watchBeaconsAround(result.selectedBeaconId, BLELocationService.peekBeaconCatalog());
+    }
+  }
 }
 
 /** Runs only while there is a beacon to hear, so not at home all evening. */
@@ -845,6 +875,13 @@ export async function startTrackingRuntime(
   // Hydrate the local catalog before scanning. A stale or empty catalog starts
   // one background refresh, but scan callbacks and runtime ticks remain local.
   await Promise.all([BLELocationService.prepareBeaconCatalog(), loadRoomPrints()]);
+
+  if (mode === "ios-background") {
+    watchBeaconsAround(
+      snapshot.diagnostics.selectedBeaconId,
+      BLELocationService.peekBeaconCatalog()
+    );
+  }
 
   const bleManager = ensureManager();
   networkSubscription?.();

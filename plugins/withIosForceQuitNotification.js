@@ -4,9 +4,8 @@ const { withAppDelegate } = require('@expo/config-plugins');
 // (written via react-native's `Settings` API, which wraps NSUserDefaults).
 const TRACKING_ACTIVE_DEFAULTS_KEY = 'otamaps_background_tracking_active';
 
-const NOTIFICATION_TITLE = 'Keep OtaMaps running in the background';
-const NOTIFICATION_BODY =
-  "Force quitting doesn't save battery or speed up your phone — it just stops beacon tracking and location features until you reopen the app.";
+const NOTIFICATION_TITLE = 'OtaMaps suljettiin';
+const NOTIFICATION_BODY = 'Sijaintisi päivittyy taas, kun avaat sovelluksen.';
 
 const APPLICATION_WILL_TERMINATE_SWIFT = `
   public override func applicationWillTerminate(_ application: UIApplication) {

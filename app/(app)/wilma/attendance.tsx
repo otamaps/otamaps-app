@@ -67,7 +67,7 @@ export default function AttendanceScreen() {
     return [...byDay.values()];
   }, [entries]);
 
-  const header = useNativeHeader({ title: "Merkinnät", background: "page" });
+  const header = useNativeHeader({ title: "Tuntimerkinnät", background: "page" });
 
   // The ScrollView is the root, and stays mounted through loading and
   // errors, so UIKit finds it to collapse the large title against.
@@ -111,6 +111,7 @@ export default function AttendanceScreen() {
               >
                 {marks.map((mark, index) => {
                   const type = attendanceType(mark);
+                  const tone = type.hue === null ? null : theme.palkki[type.hue];
                   return (
                     <Row key={`${mark.course}-${index}`} chevron={false}>
                       <View style={styles.text}>
@@ -129,8 +130,8 @@ export default function AttendanceScreen() {
                         ) : null}
                       </View>
                       <View style={styles.trailing}>
-                        <View style={[styles.chip, { backgroundColor: type.color + "28" }]}>
-                          <AppText variant="micro" style={{ color: type.color }}>
+                        <View style={[styles.chip, { backgroundColor: tone?.fill ?? theme.border }]}>
+                          <AppText variant="micro" style={{ color: tone?.text ?? theme.textSecondary }}>
                             {type.label}
                           </AppText>
                         </View>
