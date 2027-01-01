@@ -1,24 +1,17 @@
 import { Pressable } from "@/components/ui";
 import {
   createWilmaAccount,
-  completePendingLegacyLink,
   finishWilmaSupabaseExchange,
   savePendingLegacyLink,
   startWilmaAuthentication,
   WILMA_PRIMARY_AUTH_ENABLED,
 } from "@/lib/wilma/authBroker";
-import {
-  configureGoogleSignIn,
-  isGoogleSignInAvailable,
-  signInWithGoogle,
-} from "@/lib/googleAuth";
 import { signInErrorMessage } from "@/lib/networkErrors";
 import { openExternalUrl } from "@/lib/openExternalUrl";
-import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
 import { useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -40,16 +33,7 @@ export default function WelcomeScreen() {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [wilmaLoading, setWilmaLoading] = useState(false);
-  const [googleLoading, setGoogleLoading] = useState(false);
-  const [googleSignInAvailable, setGoogleSignInAvailable] = useState(false);
   const [error, setError] = useState("");
-
-  const anyLoading = wilmaLoading || googleLoading;
-
-  useEffect(() => {
-    configureGoogleSignIn();
-    void isGoogleSignInAvailable().then(setGoogleSignInAvailable);
-  }, []);
 
   const finishNewAccount = async (attemptToken: string) => {
     setWilmaLoading(true);
@@ -126,22 +110,6 @@ export default function WelcomeScreen() {
     }
   };
 
-  const handleGoogleSignIn = async () => {
-    setGoogleLoading(true);
-    try {
-      const data = await signInWithGoogle();
-      await completePendingLegacyLink(data.session?.access_token);
-      router.replace("/" as never);
-    } catch (cause) {
-      Alert.alert(
-        "Google-kirjautuminen epäonnistui",
-        signInErrorMessage(cause, "Yritä hetken kuluttua uudelleen.")
-      );
-    } finally {
-      setGoogleLoading(false);
-    }
-  };
-
   return (
     <SafeAreaView style={styles.safeArea} edges={["bottom"]}>
       {/* This screen is always light-themed (hero image + white gradient),
@@ -202,7 +170,7 @@ export default function WelcomeScreen() {
                   autoCapitalize="none"
                   autoCorrect={false}
                   textContentType="username"
-                  editable={!anyLoading}
+                  editable={!wilmaLoading}
                 />
 
                 <Text style={styles.label}>Salasana</Text>
@@ -216,7 +184,7 @@ export default function WelcomeScreen() {
                   autoCorrect={false}
                   secureTextEntry
                   textContentType="password"
-                  editable={!anyLoading}
+                  editable={!wilmaLoading}
                   onSubmitEditing={() => void handleWilmaLogin()}
                 />
 
@@ -226,9 +194,9 @@ export default function WelcomeScreen() {
                   style={({ pressed }) => [
                     styles.primaryButton,
                     pressed && styles.buttonPressed,
-                    anyLoading && styles.buttonDisabled,
+                    wilmaLoading && styles.buttonDisabled,
                   ]}
-                  disabled={anyLoading}
+                  disabled={wilmaLoading}
                   onPress={() => void handleWilmaLogin()}
                 >
                   {wilmaLoading ? (
@@ -242,37 +210,16 @@ export default function WelcomeScreen() {
 
             <View style={styles.dividerRow}>
               <View style={styles.divider} />
-              <Text style={styles.dividerText}>Muut kirjautumistavat</Text>
+              <Text style={styles.dividerText}>tai</Text>
               <View style={styles.divider} />
             </View>
-
-            {googleSignInAvailable ? (
-              <Pressable
-                style={({ pressed }) => [
-                  styles.secondaryButton,
-                  pressed && styles.secondaryButtonPressed,
-                  anyLoading && styles.buttonDisabled,
-                ]}
-                disabled={anyLoading}
-                onPress={() => void handleGoogleSignIn()}
-              >
-                {googleLoading ? (
-                  <ActivityIndicator color="#222" />
-                ) : (
-                  <>
-                    <Ionicons name="logo-google" size={19} color="#222" />
-                    <Text style={styles.secondaryButtonText}>Jatka Googlella</Text>
-                  </>
-                )}
-              </Pressable>
-            ) : null}
 
             <Pressable
               style={({ pressed }) => [
                 styles.emailButton,
                 pressed && styles.emailButtonPressed,
               ]}
-              disabled={anyLoading}
+              disabled={wilmaLoading}
               onPress={() => router.push("/welcome/emailLogin" as never)}
             >
               <Text style={styles.emailButtonText}>
@@ -298,9 +245,10 @@ export default function WelcomeScreen() {
             ) : null}
 
             <Text style={styles.credentialNotice}>
-              Wilma-tunnukset välitetään suojatusti Wilmalle. Ne säilytetään vain
-              tämän laitteen suojatussa tallennustilassa automaattista
-              uudelleenkirjautumista varten.
+              Wilma-tunnukset välitetään suojatusti Wilmalle ja säilytetään tämän
+              laitteen suojatussa tallennustilassa. OtaMapsin palvelimelle ne
+              tallennetaan salattuina vain, jos otat käyttöön viesti-ilmoitukset
+              tai kalenterin.
             </Text>
 
             <Text style={styles.legal}>
@@ -419,22 +367,6 @@ const styles = StyleSheet.create({
     ...fonts.regular,
     fontSize: 12,
     marginHorizontal: 12,
-  },
-  secondaryButton: {
-    alignItems: "center",
-    borderColor: "#D0D5DD",
-    borderRadius: 12,
-    borderWidth: 1,
-    flexDirection: "row",
-    gap: 10,
-    justifyContent: "center",
-    minHeight: 50,
-  },
-  secondaryButtonPressed: { backgroundColor: "#F9FAFB" },
-  secondaryButtonText: {
-    color: "#222",
-    ...fonts.semiBold,
-    fontSize: 15,
   },
   emailButton: { alignItems: "center", paddingVertical: 15 },
   emailButtonPressed: { opacity: 0.6 },
